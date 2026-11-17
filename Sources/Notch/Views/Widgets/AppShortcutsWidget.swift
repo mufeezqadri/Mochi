@@ -1,32 +1,65 @@
 import SwiftUI
 
-/// App launcher tiles. Icons are placeholders for now; launching arrives with
-/// the app-picker work.
+/// App launcher tiles: 1 icon (small), 4 in a row (wide) or 4 x 2 with names (large).
 struct AppShortcutsWidget: View {
     let apps: [AppRef]
     let size: WidgetSize
     let accent: Accent
+    var onOpened: () -> Void = {}
 
     var body: some View {
         let columns = size == .small ? 1 : 4
-        let limit = WidgetKind.appShortcuts.appLimit(for: size)
-        let slots = Array(apps.prefix(limit)).map(Optional.some)
-            + Array(repeating: AppRef?.none, count: max(limit - min(apps.count, limit), 0))
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
-            ForEach(Array(slots.enumerated()), id: \.offset) { _, app in
-                RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous)
-                    .fill(accent.hover)
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        Image(systemName: app == nil ? "plus" : "app.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(app == nil ? Theme.textQuaternary : Theme.textSecondary)
+        let shown = Array(apps.prefix(WidgetKind.appShortcuts.appLimit(for: size)))
+        Group {
+            if shown.isEmpty {
+                Text("Add apps in Customize")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.textQuaternary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, app in
+                        tile(app)
                     }
-                    .accessibilityLabel(app?.name ?? "Empty slot")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(Theme.cardPadding)
         .card(accent: accent)
+    }
+
+    private func tile(_ app: AppRef) -> some View {
+        let resolved = AppShortcuts.resolve(app) != nil
+        return Button {
+            AppShortcuts.open(app)
+            onOpened()
+        } label: {
+            VStack(spacing: 3) {
+                Group {
+                    if let image = AppShortcuts.icon(for: app) {
+                        Image(nsImage: image).resizable().interpolation(.high)
+                    } else {
+                        Image(systemName: "app.dashed").resizable().scaledToFit()
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 40, maxHeight: 40)
+                if size == .large {
+                    Text(app.name)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .opacity(resolved ? 1 : 0.35)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(resolved ? app.name : "\(app.name) can't be found")
+        .accessibilityLabel(app.name)
     }
 }

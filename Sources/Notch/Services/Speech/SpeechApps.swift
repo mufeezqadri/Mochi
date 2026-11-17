@@ -201,6 +201,16 @@ final class SpeechAppMonitor {
 enum AppIconCache {
     private static var cache: [String: NSImage] = [:]
     private static var misses: Set<String> = []
+    private static var pathCache: [String: NSImage] = [:]
+
+    /// Icon for an app bundle at a path (used by App Shortcuts).
+    static func icon(forPath path: String) -> NSImage {
+        if let hit = pathCache[path] { return hit }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        image.size = NSSize(width: 64, height: 64)
+        pathCache[path] = image
+        return image
+    }
 
     static func icon(for source: SourceApp?) -> NSImage? {
         guard let id = source?.bundleID, !id.isEmpty else { return nil }

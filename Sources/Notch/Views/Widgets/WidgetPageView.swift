@@ -59,7 +59,7 @@ struct WidgetView: View {
         case .nextEvent: NextEventWidget(calendar: model.calendar, accent: model.accent)
         case .timer: TimerWidget(service: model.timers, size: item.size, accent: model.accent)
         case .battery: BatteryWidget(battery: model.battery, accent: model.accent)
-        case .appShortcuts: AppShortcutsWidget(apps: item.apps, size: item.size, accent: model.accent)
+        case .appShortcuts: AppShortcutsWidget(apps: item.apps, size: item.size, accent: model.accent, onOpened: { model.onRequestCollapse?() })
         case .askAI: EmptyView() // unavailable until a later project
         }
     }
