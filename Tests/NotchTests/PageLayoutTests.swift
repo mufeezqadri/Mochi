@@ -1,0 +1,164 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import Notch
+
+@Suite struct PageLayoutTests {
+    private func widgets(_ layout: PageLayout, _ id: Page.ID) -> [WidgetItem] {
+        guard let page = layout.pages.first(where: { $0.id == id }),
+              case .widgets(let items) = page.content else { return [] }
+        return items
+    }
+
+    /// A layout with a single empty widget page.
+    private func emptyPage() -> (PageLayout, Page.ID) {
+        var l = PageLayout(pages: [Page(id: UUID(), name: "A", symbol: "star", content: .widgets([]))])
+        let id = l.pages[0].id
+        l.pages[0].content = .widgets([])
+        return (l, id)
+    }
+
+    @Test func standardLayoutMatchesToday() {
+        let l = PageLayout.standard
+        #expect(l.pages.map(\.name) == ["Home", "Shelf", "Clipboard", "Timer"])
+        #expect(l.pages.map(\.symbol) == ["sparkles", "tray.full.fill", "doc.on.clipboard.fill", "timer"])
+        guard case .widgets(let w) = l.pages[0].content else { Issue.record("Home must be widgets"); return }
+        #expect(w.map(\.kind) == [.nowPlaying, .glance])
+        #expect(w.map(\.size) == [.extraLarge, .tall])
+        #expect(w.map(\.position) == [GridPosition(column: 0, row: 0), GridPosition(column: 3, row: 0)])
+        #expect(l.pages[1...].map(\.content) == [.feature(.shelf), .feature(.clipboard), .feature(.timer)])
+    }
+
+    @Test func sizesSpanCells() {
+        #expect(WidgetSize.allCases.map { [$0.columns, $0.rows] } == [[1, 1], [1, 2], [2, 1], [2, 2], [3, 2]])
+    }
+
+    @Test func frameDividesContainer() {
+        let f = WidgetGrid.frame(for: .wide, at: .init(column: 1, row: 1), in: CGSize(width: 588, height: 128))
+        #expect(f == CGRect(x: 149, y: 68, width: 290, height: 60))
+    }
+
+    @Test func addWidgetPicksLargestThatFits() throws {
+        var (l, id) = emptyPage()
+        let np = try l.addWidget(.nowPlaying, to: id)
+        let clock = try l.addWidget(.clock, to: id)
+        let items = widgets(l, id)
+        #expect(items.first { $0.id == np }?.size == .extraLarge)
+        #expect(items.first { $0.id == np }?.position == GridPosition(column: 0, row: 0))
+        #expect(items.first { $0.id == clock }?.size == .small)
+        #expect(items.first { $0.id == clock }?.position == GridPosition(column: 3, row: 0))
+    }
+
+    @Test func rejectsWhenPageFull() throws {
+        var (l, id) = emptyPage()
+        _ = try l.addWidget(.nowPlaying, to: id)
+        _ = try l.addWidget(.glance, to: id)
+        let before = l
+        #expect(throws: LayoutError.pageFull) { try l.addWidget(.battery, to: id) }
+        #expect(l == before)
+        #expect(LayoutError.pageFull.message == "This page is full. Remove or shrink a widget, or add a page.")
+    }
+
+    @Test func rejectsMoveIntoNeighbour() throws {
+        var (l, id) = emptyPage()
+        let np = try l.addWidget(.nowPlaying, size: .large, at: GridPosition(column: 0, row: 0), to: id)
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
+        let before = l
+        #expect(throws: LayoutError.doesNotFit) { try l.moveWidget(clock, to: GridPosition(column: 1, row: 1)) }
+        _ = np
+        let wide = try l.addWidget(.nextEvent, size: .wide, at: GridPosition(column: 2, row: 1), to: id)
+        #expect(throws: LayoutError.doesNotFit) { try l.moveWidget(wide, to: GridPosition(column: 3, row: 1)) }
+        #expect(l != before)
+        try l.moveWidget(clock, to: GridPosition(column: 2, row: 0))
+        #expect(widgets(l, id).first { $0.id == clock }?.position == GridPosition(column: 2, row: 0))
+    }
+
+    @Test func rejectsResizeThatOverflows() throws {
+        var (l, id) = emptyPage()
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
+        let before = l
+        #expect(throws: LayoutError.doesNotFit) { try l.resizeWidget(clock, to: .wide) }
+        #expect(throws: LayoutError.unsupportedSize) { try l.resizeWidget(clock, to: .large) }
+        #expect(l == before)
+    }
+
+    @Test func featureAtMostOnce() throws {
+        var l = PageLayout.standard
+        #expect(!l.canAdd(.shelf))
+        #expect(throws: LayoutError.featureAlreadyPresent) {
+            try l.addPage(name: "S", symbol: "tray", content: .feature(.shelf))
+        }
+        let shelf = try #require(l.pages.first { $0.content == .feature(.shelf) })
+        try l.removePage(shelf.id)
+        #expect(l.canAdd(.shelf))
+        _ = try l.addPage(name: "S", symbol: "tray", content: .feature(.shelf))
+    }
+
+    @Test func cannotRemoveLastPage() throws {
+        var l = PageLayout.standard
+        while l.pages.count > 1 { try l.removePage(l.pages[0].id) }
+        #expect(throws: LayoutError.lastPage) { try l.removePage(l.pages[0].id) }
+        #expect(l.pages.count == 1)
+    }
+
+    @Test func pageLimit() throws {
+        var l = PageLayout.standard
+        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
+        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
+        #expect(l.pages.count == PageLayout.maxPages)
+        #expect(throws: LayoutError.tooManyPages) {
+            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+        }
+    }
+
+    @Test func appsTruncatedToLimit() throws {
+        var (l, id) = emptyPage()
+        let w = try l.addWidget(.appShortcuts, size: .small, to: id)
+        let apps = (0..<3).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
+        l.setApps(apps, for: w)
+        #expect(widgets(l, id)[0].apps == [apps[0]])
+        try l.resizeWidget(w, to: .wide)
+        #expect(widgets(l, id)[0].apps == [apps[0]])
+    }
+
+    @Test func normalizedRepairs() {
+        func item(_ k: WidgetKind, _ s: WidgetSize, _ c: Int, _ r: Int) -> WidgetItem {
+            WidgetItem(id: UUID(), kind: k, size: s, position: GridPosition(column: c, row: r), apps: [])
+        }
+        let keep = item(.nowPlaying, .large, 0, 0)
+        let ai = item(.askAI, .small, 3, 0)
+        let layout = PageLayout(pages: [
+            Page(id: UUID(), name: "W", symbol: "star", content: .widgets([
+                keep, item(.clock, .small, 1, 1), item(.battery, .small, 4, 0), item(.nextEvent, .wide, 3, 1), ai,
+            ])),
+            Page(id: UUID(), name: "S1", symbol: "tray", content: .feature(.shelf)),
+            Page(id: UUID(), name: "S2", symbol: "tray", content: .feature(.shelf)),
+        ])
+        let n = layout.normalized()
+        #expect(n.pages.map(\.name) == ["W", "S1"])
+        guard case .widgets(let w) = n.pages[0].content else { Issue.record("widgets"); return }
+        #expect(w == [keep, ai])
+        #expect(PageLayout(pages: []).normalized().pages.map(\.name) == PageLayout.standard.pages.map(\.name))
+    }
+
+    @Test func codableDropsUnknownWidgetKind() throws {
+        let json = """
+        {"version":1,"pages":[{"id":"00000000-0000-0000-0000-000000000001","name":"W","symbol":"star",
+        "content":{"widgets":[
+        {"id":"00000000-0000-0000-0000-000000000002","kind":"bogus","size":"small","position":{"column":0,"row":0},"apps":[]},
+        {"id":"00000000-0000-0000-0000-000000000003","kind":"clock","size":"small","position":{"column":1,"row":0},"apps":[]}]}}]}
+        """
+        let l = try JSONDecoder().decode(PageLayout.self, from: Data(json.utf8))
+        guard case .widgets(let w) = l.pages[0].content else { Issue.record("widgets"); return }
+        #expect(w.map(\.kind) == [.clock])
+        let standard = PageLayout.standard
+        let round = try JSONDecoder().decode(PageLayout.self, from: JSONEncoder().encode(standard))
+        #expect(round == standard)
+    }
+
+    @Test func temporaryShelfPage() {
+        let p = Page.temporaryShelf()
+        #expect(p.id == Page.temporaryShelfID)
+        #expect(p.name == "Shelf" && p.symbol == "tray.full.fill" && p.content == .feature(.shelf))
+    }
+}
