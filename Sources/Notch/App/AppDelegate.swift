@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         controller.onSuppressionChange = { [weak model] in model?.isSuppressed = $0 }
         controller.show()
+        MainMenu.install()
         setUpStatusItem()
 
         hotKey.onPress = { [weak self] in self?.controller.toggle() }

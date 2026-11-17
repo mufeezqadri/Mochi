@@ -129,7 +129,9 @@ private struct WidgetEditOverlay: View {
         let selected = model.selectedWidget == item.id
         let shape = RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
         ZStack(alignment: .topLeading) {
-            if item.kind == .nowPlaying, notch.nowPlaying.track != nil {
+            // Same rule as the notch: only the first page's Now Playing
+            // widget holds the artwork; anywhere else the slot stays empty.
+            if notch.nowPlaying.track != nil, notch.artworkWidget?.widget.id == item.id {
                 ArtworkStandIn(nowPlaying: notch.nowPlaying, accent: notch.accent)
             }
             shape
@@ -166,32 +168,17 @@ private struct WidgetEditOverlay: View {
 
 /// In the notch the Now Playing artwork is drawn by the root (it travels
 /// from the wing), so the widget only keeps its place. The preview has no
-/// root artwork, so it draws a still copy in that place.
+/// root artwork, so it draws a still copy (the same `ArtworkFace`) there.
 private struct ArtworkStandIn: View {
     let nowPlaying: NowPlayingService
     let accent: Accent
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.artworkRadius, style: .continuous)
-        Group {
-            if let image = nowPlaying.artwork {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                ZStack {
-                    accent.card
-                    Image(systemName: "music.note")
-                        .font(.system(size: NotchLayout.artworkSide * 0.34, weight: .semibold))
-                        .foregroundStyle(accent.accentText)
-                }
-            }
-        }
-        .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
-        .clipShape(shape)
-        .padding(.leading, Theme.cardPadding)
-        .frame(maxHeight: .infinity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        ArtworkFace(image: nowPlaying.artwork, accent: accent)
+            .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
+            .padding(.leading, Theme.cardPadding)
+            .frame(maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

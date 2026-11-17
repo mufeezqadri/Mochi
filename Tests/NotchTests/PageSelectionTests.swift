@@ -172,6 +172,20 @@ final class PageSelectionTests {
         model.isExpanded = false
     }
 
+    @Test("The artwork rests only on the first page's Now Playing widget")
+    func artworkWidgetIsOnFirstPage() throws {
+        let home = page(named: "Home")
+        guard case .widgets(let items) = home.content else { Issue.record("Home must be widgets"); return }
+        let nowPlaying = try #require(items.first { $0.kind == .nowPlaying })
+        #expect(model.artworkWidget?.page == home.id)
+        #expect(model.artworkWidget?.widget.id == nowPlaying.id)
+
+        // Moved off the first page: no resting place (the notch shows an empty slot).
+        let index = model.layout.layout.pages.firstIndex { $0.id == home.id }!
+        try model.layout.update { $0.movePage(fromOffsets: IndexSet(integer: index), toOffset: 2) }
+        #expect(model.artworkWidget == nil)
+    }
+
     @Test("Layout is read from the injected defaults")
     func layoutPersistence() throws {
         try model.layout.update { try $0.removePage($0.pages[3].id) }

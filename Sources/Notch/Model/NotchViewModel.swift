@@ -365,6 +365,17 @@ final class NotchViewModel {
         return pages + [Page.temporaryShelf()]
     }
 
+    /// Where the Now Playing artwork rests in the open panel: the first
+    /// visible page's first Now Playing widget, if it has one. Elsewhere a
+    /// Now Playing widget keeps an empty artwork slot. The notch and the
+    /// Customize preview both follow this rule.
+    var artworkWidget: (page: Page.ID, widget: WidgetItem)? {
+        guard let first = visiblePages.first,
+              case .widgets(let items) = first.content,
+              let widget = items.first(where: { $0.kind == .nowPlaying }) else { return nil }
+        return (first.id, widget)
+    }
+
     /// The page on screen: the selected one, or the first if it is gone.
     var currentPage: Page {
         let pages = visiblePages

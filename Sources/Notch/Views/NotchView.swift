@@ -192,10 +192,7 @@ struct NotchView: View {
 
     /// The artwork rests on the first page's Now Playing widget, if it has one.
     private var artworkPage: (id: Page.ID, widget: WidgetItem)? {
-        guard let first = model.visiblePages.first,
-              case .widgets(let items) = first.content,
-              let widget = items.first(where: { $0.kind == .nowPlaying }) else { return nil }
-        return (first.id, widget)
+        model.artworkWidget.map { ($0.page, $0.widget) }
     }
 
     /// Top-leading corner of the card artwork in the open panel, on the page
@@ -283,10 +280,47 @@ private struct TravellingArtwork: View {
 
     var body: some View {
         let radius = expanded ? Theme.artworkRadius : NotchLayout.wingArtworkRadius
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let image = nowPlaying.artwork
         let key = (nowPlaying.track?.id ?? "none") + (image == nil ? ".placeholder" : "")
 
+        ArtworkFace(image: image, accent: accent, radius: radius, expanded: expanded, contentID: key)
+            .overlay(alignment: .bottomTrailing) {
+                if expanded, let icon = nowPlaying.source?.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 20, height: 20)
+                        .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                        .offset(x: 6, y: 6)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .scaleEffect(hovering && expanded ? 1.025 : 1)
+            .accentGlow(accent, intensity: expanded ? 1 : 0, spread: 24, offsetY: 8)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture { nowPlaying.openSource() }
+            .liquidAnimation(Theme.Motion.gentle, value: key)
+            .liquidAnimation(Theme.Motion.hover, value: hovering)
+            .help("Open \(nowPlaying.source?.name ?? "player")")
+            .accessibilityElement()
+            .accessibilityLabel("Open \(nowPlaying.source?.name ?? "player")")
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The artwork itself: the image (or an accent placeholder) clipped to its
+/// sleeve, with light catching the top edge. Shared by the travelling artwork
+/// and the Customize preview's still copy so the two can't drift apart.
+struct ArtworkFace: View {
+    let image: NSImage?
+    let accent: Accent
+    var radius: CGFloat = Theme.artworkRadius
+    var expanded = true
+    /// Changes cross-fade the face (a new track or artwork arriving).
+    var contentID = ""
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
             Group {
                 if let image {
@@ -307,7 +341,7 @@ private struct TravellingArtwork: View {
                     }
                 }
             }
-            .id(key)
+            .id(contentID)
             .transition(.opacity)
         }
         .clipShape(shape)
@@ -319,27 +353,6 @@ private struct TravellingArtwork: View {
             )
             .opacity(expanded ? 1 : 0.6)
         }
-        .overlay(alignment: .bottomTrailing) {
-            if expanded, let icon = nowPlaying.source?.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 20, height: 20)
-                    .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                    .offset(x: 6, y: 6)
-                    .transition(.scale(scale: 0.4).combined(with: .opacity))
-            }
-        }
-        .scaleEffect(hovering && expanded ? 1.025 : 1)
-        .accentGlow(accent, intensity: expanded ? 1 : 0, spread: 24, offsetY: 8)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { nowPlaying.openSource() }
-        .liquidAnimation(Theme.Motion.gentle, value: key)
-        .liquidAnimation(Theme.Motion.hover, value: hovering)
-        .help("Open \(nowPlaying.source?.name ?? "player")")
-        .accessibilityElement()
-        .accessibilityLabel("Open \(nowPlaying.source?.name ?? "player")")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
