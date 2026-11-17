@@ -115,6 +115,56 @@ import Testing
         }
     }
 
+    /// The header has room for 6 tabs; without a Shelf page the temporary
+    /// Shelf may need one, so only 5 pages are allowed then.
+    @Test func pageLimitLeavesRoomForTemporaryShelf() throws {
+        var l = PageLayout.standard
+        try l.removePage(l.pages[1].id)                       // Shelf
+        #expect(l.pageLimit == PageLayout.maxPages - 1)
+        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
+        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
+        #expect(l.pages.count == 5)
+        #expect(!l.canAddPage(.widgets([])))
+        #expect(throws: LayoutError.tooManyPages) {
+            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+        }
+        // The Shelf itself still fits: it makes 6 and there's no temporary one.
+        #expect(l.canAddPage(.feature(.shelf)))
+        _ = try l.addPage(name: "Shelf", symbol: "tray.full.fill", content: .feature(.shelf))
+        #expect(l.pages.count == PageLayout.maxPages)
+        #expect(l.pageLimit == PageLayout.maxPages)
+        #expect(!l.canAddPage(.widgets([])))
+    }
+
+    @Test func removingShelfFromFullLayoutIsAllowed() throws {
+        var l = PageLayout.standard
+        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
+        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
+        let shelf = try #require(l.pages.first { $0.content == .feature(.shelf) })
+        try l.removePage(shelf.id)
+        #expect(l.pages.count == PageLayout.maxPages - 1)
+        #expect(throws: LayoutError.tooManyPages) {
+            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+        }
+    }
+
+    @Test func normalizedCapsPagesWithoutShelf() {
+        let pages = (0..<7).map { Page(id: UUID(), name: "P\($0)", symbol: "star", content: .widgets([])) }
+        #expect(PageLayout(pages: pages).normalized().pages.count == PageLayout.maxPages - 1)
+        let withShelf = pages + [Page(id: UUID(), name: "S", symbol: "tray", content: .feature(.shelf))]
+        let n = PageLayout(pages: Array(withShelf.suffix(6))).normalized()
+        #expect(n.pages.count == PageLayout.maxPages)
+    }
+
+    @Test func cellAtPoint() {
+        let c = CGSize(width: 588, height: 128)
+        #expect(WidgetGrid.cell(at: CGPoint(x: 0, y: 0), in: c) == GridPosition(column: 0, row: 0))
+        #expect(WidgetGrid.cell(at: CGPoint(x: 300, y: 100), in: c) == GridPosition(column: 2, row: 1))
+        #expect(WidgetGrid.cell(at: CGPoint(x: 587, y: 127), in: c) == GridPosition(column: 3, row: 1))
+        // Outside the grid clamps to the nearest cell.
+        #expect(WidgetGrid.cell(at: CGPoint(x: -20, y: 500), in: c) == GridPosition(column: 0, row: 1))
+    }
+
     @Test func appsTruncatedToLimit() throws {
         var (l, id) = emptyPage()
         let w = try l.addWidget(.appShortcuts, size: .small, to: id)

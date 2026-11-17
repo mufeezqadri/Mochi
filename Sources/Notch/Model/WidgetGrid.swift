@@ -58,4 +58,16 @@ enum WidgetGrid {
             height: CGFloat(size.rows) * cellH + CGFloat(size.rows - 1) * gap
         )
     }
+
+    /// The cell under `point` in `container` (same math as `frame`), clamped
+    /// to the grid so a drop on the edge or a gap still lands somewhere.
+    static func cell(at point: CGPoint, in container: CGSize, gap: CGFloat = 8) -> GridPosition {
+        let pitchX = (container.width + gap) / CGFloat(columns)
+        let pitchY = (container.height + gap) / CGFloat(rows)
+        func index(_ v: CGFloat, _ pitch: CGFloat, _ count: Int) -> Int {
+            guard pitch > 0, v.isFinite else { return 0 }
+            return min(max(Int((v / pitch).rounded(.down)), 0), count - 1)
+        }
+        return GridPosition(column: index(point.x, pitchX, columns), row: index(point.y, pitchY, rows))
+    }
 }

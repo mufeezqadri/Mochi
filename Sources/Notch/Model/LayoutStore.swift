@@ -8,8 +8,15 @@ final class LayoutStore {
     static let key = "notch.layout.v1"
 
     var layout: PageLayout {
-        didSet { save() }
+        didSet {
+            save()
+            onChange?()
+        }
     }
+
+    /// Called after every committed change (the view model re-anchors its
+    /// page selection when the panel is closed).
+    @ObservationIgnored var onChange: (() -> Void)?
 
     @ObservationIgnored private let defaults: UserDefaults
 

@@ -176,7 +176,7 @@ enum LayoutError: Error, Equatable, Sendable {
         case .pageFull, .doesNotFit: "This page is full. Remove or shrink a widget, or add a page."
         case .featureAlreadyPresent: "That feature is already on another page."
         case .lastPage: "At least one page is required."
-        case .tooManyPages: "You can have up to \(PageLayout.maxPages) pages."
+        case .tooManyPages: "You can have up to \(PageLayout.maxPages) pages, counting the Shelf."
         case .unsupportedSize: "That widget doesn't come in that size."
         case .notFound: "That item no longer exists."
         }
@@ -184,12 +184,17 @@ enum LayoutError: Error, Equatable, Sendable {
 }
 
 /// The user's ordered pages. All mutations keep the layout valid: no overlaps,
-/// nothing off-grid, each feature at most once, between 1 and `maxPages` pages.
+/// nothing off-grid, each feature at most once, between 1 and `pageLimit` pages.
 struct PageLayout: Codable, Hashable, Sendable {
     var version: Int = 1
     var pages: [Page]
 
+    /// Tabs that fit in the header beside the notch.
     static let maxPages = 6
+
+    /// How many pages the layout may hold: `maxPages`, or one fewer without a
+    /// Shelf page so the temporary Shelf still has a tab when files are parked.
+    var pageLimit: Int { canAdd(.shelf) ? Self.maxPages - 1 : Self.maxPages }
 
     /// Fixed IDs so the default layout is deterministic (two calls are equal).
     private static func fixedID(_ n: Int) -> UUID {
@@ -216,10 +221,19 @@ struct PageLayout: Codable, Hashable, Sendable {
         !pages.contains { $0.content == .feature(feature) }
     }
 
+    /// True when a page with `content` can be added: its feature isn't on
+    /// another page and the page cap allows it. Adding the Shelf may use the
+    /// tab otherwise kept for the temporary Shelf.
+    func canAddPage(_ content: PageContent) -> Bool {
+        if case .feature(let f) = content, !canAdd(f) { return false }
+        let limit = content == .feature(.shelf) ? Self.maxPages : pageLimit
+        return pages.count < limit
+    }
+
     @discardableResult
     mutating func addPage(name: String, symbol: String, content: PageContent) throws -> Page.ID {
-        guard pages.count < Self.maxPages else { throw LayoutError.tooManyPages }
         if case .feature(let f) = content, !canAdd(f) { throw LayoutError.featureAlreadyPresent }
+        guard canAddPage(content) else { throw LayoutError.tooManyPages }
         let page = Page(id: UUID(), name: name, symbol: symbol, content: content)
         pages.append(page)
         return page.id
@@ -334,7 +348,7 @@ struct PageLayout: Codable, Hashable, Sendable {
     /// A sane copy of a possibly hand-edited or corrupt layout: overlapping or
     /// off-grid widgets (and sizes their kind doesn't support) are dropped
     /// keeping the first, repeated feature pages are dropped, pages are capped
-    /// at `maxPages`, an empty result becomes `.standard`, and a repeated page
+    /// at `pageLimit`, an empty result becomes `.standard`, and a repeated page
     /// or widget ID gets a fresh one (the first keeps its ID).
     func normalized() -> PageLayout {
         var seen = Set<Feature>()
@@ -367,6 +381,9 @@ struct PageLayout: Codable, Hashable, Sendable {
             if result.count == Self.maxPages { break }
         }
         guard !result.isEmpty else { return .standard }
+        if !result.contains(where: { $0.content == .feature(.shelf) }), result.count > Self.maxPages - 1 {
+            result.removeLast(result.count - (Self.maxPages - 1))
+        }
         var copy = self
         copy.pages = result
         return copy

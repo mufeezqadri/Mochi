@@ -135,6 +135,43 @@ final class PageSelectionTests {
         #expect(model.currentPage.name == "Home")
     }
 
+    @Test("Edits while collapsed re-anchor on the first page")
+    func collapsedEditsReanchor() {
+        let clipboard = page(named: "Clipboard")
+        model.select(clipboard.id)
+        #expect(model.pageID == clipboard.id)
+        // Customize moves Timer to the front while the panel is closed: the
+        // next open starts on the first visible page, not on Clipboard.
+        try? model.layout.update { $0.movePage(fromOffsets: IndexSet(integer: 3), toOffset: 0) }
+        #expect(model.pageID == model.visiblePages[0].id)
+        #expect(model.currentPage.name == "Timer")
+    }
+
+    @Test("Edits while open keep the selection")
+    func openEditsKeepSelection() {
+        model.isExpanded = true
+        let clipboard = page(named: "Clipboard")
+        model.select(clipboard.id)
+        try? model.layout.update { $0.movePage(fromOffsets: IndexSet(integer: 3), toOffset: 0) }
+        #expect(model.pageID == clipboard.id)
+        model.isExpanded = false
+    }
+
+    @Test("select repairs a dangling page ID")
+    func selectRepairsDanglingID() throws {
+        model.isExpanded = true
+        let timer = page(named: "Timer")
+        model.select(timer.id)
+        try model.layout.update { try $0.removePage(timer.id) }
+        // The removed page is still named; the view falls back to Home.
+        #expect(model.pageID == timer.id)
+        #expect(model.currentPage.name == "Home")
+        let home = page(named: "Home")
+        model.select(home.id)
+        #expect(model.pageID == home.id)
+        model.isExpanded = false
+    }
+
     @Test("Layout is read from the injected defaults")
     func layoutPersistence() throws {
         try model.layout.update { try $0.removePage($0.pages[3].id) }

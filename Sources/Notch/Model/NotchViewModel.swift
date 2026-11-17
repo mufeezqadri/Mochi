@@ -186,6 +186,12 @@ final class NotchViewModel {
         bluetoothPeeks = defaults.bool(forKey: Keys.bluetooth)
         downloadPeeks = defaults.bool(forKey: Keys.downloads)
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
+        // Customize edits pages while the panel is closed: the next open
+        // starts on the first page instead of wherever a reorder left it.
+        layout.onChange = { [weak self] in
+            guard let self, !isExpanded else { return }
+            resetToFirstPage()
+        }
     }
     @ObservationIgnored private var pulseTask: Task<Void, Never>?
 
@@ -271,7 +277,10 @@ final class NotchViewModel {
         return daylight
     }
 
-    var topRadius: CGFloat { isExpanded ? 20 : 8 }
+    /// Top corner radius of the open panel.
+    static let expandedTopRadius: CGFloat = 20
+
+    var topRadius: CGFloat { isExpanded ? Self.expandedTopRadius : 8 }
     var bottomRadius: CGFloat {
         if isFloatingIsland { return isExpanded ? 30 : notchSize.height / 2 }
         return isExpanded ? 30 : 13
@@ -301,6 +310,20 @@ final class NotchViewModel {
     }
 
     var currentSize: CGSize { isExpanded ? expandedSize : collapsedSize }
+
+    /// Inset of the open panel's content from its silhouette's side edges.
+    var expandedContentInset: CGFloat { isFloatingIsland ? 12 : Self.expandedTopRadius }
+
+    /// The open panel's page area (design units), whether or not it is open:
+    /// the panel inside the corner and page insets, below the header. The
+    /// Customize preview uses it so it can't disagree with the notch.
+    var pageSize: CGSize {
+        let pageTop = notchSize.height + NotchLayout.headerGap
+        return CGSize(
+            width: expandedSize.width - 2 * (expandedContentInset + NotchLayout.pageInset),
+            height: expandedSize.height - pageTop - NotchLayout.bottomInset
+        )
+    }
 
     // MARK: Actions
 
@@ -348,8 +371,10 @@ final class NotchViewModel {
         return pages.first { $0.id == pageID } ?? pages[0]
     }
 
+    /// Compares against `pageID`, not `currentPage`, so selecting the page
+    /// shown as a fallback repairs a dangling `pageID`.
     func select(_ id: Page.ID) {
-        guard id != currentPage.id, visiblePages.contains(where: { $0.id == id }) else { return }
+        guard id != pageID, visiblePages.contains(where: { $0.id == id }) else { return }
         Theme.Motion.animate(Theme.Motion.gentle) { pageID = id }
     }
 

@@ -192,6 +192,15 @@ final class NotchViewModelTests {
         #expect(model.currentSize == model.expandedSize)
     }
 
+    @Test("Page area: the open panel's real page size, collapsed or not")
+    func pageSize() {
+        #expect(model.pageSize == CGSize(width: 588, height: 128))
+        model.isExpanded = true
+        #expect(model.pageSize == CGSize(width: 588, height: 128))
+        model.isFloatingIsland = true
+        #expect(model.pageSize == CGSize(width: 604, height: 128))
+    }
+
     @Test("Corner radii: notch vs floating island")
     func radii() {
         #expect(model.topRadius == 8)
