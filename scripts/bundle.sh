@@ -9,13 +9,25 @@
 # Usage: scripts/bundle.sh [debug|release]
 #   NOTCH_SCRATCH_PATH=<dir>  use a different SwiftPM scratch path (default .build)
 #   NOTCH_SKIP_ADAPTER=1      leave the adapter out (Notch falls back to AppleScript)
+#   NOTCH_ARCHS="arm64 x86_64"  architectures to build. Release defaults to both
+#                             (a universal binary for Apple silicon and Intel);
+#                             debug defaults to this Mac's own, which is faster.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
 SCRATCH="${NOTCH_SCRATCH_PATH:-.build}"
-swift build -c "$CONFIG" --scratch-path "$SCRATCH"
-BIN_DIR="$(swift build -c "$CONFIG" --scratch-path "$SCRATCH" --show-bin-path)"
+if [[ "$CONFIG" == "release" ]]; then
+    ARCHS="${NOTCH_ARCHS:-arm64 x86_64}"
+else
+    ARCHS="${NOTCH_ARCHS:-}"
+fi
+ARCH_FLAGS=()
+for arch in $ARCHS; do ARCH_FLAGS+=(--arch "$arch"); done
+
+# bash 3.2 (macOS) treats an empty array as unbound under `set -u`, hence the ${…+…}.
+swift build -c "$CONFIG" --scratch-path "$SCRATCH" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN_DIR="$(swift build -c "$CONFIG" --scratch-path "$SCRATCH" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
 APP="build/Notch.app"
 rm -rf "$APP"
@@ -46,4 +58,4 @@ fi
 
 codesign --force --sign - "$APP" >/dev/null
 
-echo "Built $APP ($CONFIG)"
+echo "Built $APP ($CONFIG, $(lipo -archs "$APP/Contents/MacOS/Notch"))"

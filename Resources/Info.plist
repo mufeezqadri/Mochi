@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>Notch</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.notch.Notch</string>
+    <string>io.github.mufeezqadri.notch</string>
     <key>CFBundleExecutable</key>
     <string>Notch</string>
     <key>CFBundleIconFile</key>

@@ -15,7 +15,8 @@ make build    # debug .app -> build/Notch.app (includes the MediaRemote adapter)
 make run      # build and launch
 make release  # optimized build
 make test     # run the test suite (Swift Testing, 208 tests)
-make dmg      # release build packaged as build/Notch-<version>.dmg
+make dmg      # universal release build packaged as build/Notch-<version>.dmg
+make version V=0.2.0   # set the version and bump the build number
 make stop     # quit the running app
 make clean
 ```
@@ -24,6 +25,44 @@ Open `Package.swift` in Xcode to edit and debug.
 Build options (environment variables for `scripts/bundle.sh`):
 - `NOTCH_SKIP_ADAPTER=1`: leave the MediaRemote adapter out (now playing falls back to Music and Spotify via AppleScript)
 - `NOTCH_SCRATCH_PATH=<dir>`: use a different SwiftPM scratch path (default `.build`)
+- `NOTCH_ARCHS="arm64 x86_64"`: architectures to build (release defaults to both, debug to this Mac's)
+
+## Install
+Download `Notch-<version>.dmg`, open it and drag Notch into Applications.
+
+Notch isn't notarized by Apple yet, so the first time you open it macOS says it
+can't check it for malicious software. To open it anyway:
+
+1. Open Notch once and dismiss the warning.
+2. Go to **System Settings › Privacy & Security**, scroll down, and click
+   **Open Anyway** next to the message about Notch. Confirm with your password.
+
+You only do this once. (On macOS 15 and later, right-click › Open no longer
+skips the warning; use the steps above.) Or, from Terminal:
+`xattr -dr com.apple.quarantine /Applications/Notch.app`
+
+## Release
+1. `make version V=x.y.z`
+2. `make dmg` builds `build/Notch-x.y.z.dmg`: a universal (Apple silicon + Intel)
+   app in a styled drag-to-Applications window. The window styling scripts Finder,
+   so the first run asks to let your terminal control Finder; if you decline, the
+   DMG still builds, as a plain folder (`NOTCH_DMG_PLAIN=1` skips styling).
+3. Upload the DMG, for example to a GitHub release:
+   `gh release create vx.y.z build/Notch-x.y.z.dmg`
+
+Without an Apple Developer Program membership the app is ad-hoc signed, so users
+go through the Open Anyway step above. With one, create a **Developer ID
+Application** certificate (Xcode › Settings › Accounts › Manage Certificates),
+store notarization credentials once with
+`xcrun notarytool store-credentials notch`, and build with:
+
+```sh
+NOTCH_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+NOTCH_NOTARY_PROFILE=notch make dmg
+```
+
+That signs with the hardened runtime (`Resources/Notch.entitlements`), notarizes,
+and staples the DMG, so it opens with no warning.
 
 ## Features
 - **Home**: now playing from any app (browsers, YouTube, Podcasts, Music, Spotify…) with artwork, scrubbing and controls; clock; your next calendar event
@@ -65,6 +104,8 @@ Example: `NOTCH_PIN_OPEN=1 NOTCH_TAB=timer build/Notch.app/Contents/MacOS/Notch`
 - `Sources/Notch/Design/`: theme tokens, OKLCH color math, motion, surfaces, shared components, the animated notch shape
 - `Vendor/mediaremote-adapter/`: vendored adapter sources and `build.sh`
 - `scripts/bundle.sh`: builds the app bundle
+- `scripts/make_dmg.sh`, `scripts/make_dmg_background.swift`: the DMG and its window background
+- `scripts/set_version.sh`: version bump
 
 ## Third-party notice
 Now playing from any app uses [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter)
