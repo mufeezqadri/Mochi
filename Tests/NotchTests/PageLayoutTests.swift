@@ -145,6 +145,23 @@ import Testing
         #expect(PageLayout(pages: []).normalized().pages.map(\.name) == PageLayout.standard.pages.map(\.name))
     }
 
+    @Test func duplicateIDsRepaired() {
+        let shared = UUID()
+        func w(_ k: WidgetKind) -> WidgetItem {
+            WidgetItem(id: shared, kind: k, size: .small, position: GridPosition(column: 0, row: 0), apps: [])
+        }
+        let l = PageLayout(pages: [
+            Page(id: shared, name: "A", symbol: "star", content: .widgets([w(.clock)])),
+            Page(id: shared, name: "B", symbol: "star", content: .widgets([w(.battery)])),
+        ]).normalized()
+        #expect(l.pages.count == 2)
+        #expect(l.pages[0].id == shared)
+        #expect(l.pages[1].id != shared)
+        #expect(widgets(l, l.pages[0].id)[0].id == shared)
+        #expect(widgets(l, l.pages[1].id)[0].id != shared)
+        #expect(PageLayout.standard.normalized() == .standard)
+    }
+
     @Test func hugeAndNegativePositionsDoNotFit() {
         #expect(!WidgetGrid.fits(.extraLarge, at: GridPosition(column: Int.max, row: Int.max), among: []))
         #expect(!WidgetGrid.fits(.small, at: GridPosition(column: -1, row: 0), among: []))

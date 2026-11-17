@@ -334,9 +334,12 @@ struct PageLayout: Codable, Hashable, Sendable {
     /// A sane copy of a possibly hand-edited or corrupt layout: overlapping or
     /// off-grid widgets (and sizes their kind doesn't support) are dropped
     /// keeping the first, repeated feature pages are dropped, pages are capped
-    /// at `maxPages`, and an empty result becomes `.standard`.
+    /// at `maxPages`, an empty result becomes `.standard`, and a repeated page
+    /// or widget ID gets a fresh one (the first keeps its ID).
     func normalized() -> PageLayout {
         var seen = Set<Feature>()
+        var pageIDs = Set<Page.ID>()
+        var widgetIDs = Set<WidgetItem.ID>()
         var result: [Page] = []
         for var page in pages {
             switch page.content {
@@ -348,9 +351,17 @@ struct PageLayout: Codable, Hashable, Sendable {
                     guard item.kind.sizes.contains(item.size),
                           WidgetGrid.fits(item.size, at: item.position, among: kept) else { continue }
                     item.apps = Array(item.apps.prefix(item.kind.appLimit(for: item.size)))
+                    if !widgetIDs.insert(item.id).inserted {
+                        item.id = UUID()
+                        widgetIDs.insert(item.id)
+                    }
                     kept.append(item)
                 }
                 page.content = .widgets(kept)
+            }
+            if !pageIDs.insert(page.id).inserted {
+                page.id = UUID()
+                pageIDs.insert(page.id)
             }
             result.append(page)
             if result.count == Self.maxPages { break }
