@@ -32,8 +32,8 @@ final class NotchController {
     /// The screen the island is currently on.
     private(set) var currentScreen: NSScreen?
 
-    /// Two-finger horizontal swipe inside the open panel. `+1` = next tab
-    /// (fingers moved left), `-1` = previous. If unset, toggles Home/Shelf.
+    /// Two-finger horizontal swipe inside the open panel. `+1` = next page
+    /// (fingers moved left), `-1` = previous. If unset, the model switches directly.
     var onTabSwipe: ((Int) -> Void)?
 
     // MARK: Private
@@ -98,12 +98,14 @@ final class NotchController {
         fullscreen.start()
 
         #if DEBUG
-        // Debug: `NOTCH_TAB=home|shelf|clipboard|timer` opens on that page
-        // (with NOTCH_PIN_OPEN=1, for screenshots of each tab). Set before
+        // Debug: `NOTCH_TAB=<page name>|<0-based index>` opens on that page
+        // (with NOTCH_PIN_OPEN=1, for screenshots of each page). Set before
         // opening so the header and the page agree from the first frame.
-        if let name = ProcessInfo.processInfo.environment["NOTCH_TAB"]?.lowercased(),
-           let tab = NotchViewModel.Tab.allCases.first(where: { $0.title.lowercased() == name }) {
-            model.tab = tab
+        if let value = ProcessInfo.processInfo.environment["NOTCH_TAB"] {
+            let pages = model.visiblePages
+            let match = pages.first { $0.name.caseInsensitiveCompare(value) == .orderedSame }
+                ?? Int(value).flatMap { pages.indices.contains($0) ? pages[$0] : nil }
+            if let match { model.select(match.id) }
         }
         #endif
         if pinnedOpen { setExpanded(true) }
@@ -271,7 +273,7 @@ final class NotchController {
         if isDraggingFile {
             let dropZone = rect(CGSize(width: model.expandedSize.width, height: model.notchSize.height + 48))
             if dropZone.contains(mouse) {
-                model.tab = .shelf
+                model.selectShelf()
                 setExpanded(true)
                 return
             }
@@ -293,7 +295,7 @@ final class NotchController {
         }
     }
 
-    // MARK: Swipe between tabs
+    // MARK: Swipe between pages
 
     private func handleScroll(dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase, precise: Bool) {
         guard model.isExpanded, precise, momentum.isEmpty else { return }
@@ -306,7 +308,7 @@ final class NotchController {
         swipeY += dy
         if !swipeFired, abs(swipeX) > swipeThreshold, abs(swipeX) > abs(swipeY) * 1.6 {
             swipeFired = true
-            switchTab(by: swipeX < 0 ? 1 : -1)
+            switchPage(by: swipeX < 0 ? 1 : -1)
         }
         if phase.contains(.ended) || phase.contains(.cancelled) {
             swipeX = 0
@@ -315,14 +317,12 @@ final class NotchController {
         }
     }
 
-    private func switchTab(by delta: Int) {
+    private func switchPage(by delta: Int) {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         if let onTabSwipe {
             onTabSwipe(delta)
         } else {
-            Theme.Motion.animate(Theme.Motion.gentle) {
-                model.tab = model.tab == .home ? .shelf : .home
-            }
+            model.switchPage(by: delta)
         }
     }
 
@@ -345,7 +345,7 @@ final class NotchController {
             model.isExpanded = open
         }
         panel?.ignoresMouseEvents = !open
-        if !open { model.tab = .home }
+        if !open { model.resetToFirstPage() }
         // Over fullscreen: appear at once when opening; dissolve only after the
         // close spring has settled back into the notch.
         updateVisibility(delay: open ? .zero : .milliseconds(320))

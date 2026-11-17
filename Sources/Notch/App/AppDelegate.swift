@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Bind controller state into the model before the first reposition.
         let model = controller.model
-        controller.onTabSwipe = { [weak model] in model?.switchTab(by: $0) }
+        controller.onTabSwipe = { [weak model] in model?.switchPage(by: $0) }
         controller.onGeometryChange = { [weak model] geometry in
             guard let model, model.isFloatingIsland != geometry.isFloatingIsland else { return }
             Theme.Motion.animate(Theme.Motion.settle) { model.isFloatingIsland = geometry.isFloatingIsland }

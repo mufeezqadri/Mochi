@@ -4,34 +4,6 @@ import SwiftUI
 @Observable
 final class NotchViewModel {
 
-    // MARK: Tabs
-
-    /// Pages of the open panel, in header order: the everyday glance first,
-    /// then the two "holding" places (files, clips), then the tool.
-    enum Tab: Int, CaseIterable, Hashable, Identifiable {
-        case home, shelf, clipboard, timer
-
-        var id: Int { rawValue }
-
-        var title: String {
-            switch self {
-            case .home: "Home"
-            case .shelf: "Shelf"
-            case .clipboard: "Clipboard"
-            case .timer: "Timer"
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .home: "sparkles"
-            case .shelf: "tray.full.fill"
-            case .clipboard: "doc.on.clipboard.fill"
-            case .timer: "timer"
-            }
-        }
-    }
-
     // MARK: Activities
 
     /// What the collapsed notch shows in its side "wings".
@@ -125,7 +97,12 @@ final class NotchViewModel {
     var isExpanded = false {
         didSet { if isExpanded, !oldValue { transcriptHistory.refresh() } }
     }
-    var tab: Tab = .home
+    /// The selected page. May briefly name a page that no longer exists
+    /// (removed, or the temporary Shelf emptied); `currentPage` falls back.
+    private(set) var pageID: Page.ID
+    /// Set by file drags and `selectShelf()`: keeps the temporary Shelf page
+    /// visible while empty until the panel closes.
+    private(set) var shelfSummoned = false
     /// Design units: the whole island is laid out at its designed size and
     /// drawn at `scale` (see `NotchGeometry.scale`). `notchSize` is stored in
     /// design units (hardware size ÷ scale) so the collapsed island still
@@ -151,6 +128,8 @@ final class NotchViewModel {
     let volume = VolumeService()
     let bluetooth = BluetoothService()
     let downloads = DownloadsWatcher()
+    /// The user's pages, in header order.
+    let layout: LayoutStore
     /// Running dictation apps (launch/terminate notifications, no polling).
     let speechApps: SpeechAppMonitor
     /// Reads dictation apps' own history (Handy, Superwhisper) into the clipboard.
@@ -193,6 +172,9 @@ final class NotchViewModel {
     init(defaults: UserDefaults = .standard, pasteboard: NSPasteboard = .general,
          calendarAccess: CalendarService.Access? = nil) {
         self.defaults = defaults
+        let layout = LayoutStore(defaults: defaults)
+        self.layout = layout
+        pageID = layout.layout.pages[0].id
         calendar = CalendarService(access: calendarAccess)
         shelf = ShelfStore(defaults: defaults)
         let speech = SpeechAppMonitor()
@@ -349,16 +331,48 @@ final class NotchViewModel {
         }
     }
 
-    /// Cycles the open panel's pages (two-finger swipe, keyboard).
-    func switchTab(by delta: Int) {
-        let all = Tab.allCases
-        guard let index = all.firstIndex(of: tab) else { return }
-        let next = all[(index + delta + all.count) % all.count]
-        Theme.Motion.animate(Theme.Motion.gentle) { tab = next }
+    // MARK: Pages
+
+    /// The pages in the header: the layout's, plus a temporary Shelf while
+    /// the Shelf has no page of its own but holds files (or a drag summoned it).
+    var visiblePages: [Page] {
+        let pages = layout.layout.pages
+        let hasShelf = pages.contains { $0.content == .feature(.shelf) }
+        guard !hasShelf, !shelf.items.isEmpty || shelfSummoned else { return pages }
+        return pages + [Page.temporaryShelf()]
     }
 
-    func select(_ tab: Tab) {
-        guard tab != self.tab else { return }
-        Theme.Motion.animate(Theme.Motion.gentle) { self.tab = tab }
+    /// The page on screen: the selected one, or the first if it is gone.
+    var currentPage: Page {
+        let pages = visiblePages
+        return pages.first { $0.id == pageID } ?? pages[0]
+    }
+
+    func select(_ id: Page.ID) {
+        guard id != currentPage.id, visiblePages.contains(where: { $0.id == id }) else { return }
+        Theme.Motion.animate(Theme.Motion.gentle) { pageID = id }
+    }
+
+    /// Cycles the open panel's pages (two-finger swipe, keyboard), wrapping.
+    func switchPage(by delta: Int) {
+        let pages = visiblePages
+        guard let index = pages.firstIndex(where: { $0.id == currentPage.id }) else { return }
+        let count = pages.count
+        let next = pages[((index + delta) % count + count) % count]
+        Theme.Motion.animate(Theme.Motion.gentle) { pageID = next.id }
+    }
+
+    /// A file drag reached the notch: show the Shelf page, or the temporary
+    /// one when the Shelf has no page.
+    func selectShelf() {
+        shelfSummoned = true
+        guard let shelfPage = visiblePages.first(where: { $0.content == .feature(.shelf) }) else { return }
+        select(shelfPage.id)
+    }
+
+    /// The panel closed: next time it opens on the first page.
+    func resetToFirstPage() {
+        shelfSummoned = false
+        pageID = visiblePages[0].id
     }
 }

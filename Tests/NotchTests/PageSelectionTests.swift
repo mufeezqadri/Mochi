@@ -1,0 +1,144 @@
+import AppKit
+import Foundation
+import Testing
+@testable import Notch
+
+@Suite("Page selection")
+@MainActor
+final class PageSelectionTests {
+    let scratch = ScratchDefaults()
+    let pasteboard = makePrivatePasteboard()
+    let dir: URL
+    let file: URL
+    let model: NotchViewModel
+
+    init() throws {
+        dir = try makeTemporaryDirectory()
+        file = dir.appendingPathComponent("parked.txt")
+        try "parked".write(to: file, atomically: true, encoding: .utf8)
+        model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
+    }
+
+    isolated deinit {
+        model.timers.cancelAll()
+        pasteboard.releaseGlobally()
+        removeTemporaryDirectory(dir)
+        scratch.tearDown()
+    }
+
+    private func page(named name: String) -> Page {
+        model.layout.layout.pages.first { $0.name == name }!
+    }
+
+    private func removeShelfPage() throws {
+        let shelf = page(named: "Shelf")
+        try model.layout.update { try $0.removePage(shelf.id) }
+    }
+
+    private var hasTemporaryShelf: Bool {
+        model.visiblePages.contains { $0.id == Page.temporaryShelfID }
+    }
+
+    @Test("Starts on the first page")
+    func startsOnFirstPage() {
+        #expect(model.currentPage.name == "Home")
+        #expect(model.pageID == model.visiblePages[0].id)
+    }
+
+    @Test("switchPage wraps both ways")
+    func switchPageWraps() {
+        var seen: [String] = []
+        for _ in 0..<5 {
+            model.switchPage(by: 1)
+            seen.append(model.currentPage.name)
+        }
+        #expect(seen == ["Shelf", "Clipboard", "Timer", "Home", "Shelf"])
+
+        model.select(page(named: "Home").id)
+        model.switchPage(by: -1)
+        #expect(model.currentPage.name == "Timer")
+    }
+
+    @Test("Removing the selected page falls back to the first")
+    func selectionSurvivesRemoval() throws {
+        let timer = page(named: "Timer")
+        model.select(timer.id)
+        #expect(model.currentPage.name == "Timer")
+        try model.layout.update { try $0.removePage(timer.id) }
+        #expect(model.currentPage.name == "Home")
+    }
+
+    @Test("Reordering keeps the selected page")
+    func selectionSurvivesReorder() {
+        let clipboard = page(named: "Clipboard")
+        model.select(clipboard.id)
+        let index = model.layout.layout.pages.firstIndex { $0.id == clipboard.id }!
+        try? model.layout.update { $0.movePage(fromOffsets: IndexSet(integer: index), toOffset: 0) }
+        #expect(model.layout.layout.pages[0].id == clipboard.id)
+        #expect(model.currentPage.id == clipboard.id)
+    }
+
+    @Test("No temporary Shelf while the shelf is empty")
+    func temporaryShelfHiddenWhenEmpty() throws {
+        try removeShelfPage()
+        #expect(model.shelf.items.isEmpty)
+        #expect(!hasTemporaryShelf)
+        #expect(model.visiblePages.map(\.name) == ["Home", "Clipboard", "Timer"])
+    }
+
+    @Test("Parked files bring the temporary Shelf")
+    func temporaryShelfAppearsWithFiles() throws {
+        try removeShelfPage()
+        model.shelf.add([file])
+        let last = try #require(model.visiblePages.last)
+        #expect(last.id == Page.temporaryShelfID)
+        #expect(last.symbol == "tray.full.fill")
+        #expect(last.content == .feature(.shelf))
+    }
+
+    @Test("The temporary Shelf leaves with the last file")
+    func temporaryShelfLeavesWhenEmptied() throws {
+        try removeShelfPage()
+        model.shelf.add([file])
+        model.select(Page.temporaryShelfID)
+        #expect(model.currentPage.id == Page.temporaryShelfID)
+
+        model.shelf.remove(model.shelf.items[0])
+        #expect(!hasTemporaryShelf)
+        #expect(model.currentPage.id == model.visiblePages[0].id)
+    }
+
+    @Test("selectShelf summons the temporary Shelf until reset")
+    func selectShelfSummonsTemporaryPage() throws {
+        try removeShelfPage()
+        model.selectShelf()
+        #expect(model.shelfSummoned)
+        #expect(model.currentPage.id == Page.temporaryShelfID)
+
+        model.resetToFirstPage()
+        #expect(!model.shelfSummoned)
+        #expect(!hasTemporaryShelf)
+        #expect(model.currentPage.name == "Home")
+    }
+
+    @Test("selectShelf uses the real Shelf page when there is one")
+    func selectShelfUsesRealPage() {
+        model.selectShelf()
+        #expect(model.currentPage.content == .feature(.shelf))
+        #expect(model.currentPage.id != Page.temporaryShelfID)
+        #expect(!hasTemporaryShelf)
+    }
+
+    @Test("select ignores unknown pages")
+    func selectUnknown() {
+        model.select(UUID())
+        #expect(model.currentPage.name == "Home")
+    }
+
+    @Test("Layout is read from the injected defaults")
+    func layoutPersistence() throws {
+        try model.layout.update { try $0.removePage($0.pages[3].id) }
+        let again = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
+        #expect(again.visiblePages.map(\.name) == ["Home", "Shelf", "Clipboard"])
+    }
+}

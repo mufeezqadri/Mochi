@@ -25,6 +25,9 @@ struct ShelfView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .card(highlighted: model.isDropTargeted, accent: model.accent)
+                    .overlay(alignment: .bottom) {
+                        if model.isDropTargeted { dropBadge }
+                    }
                     .flowIn(index: 1)
 
                     VStack(spacing: Theme.spacing) {
@@ -43,6 +46,20 @@ struct ShelfView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .liquidAnimation(Theme.Motion.ripple, value: shelf.items)
+        .liquidAnimation(Theme.Motion.ripple, value: model.isDropTargeted)
+    }
+
+    /// Said over a shelf that already holds files while a drag hovers.
+    private var dropBadge: some View {
+        Label("Drop here to keep it", systemImage: "tray.and.arrow.down.fill")
+            .font(Theme.caption)
+            .foregroundStyle(model.accent.accentText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(model.accent.hover).overlay(Capsule().strokeBorder(model.accent.hairline)))
+            .padding(.bottom, 8)
+            .allowsHitTesting(false)
+            .transition(reduceMotion ? .opacity : .liquid(blur: 4, scale: 0.94, anchor: .bottom, offsetY: 4))
     }
 
     private var dropHint: some View {
@@ -54,7 +71,7 @@ struct ShelfView: View {
                 accent: accent, size: 48, excited: targeted
             )
             VStack(spacing: 2) {
-                Text(targeted ? "Let go to keep it here" : "Drop files here")
+                Text(targeted ? "Drop here to keep it" : "Drop files here")
                     .font(Theme.title)
                     .contentTransition(.opacity)
                 Text("Park files in the notch, then drag them anywhere.")

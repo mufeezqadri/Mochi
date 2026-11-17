@@ -210,42 +210,6 @@ final class NotchViewModelTests {
         #expect(model.accent == model.daylight)
     }
 
-    // MARK: Tabs
-
-    @Test("Tab order and metadata")
-    func tabs() {
-        #expect(NotchViewModel.Tab.allCases == [.home, .shelf, .clipboard, .timer])
-        #expect(NotchViewModel.Tab.allCases.map(\.title) == ["Home", "Shelf", "Clipboard", "Timer"])
-        #expect(Set(NotchViewModel.Tab.allCases.map(\.symbol)).count == 4)
-        #expect(NotchViewModel.Tab.allCases.map(\.id) == [0, 1, 2, 3])
-    }
-
-    @Test("switchTab cycles forward and wraps")
-    func switchForward() {
-        var seen: [NotchViewModel.Tab] = []
-        for _ in 0..<5 {
-            model.switchTab(by: 1)
-            seen.append(model.tab)
-        }
-        #expect(seen == [.shelf, .clipboard, .timer, .home, .shelf])
-    }
-
-    @Test("switchTab backwards wraps from home to timer")
-    func switchBackward() {
-        model.switchTab(by: -1)
-        #expect(model.tab == .timer)
-        model.switchTab(by: -1)
-        #expect(model.tab == .clipboard)
-    }
-
-    @Test("select jumps straight to a tab")
-    func select() {
-        model.select(.clipboard)
-        #expect(model.tab == .clipboard)
-        model.select(.clipboard)
-        #expect(model.tab == .clipboard)
-    }
-
     // MARK: Settings
 
     @Test("Peek toggles default to volume on, the permission ones off")

@@ -41,7 +41,7 @@ enum NotchLayout {
     static let artworkSide: CGFloat = 88
     static let wingArtworkSide: CGFloat = 20
     static let wingArtworkRadius: CGFloat = 6
-    /// How far pages (and the artwork riding with them) drift on a tab change.
+    /// How far pages (and the artwork riding with them) drift on a page change.
     static let pageDrift: CGFloat = 28
 }
 
@@ -60,12 +60,17 @@ struct NotchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
-    /// The page on screen. Trails `model.tab` by one runloop turn so the
-    /// outgoing page learns which way to leave before it is swapped out.
-    @State private var page: NotchViewModel.Tab = .home
+    /// The page on screen. Trails `model.currentPage` by one runloop turn so
+    /// the outgoing page learns which way to leave before it is swapped out.
+    @State private var page: Page.ID
     @State private var pageDirection: CGFloat = 1
-    /// Sideways offset of the artwork while Home is off screen.
+    /// Sideways offset of the artwork while its page is off screen.
     @State private var artworkDrift: CGFloat = -NotchLayout.pageDrift
+
+    init(model: NotchViewModel) {
+        self.model = model
+        _page = State(initialValue: model.currentPage.id)
+    }
 
     var body: some View {
         let size = model.currentSize
@@ -112,7 +117,7 @@ struct NotchView: View {
             .allowsHitTesting(false)
 
             if open {
-                ExpandedView(model: model, tab: page, direction: pageDirection)
+                ExpandedView(model: model, page: visiblePage, direction: pageDirection)
                     .padding(.horizontal, inset)
                     .transition(.liquidPresence(reduceMotion: reduceMotion))
                     .zIndex(1)
@@ -126,15 +131,16 @@ struct NotchView: View {
                     .zIndex(1)
             }
         }
-        // Where the artwork rests on the Home card. Always laid out (it is
-        // empty, and an overlay never disturbs the silhouette's layout) so the
-        // travelling artwork has a destination the instant the panel opens.
+        // Where the artwork rests on the Now Playing card. Always laid out (it
+        // is empty, and an overlay never disturbs the silhouette's layout) so
+        // the travelling artwork has a destination the instant the panel opens.
         .overlay(alignment: .topLeading) {
+            let slot = cardArtworkOrigin(inset: inset)
             Color.clear
                 .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
                 .matchedGeometryEffect(id: ArtworkSlot.card.rawValue, in: space)
-                .padding(.leading, inset + NotchLayout.pageInset + Theme.cardPadding)
-                .padding(.top, cardArtworkTop)
+                .padding(.leading, slot.x)
+                .padding(.top, slot.y)
                 .allowsHitTesting(false)
         }
         // Signature move: one artwork, two resting places. It flows from the
@@ -142,7 +148,8 @@ struct NotchView: View {
         // Under Reduce Motion it cross-fades between them instead.
         .overlay {
             if let slot = artworkSlot {
-                let onHome = !open || page == .home
+                let onArtworkPage = open && page == artworkPage?.id
+                let onHome = !open || onArtworkPage
                 TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open)
                     .modifier(LiquidEffect(
                         progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
@@ -151,8 +158,8 @@ struct NotchView: View {
                     .matchedGeometryEffect(id: slot.rawValue, in: space, isSource: false)
                     .id(reduceMotion ? slot.rawValue : "artwork")
                     .transition(reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.7, anchor: .center, offsetY: 0))
-                    .allowsHitTesting(open && page == .home)
-                    .accessibilityHidden(!(open && page == .home))
+                    .allowsHitTesting(onArtworkPage)
+                    .accessibilityHidden(!onArtworkPage)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -174,14 +181,39 @@ struct NotchView: View {
                 transaction.animation = Theme.Motion.reduced
             }
         }
-        .onChange(of: model.tab) { old, new in turnPage(from: old, to: new) }
+        .onChange(of: model.currentPage.id) { old, new in turnPage(from: old, to: new) }
     }
 
-    /// The Home card centres its artwork in the page.
-    private var cardArtworkTop: CGFloat {
-        let pageHeight = model.expandedSize.height - model.notchSize.height
-            - NotchLayout.headerGap - NotchLayout.bottomInset
-        return model.notchSize.height + NotchLayout.headerGap + (pageHeight - NotchLayout.artworkSide) / 2
+    /// The page being drawn: the trailing `page`, or the model's current page
+    /// if that one has just been removed.
+    private var visiblePage: Page {
+        model.visiblePages.first { $0.id == page } ?? model.currentPage
+    }
+
+    /// The artwork rests on the first page's Now Playing widget, if it has one.
+    private var artworkPage: (id: Page.ID, widget: WidgetItem)? {
+        guard let first = model.visiblePages.first,
+              case .widgets(let items) = first.content,
+              let widget = items.first(where: { $0.kind == .nowPlaying }) else { return nil }
+        return (first.id, widget)
+    }
+
+    /// Top-leading corner of the card artwork in the panel. The page area is
+    /// the panel inside the corner and page insets, below the header, 128pt tall.
+    private func cardArtworkOrigin(inset: CGFloat) -> CGPoint {
+        let pageLeading = inset + NotchLayout.pageInset
+        let pageTop = model.notchSize.height + NotchLayout.headerGap
+        let pageHeight = model.expandedSize.height - pageTop - NotchLayout.bottomInset
+        guard let widget = artworkPage?.widget else {
+            // No Now Playing widget up front: the artwork fades where it
+            // would rest on a full-height card at the page's leading edge.
+            return CGPoint(x: pageLeading + Theme.cardPadding,
+                           y: pageTop + (pageHeight - NotchLayout.artworkSide) / 2)
+        }
+        let container = CGSize(width: model.expandedSize.width - 2 * pageLeading, height: pageHeight)
+        let frame = WidgetGrid.frame(for: widget.size, at: widget.position, in: container, gap: Theme.grid)
+        return CGPoint(x: pageLeading + frame.minX + Theme.cardPadding,
+                       y: pageTop + frame.minY + (frame.height - NotchLayout.artworkSide) / 2)
     }
 
     private var artworkSlot: ArtworkSlot? {
@@ -195,11 +227,12 @@ struct NotchView: View {
     }
 
     /// Swaps the visible page with a sense of direction.
-    private func turnPage(from old: NotchViewModel.Tab, to new: NotchViewModel.Tab) {
+    private func turnPage(from old: Page.ID, to new: Page.ID) {
         var still = Transaction()
         still.disablesAnimations = true
+        let artworkID = artworkPage?.id
 
-        // Closed (the controller resets to Home after closing): just follow.
+        // Closed (the controller resets to the first page after closing): just follow.
         guard model.isExpanded else {
             withTransaction(still) {
                 page = new
@@ -208,24 +241,30 @@ struct NotchView: View {
             return
         }
 
-        let count = NotchViewModel.Tab.allCases.count
-        var step = new.rawValue - old.rawValue
-        if abs(step) == count - 1 { step = -step }      // a swipe that wrapped around
-        let direction: CGFloat = step >= 0 ? 1 : -1
+        let pages = model.visiblePages
+        let count = pages.count
+        var direction: CGFloat = 1
+        if let from = pages.firstIndex(where: { $0.id == old }),
+           let to = pages.firstIndex(where: { $0.id == new }) {
+            var step = to - from
+            if count > 2, abs(step) == count - 1 { step = -step }   // a swipe that wrapped around
+            direction = step >= 0 ? 1 : -1
+        }
 
         // First pass: tell the outgoing page which way to go, and park the
-        // (invisible) artwork on the side Home will arrive from.
+        // (invisible) artwork on the side its page will arrive from.
         withTransaction(still) {
             pageDirection = direction
-            if new == .home { artworkDrift = direction * NotchLayout.pageDrift }
+            if new == artworkID { artworkDrift = direction * NotchLayout.pageDrift }
         }
         // Next turn: swap, now that the direction has landed.
         Task { @MainActor in
             Theme.Motion.animate(Theme.Motion.gentle) {
-                if page == .home, model.tab != .home {
+                let current = model.currentPage.id
+                if page == artworkID, current != artworkID {
                     artworkDrift = -direction * NotchLayout.pageDrift
                 }
-                page = model.tab
+                page = current
             }
         }
     }
@@ -492,14 +531,14 @@ private struct TimerWingDigits: View {
 
 // MARK: - Expanded
 
-/// Open panel: a header that flanks the hardware notch, then the active tab.
+/// Open panel: a header that flanks the hardware notch, then the active page.
 /// Nothing pops in: the header and each page's surfaces flow in one after
 /// another (`flowIn`), pages change with the current, and everything leaves
 /// quickly so the silhouette can close around it.
 struct ExpandedView: View {
     @Bindable var model: NotchViewModel
-    /// The page to show (the root trails `model.tab` by a beat; see `NotchView`).
-    let tab: NotchViewModel.Tab
+    /// The page to show (the root trails `model.currentPage` by a beat; see `NotchView`).
+    let page: Page
     /// +1 when the new page lies to the right of the old one.
     let direction: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -510,9 +549,11 @@ struct ExpandedView: View {
                 .frame(height: model.notchSize.height)
                 .flowIn(index: 0)
 
+            // Only the visible page is mounted, so widgets on other pages
+            // never tick.
             ZStack {
-                page(tab)
-                    .id(tab)
+                content(page)
+                    .id(page.id)
                     .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -522,29 +563,30 @@ struct ExpandedView: View {
         .foregroundStyle(Theme.text)
         .dropDestination(for: URL.self) { urls, _ in
             model.shelf.add(urls)
-            model.select(.shelf)
+            model.selectShelf()
             return !urls.isEmpty
         } isTargeted: { targeted in
             model.isDropTargeted = targeted
-            if targeted { model.select(.shelf) }
+            if targeted { model.selectShelf() }
         }
     }
 
     @ViewBuilder
-    private func page(_ tab: NotchViewModel.Tab) -> some View {
-        switch tab {
-        case .home: HomeView(model: model)
-        case .shelf: ShelfView(model: model)
-        case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent)
-        case .timer: TimerView(service: model.timers, accent: model.accent)
+    private func content(_ page: Page) -> some View {
+        switch page.content {
+        case .feature(.shelf): ShelfView(model: model)
+        case .feature(.clipboard): ClipboardView(store: model.clipboard, accent: model.accent)
+        case .feature(.timer): TimerView(service: model.timers, accent: model.accent)
+        case .widgets(let items): WidgetPageView(model: model, widgets: items)
         }
     }
 }
 
 // MARK: - Header
 
-/// Compact icon tabs on the left of the notch (only the selected one unfurls
-/// its title, so four pages still fit beside the hardware), battery on the right.
+/// Compact icon tabs, one per page, on the left of the notch (only the
+/// selected one unfurls its title, so the pages fit beside the hardware),
+/// battery on the right.
 private struct NotchHeader: View {
     @Bindable var model: NotchViewModel
     @Namespace private var tabSelection
@@ -552,16 +594,18 @@ private struct NotchHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
-                ForEach(NotchViewModel.Tab.allCases) { tab in
+                let current = model.currentPage.id
+                ForEach(model.visiblePages) { page in
                     TabButton(
-                        tab: tab,
-                        selected: model.tab == tab,
-                        badge: badge(for: tab),
-                        live: tab == .timer && model.timers.isActive,
+                        title: page.name,
+                        symbol: page.symbol,
+                        selected: current == page.id,
+                        badge: page.content == .feature(.shelf) ? model.shelf.items.count : 0,
+                        live: page.content == .feature(.timer) && model.timers.isActive,
                         accent: model.accent,
                         namespace: tabSelection
                     ) {
-                        model.select(tab)
+                        model.select(page.id)
                     }
                 }
             }
@@ -570,14 +614,11 @@ private struct NotchHeader: View {
         }
         .padding(.horizontal, 4)
     }
-
-    private func badge(for tab: NotchViewModel.Tab) -> Int {
-        tab == .shelf ? model.shelf.items.count : 0
-    }
 }
 
 private struct TabButton: View {
-    let tab: NotchViewModel.Tab
+    let title: String
+    let symbol: String
     let selected: Bool
     let badge: Int
     let live: Bool
@@ -590,12 +631,12 @@ private struct TabButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: tab.symbol)
+                Image(systemName: symbol)
                     .font(.system(size: 10.5, weight: .bold))
                     .frame(width: 14)
                     .overlay(alignment: .topTrailing) { indicator }
                 if selected {
-                    Text(tab.title)
+                    Text(title)
                         .font(Theme.caption)
                         .lineLimit(1)
                         .fixedSize()
@@ -623,8 +664,8 @@ private struct TabButton: View {
         .buttonStyle(PressableStyle())
         .onHover { hovering = $0 }
         .liquidAnimation(Theme.Motion.hover, value: hovering)
-        .help(tab.title)
-        .accessibilityLabel(badge > 0 ? "\(tab.title), \(badge) items" : tab.title)
+        .help(title)
+        .accessibilityLabel(badge > 0 ? "\(title), \(badge) items" : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
