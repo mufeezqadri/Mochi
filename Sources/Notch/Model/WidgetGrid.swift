@@ -80,6 +80,29 @@ enum WidgetGrid {
         )
     }
 
+    /// Where `item` should sit to take `size`: its own origin when `size`
+    /// fits there, else the nearest origin with room, or nil when the page
+    /// has no room for it. `item`'s own cells count as free. Origins whose
+    /// footprint still covers the widget's origin cell come first (a widget
+    /// in the last column grows to the left, one on the bottom row grows
+    /// upward), then the fewest cells away, then row-major.
+    static func origin(resizing item: WidgetItem, to size: WidgetSize, among items: [WidgetItem]) -> GridPosition? {
+        if fits(size, at: item.position, among: items, ignoring: item.id) { return item.position }
+        guard size.columns <= columns, size.rows <= rows else { return nil }
+        let from = clampedOrigin(item.position, for: .small)
+        var best: (key: [Int], position: GridPosition)?
+        for row in 0...(rows - size.rows) {
+            for column in 0...(columns - size.columns) {
+                let p = GridPosition(column: column, row: row)
+                guard fits(size, at: p, among: items, ignoring: item.id) else { continue }
+                let covers = cells(size: size, at: p).contains(from)
+                let key = [covers ? 0 : 1, abs(column - from.column) + abs(row - from.row), row, column]
+                if best.map({ key.lexicographicallyPrecedes($0.key) }) ?? true { best = (key, p) }
+            }
+        }
+        return best?.position
+    }
+
     /// Which of a widget's own cells lies under `point`, given in the
     /// widget's local coordinates (its frame laid out in `container`).
     /// (0, 0) is its top-leading cell.

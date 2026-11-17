@@ -23,8 +23,10 @@ struct CustomizeView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 PagePreviewView(model: model, notch: notch)
-                messageCaption
                 WidgetInspectorView(model: model, accent: accent)
+                // Below the inspector, so a reason appearing never moves the
+                // size control or Add App… out from under the pointer.
+                messageCaption
                 Spacer(minLength: 0)
             }
             .padding(16)

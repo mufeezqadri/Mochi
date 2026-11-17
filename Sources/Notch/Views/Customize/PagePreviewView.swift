@@ -77,7 +77,7 @@ struct PagePreviewView: View {
         ZStack(alignment: .topLeading) {
             CellGuides(size: size, targeted: targeted)
                 .contentShape(Rectangle())
-                .onTapGesture { model.selectedWidget = nil }
+                .onTapGesture { model.select(widget: nil) }
             PageContentView(
                 model: notch,
                 page: page,
@@ -152,7 +152,7 @@ private struct WidgetEditOverlay: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(shape)
-        .onTapGesture { model.selectedWidget = item.id }
+        .onTapGesture { model.select(widget: item.id) }
         // The last hover point is where a drag starts: remember which cell
         // of the widget it is, so a move keeps that cell under the pointer.
         .onContinuousHover { phase in

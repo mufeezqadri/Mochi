@@ -40,18 +40,7 @@ struct WidgetInspectorView: View {
                 .foregroundStyle(Theme.text)
             Spacer(minLength: 8)
             if widget.kind.sizes.count > 1 {
-                Picker("Size", selection: Binding(
-                    get: { widget.size },
-                    set: { model.resize(widget: widget.id, to: $0) }
-                )) {
-                    ForEach(widget.kind.sizes, id: \.self) { size in
-                        Text(size.title).tag(size)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityLabel("Size")
+                SizeControl(model: model, widget: widget, accent: accent)
             } else {
                 Text(widget.size.title)
                     .font(Theme.caption)
@@ -64,8 +53,54 @@ struct WidgetInspectorView: View {
     }
 }
 
+/// The sizes the widget's kind comes in, as one segmented row. Built from
+/// plain buttons rather than a segmented `Picker`: after a rejected resize
+/// the system control went on showing the size that was refused, and it
+/// can't dim single segments. A size the page has no room for is dimmed;
+/// clicking it still says why.
+private struct SizeControl: View {
+    let model: CustomizeModel
+    let widget: WidgetItem
+    let accent: Accent
+
+    var body: some View {
+        let shape = SurfaceShape(radius: 8)
+        HStack(spacing: 2) {
+            ForEach(widget.kind.sizes, id: \.self) { size in
+                let on = size == widget.size
+                let room = on || model.canResize(widget: widget.id, to: size)
+                Button {
+                    if !on { model.resize(widget: widget.id, to: size) }
+                } label: {
+                    Text(size.title)
+                        .font(Theme.caption)
+                        .foregroundStyle(on ? Theme.base : Theme.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(SurfaceShape(radius: 6).fill(on ? accent.accent : Color.clear))
+                        .opacity(room ? 1 : 0.4)
+                }
+                .buttonStyle(PressableStyle(scale: 0.96))
+                .help(on ? "\(size.title) is the current size" : (room ? "Make it \(size.title)" : "No room for \(size.title) on this page"))
+                .accessibilityLabel(size.title)
+                .accessibilityValue(room ? "" : "No room on this page")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(shape.fill(Theme.card))
+        .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+        .animation(Theme.Motion.hover, value: widget.size)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Size")
+    }
+}
+
 /// The apps in an App Shortcuts widget: remove with ⊖, add with the open
-/// panel or by dropping `.app` bundles here.
+/// panel or by dropping `.app` bundles here. A widget that is full at its
+/// size grows to take more (see `CustomizeModel.addApps`), so Add App… is
+/// never disabled: when the widget can't take another app, the button is
+/// dimmed and clicking it says why.
 private struct AppList: View {
     let model: CustomizeModel
     let widget: WidgetItem
@@ -73,11 +108,9 @@ private struct AppList: View {
 
     @State private var targeted = false
 
-    /// At the size's limit: Add App… is disabled and drops are refused.
-    private var full: Bool { CustomizeModel.isFull(widget) }
-
     var body: some View {
         let limit = widget.kind.appLimit(for: widget.size)
+        let canAdd = model.canAddApps(to: widget.id)
         HStack(alignment: .center, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -85,7 +118,7 @@ private struct AppList: View {
                         chip(app, index: index, shown: index < limit)
                     }
                     if widget.apps.isEmpty {
-                        Text("Drop apps here")
+                        Text("Drop apps here, or click Add App…")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 4)
@@ -103,7 +136,8 @@ private struct AppList: View {
                         .foregroundStyle(Theme.base)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
-                    .disabled(full)
+                .opacity(canAdd ? 1 : 0.45)
+                .help(canAdd ? "Choose apps to add" : "This widget can't take more apps")
                 Text("\(min(widget.apps.count, limit)) of \(limit)")
                     .font(Theme.mono)
                     .foregroundStyle(Theme.textTertiary)
@@ -112,10 +146,9 @@ private struct AppList: View {
         .dropDestination(for: URL.self) { urls, _ in
             let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
             guard !apps.isEmpty else { return false }
-            // A full widget refuses the drop; addApps shows the limit message.
-            model.addApps(apps, to: widget.id)
-            return !full
-        } isTargeted: { targeted = $0 && !full }
+            // A widget that can't take them refuses the drop; addApps says why.
+            return model.addApps(apps, to: widget.id)
+        } isTargeted: { targeted = $0 && canAdd }
     }
 
     private func chip(_ app: AppRef, index: Int, shown: Bool) -> some View {
@@ -151,6 +184,10 @@ private struct AppList: View {
     }
 
     private func chooseApps() {
+        guard model.canAddApps(to: widget.id) else {
+            model.explainAppLimit(for: widget.id)
+            return
+        }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = true

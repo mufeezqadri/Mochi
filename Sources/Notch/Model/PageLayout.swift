@@ -173,11 +173,12 @@ struct Page: Codable, Hashable, Sendable, Identifiable {
 }
 
 enum LayoutError: Error, Equatable, Sendable {
-    case pageFull, doesNotFit, featureAlreadyPresent, lastPage, tooManyPages, unsupportedSize, notFound
+    case pageFull, doesNotFit, noRoomForSize, featureAlreadyPresent, lastPage, tooManyPages, unsupportedSize, notFound
 
     var message: String {
         switch self {
         case .pageFull, .doesNotFit: "This page is full. Remove or shrink a widget, or add a page."
+        case .noRoomForSize: "There's no room for that size on this page. Move, shrink or remove another widget first."
         case .featureAlreadyPresent: "That feature is already on another page."
         case .lastPage: "At least one page is required."
         case .tooManyPages: "You can have up to \(PageLayout.maxPages) pages, counting the Shelf."
@@ -310,14 +311,29 @@ struct PageLayout: Codable, Hashable, Sendable {
         pages[pi].content = .widgets(updated)
     }
 
-    /// Resizes in place. Stored apps are kept, so shrinking then growing
-    /// doesn't lose them (apps beyond the size's limit are only hidden).
+    /// True when `resizeWidget(id, to: size)` would succeed: the widget's
+    /// kind comes in `size` and the page has room for it.
+    func canResize(_ id: WidgetItem.ID, to size: WidgetSize) -> Bool {
+        guard let (_, items, wi) = locate(id), items[wi].kind.sizes.contains(size) else { return false }
+        return WidgetGrid.origin(resizing: items[wi], to: size, among: items) != nil
+    }
+
+    /// Resizes the widget, in place when the new size fits at its origin.
+    /// When it doesn't (the widget sits against the grid's edge or a
+    /// neighbour), the widget moves to the nearest spot with room
+    /// (`WidgetGrid.origin(resizing:to:among:)`); other widgets never move.
+    /// Throws `.noRoomForSize` only when the page has no room for `size`
+    /// anywhere. Stored apps are kept, so shrinking then growing doesn't
+    /// lose them (apps beyond the size's limit are only hidden).
     mutating func resizeWidget(_ id: WidgetItem.ID, to size: WidgetSize) throws {
         guard let (pi, items, wi) = locate(id) else { throw LayoutError.notFound }
         guard items[wi].kind.sizes.contains(size) else { throw LayoutError.unsupportedSize }
-        guard WidgetGrid.fits(size, at: items[wi].position, among: items, ignoring: id) else { throw LayoutError.doesNotFit }
+        guard let origin = WidgetGrid.origin(resizing: items[wi], to: size, among: items) else {
+            throw LayoutError.noRoomForSize
+        }
         var updated = items
         updated[wi].size = size
+        updated[wi].position = origin
         pages[pi].content = .widgets(updated)
     }
 

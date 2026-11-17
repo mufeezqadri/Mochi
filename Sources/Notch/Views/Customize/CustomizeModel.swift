@@ -150,8 +150,23 @@ final class CustomizeModel {
         edit { try $0.moveWidget(id, to: position) }
     }
 
+    /// Resizes the widget; it may move to the nearest spot with room for
+    /// the new size (see `PageLayout.resizeWidget`).
     func resize(widget id: WidgetItem.ID, to size: WidgetSize) {
         edit { try $0.resizeWidget(id, to: size) }
+    }
+
+    /// Whether the page has room for the widget at `size`. The size control
+    /// dims the sizes that have none.
+    func canResize(widget id: WidgetItem.ID, to size: WidgetSize) -> Bool {
+        store.layout.canResize(id, to: size)
+    }
+
+    /// Selects a widget on the previewed page (nil for none). Like every
+    /// action, it clears the last rejection's reason.
+    func select(widget id: WidgetItem.ID?) {
+        message = nil
+        selectedWidget = id
     }
 
     func remove(widget id: WidgetItem.ID) {
@@ -197,21 +212,56 @@ final class CustomizeModel {
         item.apps.count >= item.kind.appLimit(for: item.size)
     }
 
-    static func appLimitMessage(_ limit: Int) -> String {
-        "This widget holds \(limit) app\(limit == 1 ? "" : "s") at this size. Make it bigger to add more."
+    /// Why a widget holding `limit` apps takes no more: it is already the
+    /// largest size (`largest`), or the page has no room to grow it.
+    static func appLimitMessage(_ limit: Int, largest: Bool) -> String {
+        let apps = "\(limit) app\(limit == 1 ? "" : "s")"
+        return largest
+            ? "An App Shortcuts widget holds up to \(apps)."
+            : "This widget holds \(apps) at this size, and the page has no room to make it bigger. Move or remove a widget next to it."
+    }
+
+    /// The size `item` takes to show `count` apps: its own when they fit,
+    /// else the smallest bigger size with room on the page that holds them
+    /// all, else the biggest with room (its own when it can't grow).
+    private func size(of item: WidgetItem, holding count: Int) -> WidgetSize {
+        let kind = item.kind
+        let current = kind.appLimit(for: item.size)
+        guard count > current else { return item.size }
+        let bigger = kind.sizes
+            .filter { kind.appLimit(for: $0) > current && store.layout.canResize(item.id, to: $0) }
+            .sorted { kind.appLimit(for: $0) < kind.appLimit(for: $1) }
+        return bigger.first { kind.appLimit(for: $0) >= count } ?? bigger.last ?? item.size
+    }
+
+    /// Whether the widget can take one more app: it has a free slot, or the
+    /// page has room to grow it to a size that does.
+    func canAddApps(to id: WidgetItem.ID) -> Bool {
+        guard let item = item(id) else { return false }
+        if !Self.isFull(item) { return true }
+        let grown = size(of: item, holding: item.apps.count + 1)
+        return item.kind.appLimit(for: grown) > item.apps.count
+    }
+
+    /// Shows why the widget takes no more apps (the Add App… button on a
+    /// widget that can't; a disabled button would give no reason).
+    func explainAppLimit(for id: WidgetItem.ID) {
+        message = nil
+        guard let item = item(id), !canAddApps(to: id) else { return }
+        let limit = item.kind.appLimit(for: item.size)
+        message = Self.appLimitMessage(limit, largest: limit >= item.kind.maxAppLimit)
     }
 
     /// Adds the `.app` bundles among `urls` (others and duplicates are
-    /// skipped), up to the widget's limit for its size. A full widget
-    /// refuses them with the limit message.
-    func addApps(_ urls: [URL], to id: WidgetItem.ID) {
+    /// skipped). A widget already full at its size grows to the smallest
+    /// size that holds them, when the page has room (a Small App Shortcuts
+    /// widget holds one app, so it must grow to take a second). Apps beyond
+    /// what it can hold are left out, with the reason in `message`. Returns
+    /// whether any app was added.
+    @discardableResult
+    func addApps(_ urls: [URL], to id: WidgetItem.ID) -> Bool {
         message = nil
-        guard let item = item(id) else { return }
-        let limit = item.kind.appLimit(for: item.size)
-        guard !Self.isFull(item) else {
-            message = Self.appLimitMessage(limit)
-            return
-        }
+        guard let item = item(id) else { return false }
         var apps = item.apps
         for url in urls {
             guard let ref = AppShortcuts.makeRef(for: url) else { continue }
@@ -221,9 +271,21 @@ final class CustomizeModel {
             }
             if !duplicate { apps.append(ref) }
         }
-        guard apps != item.apps else { return }
-        edit { $0.setApps(apps, for: id) }
-        if apps.count > limit { message = Self.appLimitMessage(limit) }
+        guard apps != item.apps else { return false }
+        let target = size(of: item, holding: apps.count)
+        let limit = item.kind.appLimit(for: target)
+        let reason = Self.appLimitMessage(limit, largest: limit >= item.kind.maxAppLimit)
+        // Full and unable to grow: nothing new would be stored.
+        guard limit > item.apps.count else {
+            message = reason
+            return false
+        }
+        edit { layout in
+            if target != item.size { try layout.resizeWidget(id, to: target) }
+            layout.setApps(apps, for: id)
+        }
+        if message == nil, apps.count > limit { message = reason }
+        return self.item(id)?.apps != item.apps
     }
 
     func removeApp(at index: Int, from id: WidgetItem.ID) {

@@ -77,13 +77,119 @@ import Testing
         #expect(widgets(l, id).first { $0.id == clock }?.position == GridPosition(column: 2, row: 0))
     }
 
-    @Test func rejectsResizeThatOverflows() throws {
+    @Test func rejectsResizeToUnsupportedSize() throws {
         var (l, id) = emptyPage()
         let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
         let before = l
-        #expect(throws: LayoutError.doesNotFit) { try l.resizeWidget(clock, to: .wide) }
         #expect(throws: LayoutError.unsupportedSize) { try l.resizeWidget(clock, to: .large) }
         #expect(l == before)
+    }
+
+    // MARK: Resize finds room
+
+    /// A widget in the last column grows to the left: it can't grow right.
+    @Test func resizeGrowsLeftAtTheRightEdge() throws {
+        var (l, id) = emptyPage()
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 1), to: id)
+        try l.resizeWidget(clock, to: .wide)
+        let item = try #require(widgets(l, id).first)
+        #expect(item.size == .wide)
+        #expect(item.position == GridPosition(column: 2, row: 1))
+    }
+
+    /// A widget on the bottom row grows upward into a two-row size.
+    @Test func resizeGrowsUpFromTheBottomRow() throws {
+        var (l, id) = emptyPage()
+        let apps = try l.addWidget(.appShortcuts, size: .small, at: GridPosition(column: 0, row: 1), to: id)
+        try l.resizeWidget(apps, to: .large)
+        let item = try #require(widgets(l, id).first)
+        #expect(item.size == .large)
+        #expect(item.position == GridPosition(column: 0, row: 0))
+    }
+
+    @Test func resizeKeepsItsOriginWhenItFitsThere() throws {
+        var (l, id) = emptyPage()
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 1, row: 0), to: id)
+        try l.resizeWidget(clock, to: .wide)
+        #expect(widgets(l, id).first?.position == GridPosition(column: 1, row: 0))
+        // Shrinking never moves a widget.
+        try l.resizeWidget(clock, to: .small)
+        #expect(widgets(l, id).first?.position == GridPosition(column: 1, row: 0))
+    }
+
+    /// Blocked on both sides in its row, the widget moves to the nearest
+    /// spot with room instead of being refused.
+    @Test func resizeMovesToTheNearestRoomWhenBlocked() throws {
+        var (l, id) = emptyPage()
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 0, row: 0), to: id)
+        _ = try l.addWidget(.battery, size: .small, at: GridPosition(column: 1, row: 0), to: id)
+        try l.resizeWidget(clock, to: .wide)
+        let item = try #require(widgets(l, id).first { $0.id == clock })
+        #expect(item.size == .wide)
+        #expect(item.position == GridPosition(column: 0, row: 1))
+        // Nothing else moved.
+        #expect(widgets(l, id).first { $0.kind == .battery }?.position == GridPosition(column: 1, row: 0))
+    }
+
+    /// The page the bug was reported on: a small clock in the last column
+    /// with free cells beside it could not be made wide.
+    @Test func resizeOnTheReportedPage() throws {
+        var (l, id) = emptyPage()
+        let small = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 1), to: id)
+        _ = try l.addWidget(.battery, size: .small, at: GridPosition(column: 3, row: 0), to: id)
+        _ = try l.addWidget(.clock, size: .wide, at: GridPosition(column: 0, row: 0), to: id)
+        try l.resizeWidget(small, to: .wide)
+        let item = try #require(widgets(l, id).first { $0.id == small })
+        #expect(item.size == .wide)
+        #expect(item.position == GridPosition(column: 2, row: 1))
+    }
+
+    /// Growing around its own cell wins over a nearer spot elsewhere.
+    @Test func resizePrefersGrowingAroundItself() throws {
+        var (l, id) = emptyPage()
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 1, row: 1), to: id)
+        _ = try l.addWidget(.battery, size: .small, at: GridPosition(column: 2, row: 1), to: id)
+        // (1, 0) is just as near, but (0, 1) keeps the clock where it is.
+        try l.resizeWidget(clock, to: .wide)
+        #expect(widgets(l, id).first { $0.id == clock }?.position == GridPosition(column: 0, row: 1))
+    }
+
+    @Test func resizeWithNoRoomAnywhereIsRejected() throws {
+        var (l, id) = emptyPage()
+        // Every row keeps at most one free cell with nothing beside it.
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 0, row: 0), to: id)
+        _ = try l.addWidget(.nextEvent, size: .wide, at: GridPosition(column: 1, row: 0), to: id)
+        _ = try l.addWidget(.battery, size: .small, at: GridPosition(column: 1, row: 1), to: id)
+        _ = try l.addWidget(.battery, size: .small, at: GridPosition(column: 3, row: 1), to: id)
+        let before = l
+        #expect(!l.canResize(clock, to: .wide))
+        #expect(throws: LayoutError.noRoomForSize) { try l.resizeWidget(clock, to: .wide) }
+        #expect(l == before)
+        // The reason names the real problem: the page is not full.
+        #expect(LayoutError.noRoomForSize.message == "There's no room for that size on this page. Move, shrink or remove another widget first.")
+        #expect(LayoutError.noRoomForSize.message != LayoutError.pageFull.message)
+    }
+
+    @Test func canResizeMatchesResize() throws {
+        var (l, id) = emptyPage()
+        let apps = try l.addWidget(.appShortcuts, size: .small, at: GridPosition(column: 3, row: 1), to: id)
+        #expect(l.canResize(apps, to: .small))
+        #expect(l.canResize(apps, to: .wide))
+        #expect(l.canResize(apps, to: .large))
+        #expect(!l.canResize(apps, to: .tall))  // not a size App Shortcuts comes in
+        #expect(!l.canResize(UUID(), to: .small))
+        _ = try l.addWidget(.glance, size: .tall, at: GridPosition(column: 2, row: 0), to: id)
+        _ = try l.addWidget(.nowPlaying, size: .large, at: GridPosition(column: 0, row: 0), to: id)
+        #expect(!l.canResize(apps, to: .wide))
+        #expect(!l.canResize(apps, to: .large))
+        #expect(l.canResize(apps, to: .small))
+    }
+
+    @Test func resizeOriginIgnoresTheWidgetItself() {
+        let wide = WidgetItem(id: UUID(), kind: .appShortcuts, size: .wide, position: GridPosition(column: 2, row: 1), apps: [])
+        // Its own two cells are free for the larger footprint.
+        #expect(WidgetGrid.origin(resizing: wide, to: .large, among: [wide]) == GridPosition(column: 2, row: 0))
+        #expect(WidgetGrid.origin(resizing: wide, to: .small, among: [wide]) == GridPosition(column: 2, row: 1))
     }
 
     @Test func featureAtMostOnce() throws {

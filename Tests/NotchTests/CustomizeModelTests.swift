@@ -98,7 +98,19 @@ final class CustomizeModelTests {
         #expect(model.galleryKinds == WidgetKind.allCases.filter(\.isAvailable))
     }
 
-    @Test func addAppsRespectsLimit() throws {
+    /// Fills every free cell of the previewed page with a Battery, so no
+    /// widget on it can grow.
+    private func fillPage() {
+        while case .widgets(let items)? = model.page?.content, WidgetGrid.firstFree(.small, among: items) != nil {
+            let keep = model.selectedWidget
+            model.add(kind: .battery)
+            model.select(widget: keep)
+        }
+    }
+
+    /// The reported dead end: a Small App Shortcuts widget holds one app, and
+    /// with one stored nothing more could be added. It now grows to hold them.
+    @Test func addAppsGrowsAFullWidget() throws {
         let dir = try makeTemporaryDirectory()
         defer { removeTemporaryDirectory(dir) }
         model.addWidgetPage()
@@ -109,13 +121,126 @@ final class CustomizeModelTests {
 
         let a = try makeApp("Alpha", id: "test.alpha", in: dir)
         let b = try makeApp("Beta", id: "test.beta", in: dir)
-        model.addApps([a, b], to: widget.id)
-        let apps = widgets(on: model.selectedPage).first?.apps ?? []
-        #expect(apps.count == 1)
-        #expect(apps.first?.bundleID == "test.alpha")
+        model.addApps([a], to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.size == .small)
+        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.alpha"])
+        #expect(model.canAddApps(to: widget.id))
+
+        // One more than Small holds: the widget becomes Wide (4 apps).
+        model.addApps([b], to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.size == .wide)
+        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.alpha", "test.beta"])
+        #expect(model.message == nil)
 
         model.removeApp(at: 0, from: widget.id)
-        #expect(widgets(on: model.selectedPage).first?.apps == [])
+        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.beta"])
+    }
+
+    /// The smallest size that shows them all is chosen, not the largest.
+    @Test func addAppsGrowsToTheSmallestSizeThatHoldsThem() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.drop(kind: .appShortcuts, at: GridPosition(column: 3, row: 1))
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        model.resize(widget: widget.id, to: .small)
+        let urls = try (0..<5).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+
+        model.addApps(Array(urls.prefix(3)), to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.size == .wide)
+        model.addApps(Array(urls.suffix(2)), to: widget.id)
+        let grown = try #require(widgets(on: model.selectedPage).first)
+        #expect(grown.size == .large)
+        #expect(grown.apps.count == 5)
+        #expect(model.message == nil)
+    }
+
+    /// With no room to grow, a full widget refuses apps and says why.
+    @Test func addAppsRefusedWhenTheWidgetCannotGrow() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        model.resize(widget: widget.id, to: .small)
+        fillPage()
+        let a = try makeApp("Alpha", id: "test.alpha", in: dir)
+        let b = try makeApp("Beta", id: "test.beta", in: dir)
+
+        model.addApps([a], to: widget.id)
+        #expect(!model.canAddApps(to: widget.id))
+        model.addApps([b], to: widget.id)
+        let item = try #require(widgets(on: model.selectedPage).first { $0.id == widget.id })
+        #expect(item.size == .small)
+        #expect(item.apps.map(\.bundleID) == ["test.alpha"])
+        #expect(model.message == CustomizeModel.appLimitMessage(1, largest: false))
+
+        // Asking again (the Add App… button) repeats the reason.
+        model.select(widget: widget.id)
+        #expect(model.message == nil)
+        model.explainAppLimit(for: widget.id)
+        #expect(model.message == CustomizeModel.appLimitMessage(1, largest: false))
+    }
+
+    /// More apps than the biggest size with room holds: it grows as far as
+    /// it can, keeps what fits and says so.
+    @Test func addAppsKeepsWhatFitsAtTheLargestSize() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        model.resize(widget: widget.id, to: .small)
+        let urls = try (0..<10).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+        model.addApps(urls, to: widget.id)
+        let item = try #require(widgets(on: model.selectedPage).first)
+        #expect(item.size == .large)
+        #expect(item.apps.count == 8)
+        #expect(model.message == CustomizeModel.appLimitMessage(8, largest: true))
+        #expect(!model.canAddApps(to: widget.id))
+    }
+
+    @Test func appLimitMessagesNameTheReason() {
+        #expect(CustomizeModel.appLimitMessage(8, largest: true) == "An App Shortcuts widget holds up to 8 apps.")
+        #expect(CustomizeModel.appLimitMessage(1, largest: false)
+            == "This widget holds 1 app at this size, and the page has no room to make it bigger. Move or remove a widget next to it.")
+        #expect(CustomizeModel.appLimitMessage(4, largest: false).contains("4 apps"))
+    }
+
+    // MARK: Resize
+
+    /// The reported page: the small clock in the last column becomes Wide.
+    @Test func resizeFindsRoomBesideTheEdge() throws {
+        model.addWidgetPage()
+        model.drop(kind: .clock, at: GridPosition(column: 3, row: 1))
+        let clock = try #require(widgets(on: model.selectedPage).first)
+        model.resize(widget: clock.id, to: .small)
+        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
+        model.move(widget: clock.id, to: GridPosition(column: 3, row: 1))
+        #expect(model.canResize(widget: clock.id, to: .wide))
+
+        model.resize(widget: clock.id, to: .wide)
+        let item = try #require(widgets(on: model.selectedPage).first)
+        #expect(item.size == .wide)
+        #expect(item.position == GridPosition(column: 2, row: 1))
+        #expect(model.message == nil)
+    }
+
+    @Test func resizeWithNoRoomSaysSo() throws {
+        model.addWidgetPage()
+        model.drop(kind: .clock, at: GridPosition(column: 0, row: 0))
+        let clock = try #require(widgets(on: model.selectedPage).first)
+        model.resize(widget: clock.id, to: .small)
+        fillPage()
+        #expect(!model.canResize(widget: clock.id, to: .wide))
+        #expect(model.canResize(widget: clock.id, to: .small))
+        model.resize(widget: clock.id, to: .wide)
+        #expect(widgets(on: model.selectedPage).first { $0.id == clock.id }?.size == .small)
+        #expect(model.message == LayoutError.noRoomForSize.message)
+        // Selecting something is a new action: the stale reason goes away.
+        model.select(widget: clock.id)
+        #expect(model.message == nil)
+        #expect(model.selectedWidget == clock.id)
     }
 
     @Test func addAppsIgnoresNonAppsAndDuplicates() throws {
@@ -160,12 +285,13 @@ final class CustomizeModelTests {
         model.resize(widget: clock.id, to: .small)
         #expect(widgets(on: model.selectedPage).first?.size == .small)
 
-        // Growing off the grid is rejected with the full-page message.
+        // In the last column it can't grow to the right, so it grows left
+        // (this used to be refused with the full-page message).
         model.move(widget: clock.id, to: GridPosition(column: 3, row: 1))
-        let before = store.layout
         model.resize(widget: clock.id, to: .wide)
-        #expect(model.message == LayoutError.pageFull.message)
-        #expect(store.layout == before)
+        #expect(model.message == nil)
+        #expect(widgets(on: model.selectedPage).first?.size == .wide)
+        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
 
         model.remove(widget: clock.id)
         #expect(widgets(on: model.selectedPage).isEmpty)
@@ -240,15 +366,39 @@ final class CustomizeModelTests {
         model.addApps(urls, to: widget.id)
         #expect(widgets(on: model.selectedPage).first?.apps.count == 3)
 
+        // Shrunk to Small with the rest of the page taken: it can't grow back.
         model.resize(widget: widget.id, to: .small)
+        fillPage()
         let extra = try makeApp("Extra", id: "test.extra", in: dir)
         model.addApps([extra], to: widget.id)
-        #expect(model.message == CustomizeModel.appLimitMessage(1))
-        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.app0", "test.app1", "test.app2"])
+        #expect(model.message == CustomizeModel.appLimitMessage(1, largest: false))
+        func stored() -> [String?] {
+            widgets(on: model.selectedPage).first { $0.id == widget.id }?.apps.map(\.bundleID) ?? []
+        }
+        #expect(stored() == ["test.app0", "test.app1", "test.app2"])
 
         // Removing the visible app keeps the hidden ones.
         model.removeApp(at: 0, from: widget.id)
-        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.app1", "test.app2"])
+        #expect(stored() == ["test.app1", "test.app2"])
+    }
+
+    /// A shrunk widget with hidden apps grows back to show them and the new one.
+    @Test func addingToAShrunkWidgetRevealsItsHiddenApps() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        let urls = try (0..<3).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+        model.addApps(urls, to: widget.id)
+        model.resize(widget: widget.id, to: .small)
+
+        let extra = try makeApp("Extra", id: "test.extra", in: dir)
+        model.addApps([extra], to: widget.id)
+        let item = try #require(widgets(on: model.selectedPage).first)
+        #expect(item.size == .wide)
+        #expect(item.apps.map(\.bundleID) == ["test.app0", "test.app1", "test.app2", "test.extra"])
+        #expect(model.message == nil)
     }
 
     @Test func galleryClickAddsWhereItFits() {
