@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Shared namespace
@@ -605,6 +606,77 @@ struct PageContentView: View {
 
 // MARK: - Header
 
+/// Pure width math for the header's page tabs, so they never slide under the
+/// hardware notch. Mirrors `TabButton`'s layout: an icon, the selected tab's
+/// title, horizontal padding (2 pt more on the selected tab), 4 pt gaps.
+enum HeaderMetrics {
+    static let iconWidth: CGFloat = 14
+    static let titleSpacing: CGFloat = 5
+    static let tabSpacing: CGFloat = 4
+    static let selectedExtraPadding: CGFloat = 2
+    /// Today's per-tab padding, used whenever the tabs fit.
+    static let defaultPadding: CGFloat = 8
+    static let minPadding: CGFloat = 4
+    /// A title narrower than this is hidden rather than truncated.
+    static let minTitleWidth: CGFloat = 24
+    /// Header row's own horizontal padding.
+    static let headerPadding: CGFloat = 4
+    /// Kept beside the notch, and between the tabs and battery on the island.
+    static let notchGap: CGFloat = 2
+    static let islandGap: CGFloat = 24
+    /// Room kept for the battery badge on the island ("100%" plus its glyph).
+    static let batteryReserve: CGFloat = 80
+
+    struct Fit: Equatable {
+        var tabPadding: CGFloat
+        /// nil: the title shows in full. 0: it is hidden (the icon stays).
+        var titleMaxWidth: CGFloat?
+
+        var showsTitle: Bool { titleMaxWidth != 0 }
+        static let standard = Fit(tabPadding: defaultPadding, titleMaxWidth: nil)
+    }
+
+    /// Width of `pageCount` tabs with `padding`, the selected one showing a
+    /// title `titleWidth` wide (0 for none).
+    static func width(pageCount: Int, padding: CGFloat, titleWidth: CGFloat) -> CGFloat {
+        guard pageCount > 0 else { return 0 }
+        let n = CGFloat(pageCount)
+        let title = titleWidth > 0 ? titleSpacing + titleWidth : 0
+        return n * (iconWidth + 2 * padding) + 2 * selectedExtraPadding + (n - 1) * tabSpacing + title
+    }
+
+    /// Today's look when it fits; else the padding is tightened, then the
+    /// selected title is truncated to the room left, then hidden.
+    static func fit(pageCount: Int, selectedTitleWidth: CGFloat, available: CGFloat) -> Fit {
+        var padding = defaultPadding
+        while padding >= minPadding {
+            if width(pageCount: pageCount, padding: padding, titleWidth: selectedTitleWidth) <= available {
+                return Fit(tabPadding: padding, titleMaxWidth: nil)
+            }
+            padding -= 1
+        }
+        let room = available - width(pageCount: pageCount, padding: minPadding, titleWidth: 0) - titleSpacing
+        return Fit(tabPadding: minPadding, titleMaxWidth: room >= minTitleWidth ? room.rounded(.down) : 0)
+    }
+
+    /// Width the tab group may take: beside the notch (it is centred in the
+    /// panel), or on the island the whole row less the battery.
+    static func available(panelWidth: CGFloat, notchWidth: CGFloat, contentInset: CGFloat, island: Bool) -> CGFloat {
+        let leading = contentInset + NotchLayout.pageInset + headerPadding
+        if island {
+            return panelWidth - 2 * leading - islandGap - batteryReserve
+        }
+        return (panelWidth - notchWidth) / 2 - leading - notchGap
+    }
+
+    /// Rendered width of a tab title (`Theme.caption`).
+    @MainActor static func titleWidth(_ title: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        return (title as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+    }
+}
+
+
 /// Compact icon tabs, one per page, on the left of the notch (only the
 /// selected one unfurls its title, so the pages fit beside the hardware),
 /// battery on the right.
@@ -612,15 +684,31 @@ private struct NotchHeader: View {
     @Bindable var model: NotchViewModel
     @Namespace private var tabSelection
 
+    /// Tightens the tabs only when today's look wouldn't fit beside the notch.
+    private var fit: HeaderMetrics.Fit {
+        HeaderMetrics.fit(
+            pageCount: model.visiblePages.count,
+            selectedTitleWidth: HeaderMetrics.titleWidth(model.currentPage.name),
+            available: HeaderMetrics.available(
+                panelWidth: model.expandedSize.width,
+                notchWidth: model.notchSize.width,
+                contentInset: model.expandedContentInset,
+                island: model.isFloatingIsland
+            )
+        )
+    }
+
     var body: some View {
+        let fit = fit
         HStack(spacing: 0) {
-            HStack(spacing: 4) {
+            HStack(spacing: HeaderMetrics.tabSpacing) {
                 let current = model.currentPage.id
                 ForEach(model.visiblePages) { page in
                     TabButton(
                         title: page.name,
                         symbol: page.symbol,
                         selected: current == page.id,
+                        fit: fit,
                         badge: page.content == .feature(.shelf) ? model.shelf.items.count : 0,
                         live: page.content == .feature(.timer) && model.timers.isActive,
                         accent: model.accent,
@@ -630,10 +718,10 @@ private struct NotchHeader: View {
                     }
                 }
             }
-            Spacer(minLength: model.isFloatingIsland ? 24 : model.notchSize.width + 12)
+            Spacer(minLength: model.isFloatingIsland ? HeaderMetrics.islandGap : model.notchSize.width + 12)
             BatteryBadge(battery: model.battery)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, HeaderMetrics.headerPadding)
     }
 }
 
@@ -641,6 +729,8 @@ private struct TabButton: View {
     let title: String
     let symbol: String
     let selected: Bool
+    /// Padding and title room from `HeaderMetrics.fit`.
+    let fit: HeaderMetrics.Fit
     let badge: Int
     let live: Bool
     let accent: Accent
@@ -656,16 +746,13 @@ private struct TabButton: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .frame(width: 14)
                     .overlay(alignment: .topTrailing) { indicator }
-                if selected {
-                    Text(title)
-                        .font(Theme.caption)
-                        .lineLimit(1)
-                        .fixedSize()
+                if selected && fit.showsTitle {
+                    titleText
                         .transition(.liquid(blur: 4, scale: 0.9, anchor: .leading, offsetY: 0))
                 }
             }
             .foregroundStyle(selected ? Theme.text : (hovering ? Theme.textSecondary : Theme.textTertiary))
-            .padding(.horizontal, selected ? 10 : 8)
+            .padding(.horizontal, fit.tabPadding + (selected ? HeaderMetrics.selectedExtraPadding : 0))
             .frame(height: 24)
             .background {
                 if selected {
@@ -688,6 +775,17 @@ private struct TabButton: View {
         .help(title)
         .accessibilityLabel(badge > 0 ? "\(title), \(badge) items" : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// In full when there is room; else truncated to the room left.
+    @ViewBuilder private var titleText: some View {
+        let text = Text(title).font(Theme.caption).lineLimit(1)
+        if let max = fit.titleMaxWidth {
+            text.truncationMode(.tail)
+                .frame(width: min(HeaderMetrics.titleWidth(title), max), alignment: .leading)
+        } else {
+            text.fixedSize()
+        }
     }
 
     @ViewBuilder private var indicator: some View {

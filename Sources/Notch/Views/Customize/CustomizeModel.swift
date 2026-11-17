@@ -20,6 +20,10 @@ final class CustomizeModel {
     private(set) var message: String?
     /// Shown under the page list after the Shelf page is removed.
     private(set) var note: String?
+    /// The widget cell last under the pointer (set by hovering a placed
+    /// widget, so it holds the grab point when a drag starts). A move drop
+    /// subtracts it so the widget keeps the cell it was grabbed by.
+    @ObservationIgnored private(set) var grab: (widget: WidgetItem.ID, offset: GridPosition)?
 
     init(store: LayoutStore) {
         self.store = store
@@ -110,12 +114,21 @@ final class CustomizeModel {
 
     // MARK: Widgets
 
-    /// Adds `kind` to the previewed page at `position`, in the largest size
-    /// that fits there.
+    /// Adds `kind` to the previewed page at the cell `position`: in the
+    /// largest size that fits with its origin clamped onto the grid (so a
+    /// 2-row widget dropped on the bottom row starts on the top row), else
+    /// wherever it fits on the page.
     func drop(kind: WidgetKind, at position: GridPosition) {
-        guard let pageID = page?.id else { return }
+        guard let pageID = page?.id, case .widgets(let items)? = page?.content else { return }
         edit { layout in
-            selectedWidget = try layout.addWidget(kind, at: position, to: pageID)
+            for size in kind.sizes.reversed() {
+                let origin = WidgetGrid.clampedOrigin(position, for: size)
+                if WidgetGrid.fits(size, at: origin, among: items) {
+                    selectedWidget = try layout.addWidget(kind, size: size, at: origin, to: pageID)
+                    return
+                }
+            }
+            selectedWidget = try layout.addWidget(kind, to: pageID)
         }
     }
 
@@ -140,8 +153,14 @@ final class CustomizeModel {
         if selectedWidget == id { selectedWidget = nil }
     }
 
+    /// Records which of `widget`'s cells is under the pointer (see `grab`).
+    func hover(widget id: WidgetItem.ID, offset: GridPosition) {
+        grab = (id, offset)
+    }
+
     /// A drop on the preview's grid: a gallery kind's raw value, or
-    /// `"move:<uuid>"` for a widget already on the page. A moved widget's
+    /// `"move:<uuid>"` for a widget already on the page. A moved widget keeps
+    /// the cell it was grabbed by under the drop cell (`grab`), and its
     /// origin is clamped so it stays on the grid. Returns whether the payload
     /// was understood (a rejected edit still shows its `message`).
     @discardableResult
@@ -150,9 +169,10 @@ final class CustomizeModel {
             guard let id = UUID(uuidString: String(payload.dropFirst(Self.movePrefix.count))),
                   case .widgets(let items)? = page?.content,
                   let item = items.first(where: { $0.id == id }) else { return false }
-            let origin = GridPosition(
-                column: min(max(cell.column, 0), WidgetGrid.columns - item.size.columns),
-                row: min(max(cell.row, 0), WidgetGrid.rows - item.size.rows)
+            let offset = grab.flatMap { $0.widget == id ? $0.offset : nil } ?? GridPosition(column: 0, row: 0)
+            let origin = WidgetGrid.clampedOrigin(
+                GridPosition(column: cell.column - offset.column, row: cell.row - offset.row),
+                for: item.size
             )
             selectedWidget = id
             if origin != item.position { move(widget: id, to: origin) }
@@ -165,11 +185,27 @@ final class CustomizeModel {
 
     // MARK: App Shortcuts
 
+    /// Whether `item` already holds as many apps as its size shows (a shrunk
+    /// widget may hold more, hidden).
+    static func isFull(_ item: WidgetItem) -> Bool {
+        item.apps.count >= item.kind.appLimit(for: item.size)
+    }
+
+    static func appLimitMessage(_ limit: Int) -> String {
+        "This widget holds \(limit) app\(limit == 1 ? "" : "s") at this size. Make it bigger to add more."
+    }
+
     /// Adds the `.app` bundles among `urls` (others and duplicates are
-    /// skipped), up to the widget's limit for its size.
+    /// skipped), up to the widget's limit for its size. A full widget
+    /// refuses them with the limit message.
     func addApps(_ urls: [URL], to id: WidgetItem.ID) {
         message = nil
         guard let item = item(id) else { return }
+        let limit = item.kind.appLimit(for: item.size)
+        guard !Self.isFull(item) else {
+            message = Self.appLimitMessage(limit)
+            return
+        }
         var apps = item.apps
         for url in urls {
             guard let ref = AppShortcuts.makeRef(for: url) else { continue }
@@ -179,12 +215,9 @@ final class CustomizeModel {
             }
             if !duplicate { apps.append(ref) }
         }
-        let limit = item.kind.appLimit(for: item.size)
         guard apps != item.apps else { return }
         edit { $0.setApps(apps, for: id) }
-        if apps.count > limit {
-            message = "This widget holds \(limit) app\(limit == 1 ? "" : "s") at this size. Make it bigger to add more."
-        }
+        if apps.count > limit { message = Self.appLimitMessage(limit) }
     }
 
     func removeApp(at index: Int, from id: WidgetItem.ID) {

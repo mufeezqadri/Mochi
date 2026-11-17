@@ -165,6 +165,22 @@ import Testing
         #expect(WidgetGrid.cell(at: CGPoint(x: -20, y: 500), in: c) == GridPosition(column: 0, row: 1))
     }
 
+    @Test func clampedOriginKeepsWidgetsOnTheGrid() {
+        #expect(WidgetGrid.clampedOrigin(GridPosition(column: 0, row: 1), for: .extraLarge) == GridPosition(column: 0, row: 0))
+        #expect(WidgetGrid.clampedOrigin(GridPosition(column: 3, row: 1), for: .wide) == GridPosition(column: 2, row: 1))
+        #expect(WidgetGrid.clampedOrigin(GridPosition(column: 3, row: 1), for: .small) == GridPosition(column: 3, row: 1))
+        #expect(WidgetGrid.clampedOrigin(GridPosition(column: -1, row: -1), for: .small) == GridPosition(column: 0, row: 0))
+    }
+
+    @Test func cellOffsetWithinAWidget() {
+        let c = CGSize(width: 588, height: 128)   // cells 141 x 60, 8 pt gaps
+        #expect(WidgetGrid.cellOffset(at: CGPoint(x: 20, y: 20), of: .wide, in: c) == GridPosition(column: 0, row: 0))
+        #expect(WidgetGrid.cellOffset(at: CGPoint(x: 200, y: 20), of: .wide, in: c) == GridPosition(column: 1, row: 0))
+        #expect(WidgetGrid.cellOffset(at: CGPoint(x: 400, y: 100), of: .extraLarge, in: c) == GridPosition(column: 2, row: 1))
+        // A point past the widget's own footprint stays on its last cell.
+        #expect(WidgetGrid.cellOffset(at: CGPoint(x: 400, y: 100), of: .small, in: c) == GridPosition(column: 0, row: 0))
+    }
+
     @Test func appsTruncatedToLimit() throws {
         var (l, id) = emptyPage()
         let w = try l.addWidget(.appShortcuts, size: .small, to: id)
@@ -173,6 +189,46 @@ import Testing
         #expect(widgets(l, id)[0].apps == [apps[0]])
         try l.resizeWidget(w, to: .wide)
         #expect(widgets(l, id)[0].apps == [apps[0]])
+    }
+
+    @Test func shrunkWidgetKeepsHiddenAppsWhenOneIsRemoved() throws {
+        var (l, id) = emptyPage()
+        let w = try l.addWidget(.appShortcuts, size: .large, to: id)
+        let apps = (0..<5).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
+        l.setApps(apps, for: w)
+        try l.resizeWidget(w, to: .small)
+        // Removing the one visible app keeps the four hidden ones.
+        l.setApps(Array(apps.dropFirst()), for: w)
+        #expect(widgets(l, id)[0].apps == Array(apps.dropFirst()))
+        // Adding to a shrunk widget can't grow it past what it holds.
+        l.setApps(Array(apps.dropFirst()) + [apps[0]], for: w)
+        #expect(widgets(l, id)[0].apps == Array(apps.dropFirst()))
+        try l.resizeWidget(w, to: .large)
+        #expect(widgets(l, id)[0].apps == Array(apps.dropFirst()))
+    }
+
+    @Test func normalizedKeepsAppsUpToTheLargestSize() throws {
+        var (l, id) = emptyPage()
+        let w = try l.addWidget(.appShortcuts, size: .large, to: id)
+        let apps = (0..<10).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
+        l.setApps(apps, for: w)
+        #expect(widgets(l, id)[0].apps.count == 8)
+        try l.resizeWidget(w, to: .small)
+        #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
+        // Hand-edited: more than any size holds is cut to the largest limit.
+        guard case .widgets(var items) = l.pages[0].content else { Issue.record("widgets"); return }
+        items[0].apps = apps
+        l.pages[0].content = .widgets(items)
+        #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
+    }
+
+    @Test func missingVersionDecodesAsOne() throws {
+        let data = try JSONEncoder().encode(PageLayout.standard)
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["version"] = nil
+        let decoded = try JSONDecoder().decode(PageLayout.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.version == 1)
+        #expect(decoded == .standard)
     }
 
     @Test func normalizedRepairs() {

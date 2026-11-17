@@ -87,6 +87,10 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// Hidden from the gallery while false. Ask AI arrives in a later project.
     var isAvailable: Bool { self != .askAI }
 
+    /// The most apps this kind holds at any of its sizes. Stored apps are
+    /// kept up to this, so shrinking a widget only hides its extra apps.
+    var maxAppLimit: Int { sizes.map(appLimit(for:)).max() ?? 0 }
+
     /// How many apps an App Shortcuts widget holds at `size`.
     func appLimit(for size: WidgetSize) -> Int {
         guard self == .appShortcuts else { return 0 }
@@ -306,8 +310,8 @@ struct PageLayout: Codable, Hashable, Sendable {
         pages[pi].content = .widgets(updated)
     }
 
-    /// Resizes in place. Stored apps are kept (only `setApps` truncates), so
-    /// shrinking then growing doesn't lose them.
+    /// Resizes in place. Stored apps are kept, so shrinking then growing
+    /// doesn't lose them (apps beyond the size's limit are only hidden).
     mutating func resizeWidget(_ id: WidgetItem.ID, to size: WidgetSize) throws {
         guard let (pi, items, wi) = locate(id) else { throw LayoutError.notFound }
         guard items[wi].kind.sizes.contains(size) else { throw LayoutError.unsupportedSize }
@@ -317,10 +321,15 @@ struct PageLayout: Codable, Hashable, Sendable {
         pages[pi].content = .widgets(updated)
     }
 
+    /// Stores `apps`, capped at the size's limit or at the number already
+    /// stored, whichever is larger: a shrunk widget keeps the apps it hides
+    /// (removing one doesn't drop the rest), and only new apps over the
+    /// limit are refused.
     mutating func setApps(_ apps: [AppRef], for id: WidgetItem.ID) {
         mutateWidgets { items in
             guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-            items[i].apps = Array(apps.prefix(items[i].kind.appLimit(for: items[i].size)))
+            let cap = max(items[i].kind.appLimit(for: items[i].size), items[i].apps.count)
+            items[i].apps = Array(apps.prefix(cap))
         }
     }
 
@@ -347,7 +356,9 @@ struct PageLayout: Codable, Hashable, Sendable {
 
     /// A sane copy of a possibly hand-edited or corrupt layout: overlapping or
     /// off-grid widgets (and sizes their kind doesn't support) are dropped
-    /// keeping the first, repeated feature pages are dropped, pages are capped
+    /// keeping the first, apps beyond the kind's largest limit are dropped
+    /// (not its current size's: shrinking only hides apps), repeated feature
+    /// pages are dropped, pages are capped
     /// at `pageLimit`, an empty result becomes `.standard`, and a repeated page
     /// or widget ID gets a fresh one (the first keeps its ID).
     func normalized() -> PageLayout {
@@ -364,7 +375,9 @@ struct PageLayout: Codable, Hashable, Sendable {
                 for var item in items {
                     guard item.kind.sizes.contains(item.size),
                           WidgetGrid.fits(item.size, at: item.position, among: kept) else { continue }
-                    item.apps = Array(item.apps.prefix(item.kind.appLimit(for: item.size)))
+                    // Capped at the kind's largest size, not the current one,
+                    // so apps hidden by shrinking survive a relaunch.
+                    item.apps = Array(item.apps.prefix(item.kind.maxAppLimit))
                     if !widgetIDs.insert(item.id).inserted {
                         item.id = UUID()
                         widgetIDs.insert(item.id)
@@ -387,5 +400,17 @@ struct PageLayout: Codable, Hashable, Sendable {
         var copy = self
         copy.pages = result
         return copy
+    }
+}
+
+extension PageLayout {
+    private enum CodingKeys: String, CodingKey { case version, pages }
+
+    /// A missing `version` (a hand-edited file) means version 1 rather than
+    /// a decoding failure that would reset the whole layout.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        pages = try c.decode([Page].self, forKey: .pages)
     }
 }

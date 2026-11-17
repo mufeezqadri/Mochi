@@ -70,4 +70,23 @@ enum WidgetGrid {
         }
         return GridPosition(column: index(point.x, pitchX, columns), row: index(point.y, pitchY, rows))
     }
+
+    /// `cell` moved just enough that `size` placed there stays on the grid
+    /// (a 2-row widget dropped on the bottom row starts on the top row).
+    static func clampedOrigin(_ cell: GridPosition, for size: WidgetSize) -> GridPosition {
+        GridPosition(
+            column: min(max(cell.column, 0), columns - size.columns),
+            row: min(max(cell.row, 0), rows - size.rows)
+        )
+    }
+
+    /// Which of a widget's own cells lies under `point`, given in the
+    /// widget's local coordinates (its frame laid out in `container`).
+    /// (0, 0) is its top-leading cell.
+    static func cellOffset(at point: CGPoint, of size: WidgetSize, in container: CGSize, gap: CGFloat = 8) -> GridPosition {
+        // A widget at the origin has its frame at the container's origin, so
+        // its local point is also a container point.
+        let cell = cell(at: point, in: container, gap: gap)
+        return GridPosition(column: min(cell.column, size.columns - 1), row: min(cell.row, size.rows - 1))
+    }
 }

@@ -73,6 +73,9 @@ private struct AppList: View {
 
     @State private var targeted = false
 
+    /// At the size's limit: Add App… is disabled and drops are refused.
+    private var full: Bool { CustomizeModel.isFull(widget) }
+
     var body: some View {
         let limit = widget.kind.appLimit(for: widget.size)
         HStack(alignment: .center, spacing: 8) {
@@ -100,7 +103,7 @@ private struct AppList: View {
                         .foregroundStyle(Theme.base)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
-                    .disabled(widget.apps.count >= limit)
+                    .disabled(full)
                 Text("\(min(widget.apps.count, limit)) of \(limit)")
                     .font(Theme.mono)
                     .foregroundStyle(Theme.textTertiary)
@@ -109,9 +112,10 @@ private struct AppList: View {
         .dropDestination(for: URL.self) { urls, _ in
             let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
             guard !apps.isEmpty else { return false }
+            // A full widget refuses the drop; addApps shows the limit message.
             model.addApps(apps, to: widget.id)
-            return true
-        } isTargeted: { targeted = $0 }
+            return !full
+        } isTargeted: { targeted = $0 && !full }
     }
 
     private func chip(_ app: AppRef, index: Int, shown: Bool) -> some View {

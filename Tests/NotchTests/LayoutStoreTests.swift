@@ -35,6 +35,44 @@ final class LayoutStoreTests {
         #expect(makeStore().layout == .standard)
     }
 
+    @Test func corruptDataIsKeptAside() throws {
+        let bad = Data("nope".utf8)
+        scratch.defaults.set(bad, forKey: LayoutStore.key)
+        let store = makeStore()
+        #expect(scratch.defaults.data(forKey: LayoutStore.unreadableKey) == bad)
+        // The first edit overwrites the layout but not the copy.
+        try store.update { try $0.addPage(name: "X", symbol: "star", content: .widgets([])) }
+        #expect(scratch.defaults.data(forKey: LayoutStore.key) != bad)
+        #expect(scratch.defaults.data(forKey: LayoutStore.unreadableKey) == bad)
+    }
+
+    @Test func readableDataIsNotCopied() throws {
+        try save(.standard)
+        _ = makeStore()
+        #expect(scratch.defaults.data(forKey: LayoutStore.unreadableKey) == nil)
+    }
+
+    @Test func shrunkAppShortcutsSurviveReload() throws {
+        let store = makeStore()
+        var widgetID: WidgetItem.ID?
+        let apps = (0..<6).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
+        try store.update { layout in
+            let page = try layout.addPage(name: "Apps", symbol: "star", content: .widgets([]))
+            let id = try layout.addWidget(.appShortcuts, size: .large, to: page)
+            layout.setApps(apps, for: id)
+            try layout.resizeWidget(id, to: .small)
+            widgetID = id
+        }
+        let id = try #require(widgetID)
+        let reloaded = makeStore()
+        try reloaded.update { try $0.resizeWidget(id, to: .large) }
+        let item = reloaded.layout.pages.compactMap { page -> WidgetItem? in
+            guard case .widgets(let items) = page.content else { return nil }
+            return items.first { $0.id == id }
+        }.first
+        #expect(item?.apps == apps)
+    }
+
     @Test func repairsOnLoad() throws {
         let home = Page(id: UUID(), name: "Home", symbol: "star", content: .widgets([
             widget(.nowPlaying, .extraLarge, 0), widget(.glance, .tall, 1),

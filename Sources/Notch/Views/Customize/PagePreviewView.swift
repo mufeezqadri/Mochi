@@ -82,7 +82,7 @@ struct PagePreviewView: View {
                 model: notch,
                 page: page,
                 editing: $model.selectedWidget,
-                overlay: { item in AnyView(WidgetEditOverlay(model: model, notch: notch, item: item)) }
+                overlay: { item in AnyView(WidgetEditOverlay(model: model, notch: notch, item: item, container: size)) }
             )
         }
         .frame(width: size.width, height: size.height)
@@ -124,6 +124,8 @@ private struct WidgetEditOverlay: View {
     let model: CustomizeModel
     let notch: NotchViewModel
     let item: WidgetItem
+    /// The page area the grid is laid out in.
+    let container: CGSize
 
     var body: some View {
         let selected = model.selectedWidget == item.id
@@ -151,6 +153,15 @@ private struct WidgetEditOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(shape)
         .onTapGesture { model.selectedWidget = item.id }
+        // The last hover point is where a drag starts: remember which cell
+        // of the widget it is, so a move keeps that cell under the pointer.
+        .onContinuousHover { phase in
+            if case .active(let point) = phase {
+                model.hover(widget: item.id, offset: WidgetGrid.cellOffset(
+                    at: point, of: item.size, in: container, gap: Theme.grid
+                ))
+            }
+        }
         .draggable(CustomizeModel.movePrefix + item.id.uuidString) {
             Label(item.kind.title, systemImage: item.kind.symbol)
                 .font(Theme.caption)

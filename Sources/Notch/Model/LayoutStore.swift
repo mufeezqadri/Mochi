@@ -6,6 +6,9 @@ import Foundation
 @Observable
 final class LayoutStore {
     static let key = "notch.layout.v1"
+    /// Where saved data that can't be decoded is copied before falling back
+    /// to `.standard`, so the next save doesn't destroy the only copy.
+    static let unreadableKey = "notch.layout.v1.unreadable"
 
     var layout: PageLayout {
         didSet {
@@ -23,9 +26,13 @@ final class LayoutStore {
     /// `defaults` is injectable for tests.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.key),
-           let decoded = try? JSONDecoder().decode(PageLayout.self, from: data) {
-            layout = decoded.normalized()
+        if let data = defaults.data(forKey: Self.key) {
+            if let decoded = try? JSONDecoder().decode(PageLayout.self, from: data) {
+                layout = decoded.normalized()
+            } else {
+                defaults.set(data, forKey: Self.unreadableKey)
+                layout = .standard
+            }
         } else {
             layout = .standard
         }

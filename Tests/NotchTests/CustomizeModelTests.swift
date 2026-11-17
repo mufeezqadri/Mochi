@@ -175,6 +175,70 @@ final class CustomizeModelTests {
         #expect(!model.handleDrop("move:not-a-uuid", at: GridPosition(column: 0, row: 0)))
     }
 
+    @Test func galleryDropClampsOntoTheGrid() throws {
+        model.addWidgetPage()
+        // Bottom-left cell: Now Playing is 2 rows tall, so it starts on row 0.
+        model.drop(kind: .nowPlaying, at: GridPosition(column: 0, row: 1))
+        let item = try #require(widgets(on: model.selectedPage).first)
+        #expect(item.position == GridPosition(column: 0, row: 0))
+        #expect(item.size == .extraLarge)
+        #expect(model.message == nil)
+    }
+
+    @Test func galleryDropOnTheRightColumnClamps() throws {
+        model.addWidgetPage()
+        model.drop(kind: .clock, at: GridPosition(column: 3, row: 1))
+        let item = try #require(widgets(on: model.selectedPage).first)
+        #expect(item.size == .wide)
+        #expect(item.position == GridPosition(column: 2, row: 1))
+    }
+
+    @Test func galleryDropFallsBackToAFreeSpot() throws {
+        model.addWidgetPage()
+        model.drop(kind: .clock, at: GridPosition(column: 0, row: 0))   // wide, (0,0)-(1,0)
+        // Over the clock: nothing fits there, so it goes where it fits.
+        model.drop(kind: .battery, at: GridPosition(column: 0, row: 0))
+        let battery = try #require(widgets(on: model.selectedPage).first { $0.kind == .battery })
+        #expect(battery.position == GridPosition(column: 2, row: 0))
+        #expect(model.message == nil)
+    }
+
+    @Test func moveKeepsTheGrabbedCellUnderThePointer() throws {
+        model.addWidgetPage()
+        model.drop(kind: .clock, at: GridPosition(column: 0, row: 0))
+        let clock = try #require(widgets(on: model.selectedPage).first)
+        #expect(clock.size == .wide)
+        // Grabbed by its right half (cell 1), dropped on column 2: origin 1.
+        model.hover(widget: clock.id, offset: GridPosition(column: 1, row: 0))
+        #expect(model.handleDrop("move:\(clock.id.uuidString)", at: GridPosition(column: 2, row: 0)))
+        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 1, row: 0))
+        // Grabbed by its left half: origin is the drop cell.
+        model.hover(widget: clock.id, offset: GridPosition(column: 0, row: 0))
+        #expect(model.handleDrop("move:\(clock.id.uuidString)", at: GridPosition(column: 2, row: 1)))
+        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
+    }
+
+    @Test func fullWidgetRefusesAppsButKeepsHiddenOnes() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        let urls = try (0..<3).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+        model.addApps(urls, to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.apps.count == 3)
+
+        model.resize(widget: widget.id, to: .small)
+        let extra = try makeApp("Extra", id: "test.extra", in: dir)
+        model.addApps([extra], to: widget.id)
+        #expect(model.message == CustomizeModel.appLimitMessage(1))
+        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.app0", "test.app1", "test.app2"])
+
+        // Removing the visible app keeps the hidden ones.
+        model.removeApp(at: 0, from: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.apps.map(\.bundleID) == ["test.app1", "test.app2"])
+    }
+
     @Test func galleryClickAddsWhereItFits() {
         model.addWidgetPage()
         model.add(kind: .nowPlaying)
