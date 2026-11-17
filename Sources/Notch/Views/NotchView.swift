@@ -135,7 +135,7 @@ struct NotchView: View {
         // is empty, and an overlay never disturbs the silhouette's layout) so
         // the travelling artwork has a destination the instant the panel opens.
         .overlay(alignment: .topLeading) {
-            let slot = cardArtworkOrigin(inset: inset)
+            let slot = cardArtworkOrigin()
             Color.clear
                 .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
                 .matchedGeometryEffect(id: ArtworkSlot.card.rawValue, in: space)
@@ -198,19 +198,19 @@ struct NotchView: View {
         return (first.id, widget)
     }
 
-    /// Top-leading corner of the card artwork in the panel. The page area is
-    /// the panel inside the corner and page insets, below the header, 128pt tall.
-    private func cardArtworkOrigin(inset: CGFloat) -> CGPoint {
-        let pageLeading = inset + NotchLayout.pageInset
+    /// Top-leading corner of the card artwork in the open panel, on the page
+    /// area `model.pageSize` (the same area the Customize preview uses).
+    private func cardArtworkOrigin() -> CGPoint {
+        let pageLeading = model.expandedContentInset + NotchLayout.pageInset
         let pageTop = model.notchSize.height + NotchLayout.headerGap
-        let pageHeight = model.expandedSize.height - pageTop - NotchLayout.bottomInset
+        let container = model.pageSize
+        let pageHeight = container.height
         guard let widget = artworkPage?.widget else {
             // No Now Playing widget up front: the artwork fades where it
             // would rest on a full-height card at the page's leading edge.
             return CGPoint(x: pageLeading + Theme.cardPadding,
                            y: pageTop + (pageHeight - NotchLayout.artworkSide) / 2)
         }
-        let container = CGSize(width: model.expandedSize.width - 2 * pageLeading, height: pageHeight)
         let frame = WidgetGrid.frame(for: widget.size, at: widget.position, in: container, gap: Theme.grid)
         return CGPoint(x: pageLeading + frame.minX + Theme.cardPadding,
                        y: pageTop + frame.minY + (frame.height - NotchLayout.artworkSide) / 2)
@@ -552,7 +552,7 @@ struct ExpandedView: View {
             // Only the visible page is mounted, so widgets on other pages
             // never tick.
             ZStack {
-                content(page)
+                PageContentView(model: model, page: page)
                     .id(page.id)
                     .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
             }
@@ -570,14 +570,22 @@ struct ExpandedView: View {
             if targeted { model.selectShelf() }
         }
     }
+}
 
-    @ViewBuilder
-    private func content(_ page: Page) -> some View {
+/// One page's content: a feature view or the widget grid. Shared by the
+/// notch and the Customize preview so the two can't disagree.
+struct PageContentView: View {
+    let model: NotchViewModel
+    let page: Page
+    var editing: Binding<WidgetItem.ID?>? = nil
+    var overlay: ((WidgetItem) -> AnyView)? = nil
+
+    var body: some View {
         switch page.content {
         case .feature(.shelf): ShelfView(model: model)
         case .feature(.clipboard): ClipboardView(store: model.clipboard, accent: model.accent)
         case .feature(.timer): TimerView(service: model.timers, accent: model.accent)
-        case .widgets(let items): WidgetPageView(model: model, widgets: items)
+        case .widgets(let items): WidgetPageView(model: model, widgets: items, editing: editing, overlay: overlay)
         }
     }
 }
