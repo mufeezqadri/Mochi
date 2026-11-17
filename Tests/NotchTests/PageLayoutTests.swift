@@ -188,4 +188,11 @@ import Testing
         #expect(p.id == Page.temporaryShelfID)
         #expect(p.name == "Shelf" && p.symbol == "tray.full.fill" && p.content == .feature(.shelf))
     }
+
+    @Test func standardHomeFrames() {
+        guard case .widgets(let w) = PageLayout.standard.pages[0].content else { return }
+        let c = CGSize(width: 588, height: 128)
+        #expect(WidgetGrid.frame(for: w[0].size, at: w[0].position, in: c) == CGRect(x: 0, y: 0, width: 439, height: 128))
+        #expect(WidgetGrid.frame(for: w[1].size, at: w[1].position, in: c) == CGRect(x: 447, y: 0, width: 141, height: 128))
+    }
 }
