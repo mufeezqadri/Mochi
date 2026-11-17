@@ -10,6 +10,10 @@
     <string>dev.notch.Notch</string>
     <key>CFBundleExecutable</key>
     <string>Notch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -20,6 +24,14 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Notch uses this to show and control Music and Spotify when system-wide now playing is unavailable.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Notch shows a brief peek when your headphones or AirPods connect.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Notch shows a brief peek when a download finishes.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Notch shows your next calendar event.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

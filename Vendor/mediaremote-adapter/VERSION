@@ -1,0 +1,8 @@
+name: ungive/mediaremote-adapter
+version: v0.7.7 (tag, released 2026-09-03)
+source: https://github.com/ungive/mediaremote-adapter/archive/refs/tags/v0.7.7.tar.gz
+sha256: 2d9c10177dfff499fe396fe0137b9d1c501c8a3f4799cb747c0016f8b55db5b0
+license: BSD-3-Clause (see LICENSE). Copyright (c) 2025 Jonas van den Berg and contributors
+local changes: none to upstream files. Added VERSION and build.sh (a clang build that
+  mirrors CMakeLists.txt, so CMake is not needed). Left out upstream dotfiles, Makefile
+  and scripts/. The test client (src/test) is vendored but not built or bundled.

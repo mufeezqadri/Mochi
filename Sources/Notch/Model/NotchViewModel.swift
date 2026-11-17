@@ -1,0 +1,364 @@
+import SwiftUI
+
+@MainActor
+@Observable
+final class NotchViewModel {
+
+    // MARK: Tabs
+
+    /// Pages of the open panel, in header order: the everyday glance first,
+    /// then the two "holding" places (files, clips), then the tool.
+    enum Tab: Int, CaseIterable, Hashable, Identifiable {
+        case home, shelf, clipboard, timer
+
+        var id: Int { rawValue }
+
+        var title: String {
+            switch self {
+            case .home: "Home"
+            case .shelf: "Shelf"
+            case .clipboard: "Clipboard"
+            case .timer: "Timer"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .home: "sparkles"
+            case .shelf: "tray.full.fill"
+            case .clipboard: "doc.on.clipboard.fill"
+            case .timer: "timer"
+            }
+        }
+    }
+
+    // MARK: Activities
+
+    /// What the collapsed notch shows in its side "wings".
+    ///
+    /// Two kinds: *ongoing* activities (`media`, `timer`) stay as long as the
+    /// thing they mirror is alive; *peeks* are short swells via `pulse(_:)`
+    /// that take over the wings for a moment and then ebb back.
+    enum Activity: Equatable {
+        // Ongoing
+        case media
+        case timer
+        // Peeks
+        case trackChange(String)
+        case charging(Int)
+        case lowBattery(Int)
+        case timerDone
+        case volume(level: Double, muted: Bool)
+        case device(name: String, symbol: String, connected: Bool)
+        case download(URL)
+        case transcript(app: String, bundleID: String?, text: String)
+
+        /// Higher wins. A peek never interrupts a more important one.
+        var priority: Int {
+            switch self {
+            case .lowBattery: 90
+            case .timerDone: 80
+            case .charging: 70
+            case .device: 60
+            case .transcript: 55
+            case .download: 50
+            case .trackChange: 40
+            case .volume: 30
+            case .timer: 20
+            case .media: 10
+            }
+        }
+
+        /// How long a peek lingers before it ebbs back.
+        var duration: Double {
+            switch self {
+            case .lowBattery: 5
+            case .volume: 1.8
+            case .charging: 3
+            case .timerDone: 3.5
+            case .transcript: 3
+            default: 2.5
+            }
+        }
+
+        /// Peeks that still matter when the panel is open or over fullscreen.
+        var isUrgent: Bool {
+            switch self {
+            case .lowBattery, .timerDone: true
+            default: false
+            }
+        }
+
+        /// Same kind, ignoring payload (a volume peek may replace a volume peek).
+        func isSameKind(as other: Activity) -> Bool {
+            switch (self, other) {
+            case (.media, .media), (.timer, .timer), (.trackChange, .trackChange),
+                 (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
+                 (.volume, .volume), (.device, .device), (.download, .download),
+                 (.transcript, .transcript):
+                true
+            default:
+                false
+            }
+        }
+
+        /// Stable identity for transitions: payload changes inside one kind
+        /// (volume level, battery percent) animate in place instead of re-entering.
+        var kindID: String {
+            switch self {
+            case .media: "media"
+            case .timer: "timer"
+            case .trackChange: "track"
+            case .charging: "charging"
+            case .lowBattery: "low"
+            case .timerDone: "timerDone"
+            case .volume: "volume"
+            case .device: "device"
+            case .download: "download"
+            case .transcript: "transcript"
+            }
+        }
+    }
+
+    // MARK: State
+
+    var isExpanded = false {
+        didSet { if isExpanded, !oldValue { transcriptHistory.refresh() } }
+    }
+    var tab: Tab = .home
+    /// Design units: the whole island is laid out at its designed size and
+    /// drawn at `scale` (see `NotchGeometry.scale`). `notchSize` is stored in
+    /// design units (hardware size ÷ scale) so the collapsed island still
+    /// matches the hardware notch exactly once scaled.
+    var notchSize = CGSize(width: 185, height: 32)
+    var scale: CGFloat = 1
+    var isDropTargeted = false
+    /// The island lives on a screen without a hardware notch and floats.
+    var isFloatingIsland = false
+    /// A fullscreen app covers the island's screen.
+    var isSuppressed = false
+    private(set) var transientActivity: Activity?
+    private(set) var daylight = Theme.daylight(at: .now)
+
+    // MARK: Services
+
+    let nowPlaying = NowPlayingService()
+    let battery = BatteryService()
+    let calendar: CalendarService
+    let shelf: ShelfStore
+    let clipboard: ClipboardStore
+    let timers = TimerService()
+    let volume = VolumeService()
+    let bluetooth = BluetoothService()
+    let downloads = DownloadsWatcher()
+    /// Running dictation apps (launch/terminate notifications, no polling).
+    let speechApps: SpeechAppMonitor
+    /// Reads dictation apps' own history (Handy, Superwhisper) into the clipboard.
+    let transcriptHistory: TranscriptHistory
+    /// Set by the window controller: closes the panel (before a Paste lands).
+    @ObservationIgnored var onRequestCollapse: (() -> Void)?
+
+    /// Peeks that need a permission are opt-in (status menu → Peeks); turning
+    /// one on is its "first use" and may show the system prompt then.
+    var bluetoothPeeks: Bool {
+        didSet {
+            defaults.set(bluetoothPeeks, forKey: Keys.bluetooth)
+            bluetoothPeeks ? bluetooth.start() : bluetooth.stop()
+        }
+    }
+    var downloadPeeks: Bool {
+        didSet {
+            defaults.set(downloadPeeks, forKey: Keys.downloads)
+            downloadPeeks ? downloads.start() : downloads.stop()
+        }
+    }
+    var volumePeeks: Bool {
+        didSet {
+            defaults.set(volumePeeks, forKey: Keys.volume)
+            volumePeeks ? volume.start() : volume.stop()
+        }
+    }
+
+    private enum Keys {
+        static let bluetooth = "notch.peek.bluetooth"
+        static let downloads = "notch.peek.downloads"
+        static let volume = "notch.peek.volume"
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var daylightTimer: Timer?
+
+    /// `defaults`, `pasteboard` and `calendarAccess` are injectable so tests
+    /// never touch the user's settings, clipboard or calendar.
+    init(defaults: UserDefaults = .standard, pasteboard: NSPasteboard = .general,
+         calendarAccess: CalendarService.Access? = nil) {
+        self.defaults = defaults
+        calendar = CalendarService(access: calendarAccess)
+        shelf = ShelfStore(defaults: defaults)
+        let speech = SpeechAppMonitor()
+        speechApps = speech
+        clipboard = ClipboardStore(pasteboard: pasteboard, defaults: defaults,
+                                   runningSpeechApps: { speech.running },
+                                   frontmostApp: { SpeechAppMonitor.frontmostSource() })
+        transcriptHistory = TranscriptHistory(store: clipboard, defaults: defaults)
+        bluetoothPeeks = defaults.bool(forKey: Keys.bluetooth)
+        downloadPeeks = defaults.bool(forKey: Keys.downloads)
+        volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
+    }
+    @ObservationIgnored private var pulseTask: Task<Void, Never>?
+
+    func start() {
+        nowPlaying.start()
+        battery.start()
+        calendar.start()
+        speechApps.onChange = { [weak self] running in
+            guard let self else { return }
+            clipboard.speechAppsChanged()
+            transcriptHistory.speechAppsChanged(running)
+        }
+        speechApps.start()
+        clipboard.pasteTarget = { [weak self] in self?.speechApps.lastExternalApp }
+        clipboard.onRequestCollapse = { [weak self] in self?.onRequestCollapse?() }
+        clipboard.onTranscript = { [weak self] item in
+            let text = item.text.split(whereSeparator: \.isNewline).joined(separator: " ")
+            self?.pulse(.transcript(app: item.source?.name ?? "Dictation", bundleID: item.source?.bundleID,
+                                    text: String(text.prefix(120))))
+        }
+        clipboard.start()
+        transcriptHistory.start(running: speechApps.running)
+        if volumePeeks { volume.start() }
+        if bluetoothPeeks { bluetooth.start() }
+        if downloadPeeks { downloads.start() }
+
+        battery.onPluggedIn = { [weak self] in
+            guard let self else { return }
+            pulse(.charging(battery.level))
+        }
+        battery.onLowBattery = { [weak self] in
+            guard let self else { return }
+            pulse(.lowBattery(battery.level))
+        }
+        nowPlaying.onTrackChange = { [weak self] id in
+            guard let self, nowPlaying.isPlaying else { return }
+            pulse(.trackChange(id))
+        }
+        timers.onFinish = { [weak self] _ in
+            self?.pulse(.timerDone)
+        }
+        volume.onChange = { [weak self] level, muted in
+            self?.pulse(.volume(level: level, muted: muted))
+        }
+        bluetooth.onConnect = { [weak self] device in
+            self?.pulse(.device(name: device.name, symbol: device.symbolName, connected: true))
+        }
+        bluetooth.onDisconnect = { [weak self] device in
+            self?.pulse(.device(name: device.name, symbol: device.symbolName, connected: false))
+        }
+        downloads.onFinished = { [weak self] url in
+            self?.pulse(.download(url))
+        }
+
+        // Colors drift continuously through the day; a minute is far finer
+        // than the eye can follow at this blend rate.
+        daylightTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let next = Theme.daylight(at: .now)
+                guard next != self.daylight else { return }
+                withAnimation(Theme.Motion.drift) { self.daylight = next }
+            }
+        }
+        daylightTimer?.tolerance = 10
+    }
+
+    // MARK: Derived state
+
+    /// The ongoing activity, if any: a timer outranks music.
+    var ongoingActivity: Activity? {
+        if timers.isActive { return .timer }
+        if nowPlaying.isPlaying { return .media }
+        return nil
+    }
+
+    var activity: Activity? {
+        transientActivity ?? ongoingActivity
+    }
+
+    var accent: Accent {
+        if nowPlaying.track != nil, let art = nowPlaying.artworkAccent { return art }
+        return daylight
+    }
+
+    var topRadius: CGFloat { isExpanded ? 20 : 8 }
+    var bottomRadius: CGFloat {
+        if isFloatingIsland { return isExpanded ? 30 : notchSize.height / 2 }
+        return isExpanded ? 30 : 13
+    }
+
+    /// The base wing: a square-ish slot as wide as the notch is tall.
+    var wingWidth: CGFloat { notchSize.height + 10 }
+
+    /// Wings breathe to fit what they hold: glyphs stay compact, names get room.
+    func wingWidth(for activity: Activity) -> CGFloat {
+        switch activity {
+        case .media, .charging, .lowBattery: wingWidth
+        case .volume: max(wingWidth, 50)
+        case .timer, .timerDone: max(wingWidth, 58)
+        case .trackChange, .device, .download: max(wingWidth, 92)
+        case .transcript: max(wingWidth, 96)
+        }
+    }
+
+    var collapsedSize: CGSize {
+        let wings = activity.map { wingWidth(for: $0) * 2 } ?? 0
+        return CGSize(width: notchSize.width + wings + 8 * 2, height: notchSize.height)
+    }
+
+    var expandedSize: CGSize {
+        CGSize(width: 660, height: notchSize.height + 152)
+    }
+
+    var currentSize: CGSize { isExpanded ? expandedSize : collapsedSize }
+
+    // MARK: Actions
+
+    /// Briefly swells a peek into the collapsed wings.
+    ///
+    /// Quiet while the panel is open or a fullscreen app is in front (unless
+    /// urgent), and never cuts off a more important peek still on screen.
+    func pulse(_ activity: Activity, seconds: Double? = nil) {
+        if !activity.isUrgent, isExpanded || isSuppressed { return }
+        if let current = transientActivity,
+           current.priority > activity.priority,
+           !current.isSameKind(as: activity) {
+            return
+        }
+
+        pulseTask?.cancel()
+        if transientActivity?.isSameKind(as: activity) == true {
+            // Same kind: update in place with a small ripple, no re-entry.
+            Theme.Motion.animate(Theme.Motion.ripple) { transientActivity = activity }
+        } else {
+            Theme.Motion.animate(Theme.Motion.flow) { transientActivity = activity }
+        }
+        let hold = seconds ?? activity.duration
+        pulseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(hold))
+            guard !Task.isCancelled else { return }
+            Theme.Motion.animate(Theme.Motion.settle) { self?.transientActivity = nil }
+        }
+    }
+
+    /// Cycles the open panel's pages (two-finger swipe, keyboard).
+    func switchTab(by delta: Int) {
+        let all = Tab.allCases
+        guard let index = all.firstIndex(of: tab) else { return }
+        let next = all[(index + delta + all.count) % all.count]
+        Theme.Motion.animate(Theme.Motion.gentle) { tab = next }
+    }
+
+    func select(_ tab: Tab) {
+        guard tab != self.tab else { return }
+        Theme.Motion.animate(Theme.Motion.gentle) { self.tab = tab }
+    }
+}

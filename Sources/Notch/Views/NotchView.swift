@@ -1,0 +1,688 @@
+import SwiftUI
+
+// MARK: - Shared namespace
+
+private struct NotchNamespaceKey: EnvironmentKey {
+    static var defaultValue: Namespace.ID? { nil }
+}
+
+extension EnvironmentValues {
+    /// The root namespace for morphs that cross states (wing artwork ↔ card
+    /// artwork). Use with `matchedGeometryEffect(id: "artwork", in:)`.
+    var notchNamespace: Namespace.ID? {
+        get { self[NotchNamespaceKey.self] }
+        set { self[NotchNamespaceKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// `matchedGeometryEffect` when a namespace is available, otherwise a no-op.
+    @ViewBuilder
+    func matchedIfAvailable(id: String, in namespace: Namespace.ID?, isSource: Bool = true) -> some View {
+        if let namespace {
+            matchedGeometryEffect(id: id, in: namespace, isSource: isSource)
+        } else {
+            self
+        }
+    }
+}
+
+// MARK: - Layout
+
+/// The open panel's grid, shared by the root (which places the travelling
+/// artwork) and the pages (which leave room for it).
+enum NotchLayout {
+    /// Inset of the pages from the silhouette's inner edge.
+    static let pageInset: CGFloat = 16
+    /// Gap between the header row and the page.
+    static let headerGap: CGFloat = 8
+    static let bottomInset: CGFloat = 16
+    /// Home card artwork (11 grid units).
+    static let artworkSide: CGFloat = 88
+    static let wingArtworkSide: CGFloat = 20
+    static let wingArtworkRadius: CGFloat = 6
+    /// How far pages (and the artwork riding with them) drift on a tab change.
+    static let pageDrift: CGFloat = 28
+}
+
+/// Where the one travelling artwork currently rests.
+private enum ArtworkSlot: String {
+    case wing = "wing.artwork"
+    case card = "card.artwork"
+}
+
+// MARK: - Root
+
+/// Root view: the animated notch silhouette plus whichever content fits its state.
+struct NotchView: View {
+    let model: NotchViewModel
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// The page on screen. Trails `model.tab` by one runloop turn so the
+    /// outgoing page learns which way to leave before it is swapped out.
+    @State private var page: NotchViewModel.Tab = .home
+    @State private var pageDirection: CGFloat = 1
+    /// Sideways offset of the artwork while Home is off screen.
+    @State private var artworkDrift: CGFloat = -NotchLayout.pageDrift
+
+    var body: some View {
+        let size = model.currentSize
+        let island = model.isFloatingIsland
+        let open = model.isExpanded
+        let shape = NotchShape(
+            topRadius: model.topRadius,
+            bottomRadius: model.bottomRadius,
+            island: island,
+            phase: open ? 1 : 0,
+            surge: reduceMotion ? 0 : 10
+        )
+        let accent = model.accent
+        let inset = island ? 12 : model.topRadius
+
+        ZStack(alignment: .top) {
+            // Pure black so the collapsed state merges with the hardware notch;
+            // ink, grain and drifting accent light rise only when open.
+            shape.fill(.black)
+            ZStack {
+                LinearGradient(colors: [.black, .black, accent.base], startPoint: .top, endPoint: .bottom)
+                GrainOverlay(opacity: 0.02)
+                    .mask(LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom))
+                UnderwaterGlow(accent: accent, active: open)
+                    .mask(LinearGradient(
+                        stops: [.init(color: .clear, location: 0.18), .init(color: .black, location: 0.85)],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                // A meniscus of light along the lower rim, so the panel has an
+                // edge on dark wallpapers without a border at the black top.
+                shape.stroke(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.45),
+                            .init(color: (contrast == .increased ? Theme.hairline : accent.hairline), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: contrast == .increased ? 3 : 2
+                )
+            }
+            .opacity(open ? 1 : 0)
+            .animation(Theme.Motion.drift, value: accent)
+            .allowsHitTesting(false)
+
+            if open {
+                ExpandedView(model: model, tab: page, direction: pageDirection)
+                    .padding(.horizontal, inset)
+                    .transition(.liquidPresence(reduceMotion: reduceMotion))
+                    .zIndex(1)
+            } else if let activity = model.activity {
+                CollapsedView(model: model, activity: activity)
+                    .padding(.horizontal, model.topRadius)
+                    .transition(.asymmetric(
+                        insertion: reduceMotion ? .opacity : .liquid(blur: 4, scale: 0.96, anchor: .top, offsetY: 0),
+                        removal: .liquidExit(reduceMotion: reduceMotion)
+                    ))
+                    .zIndex(1)
+            }
+        }
+        // Where the artwork rests on the Home card. Always laid out (it is
+        // empty, and an overlay never disturbs the silhouette's layout) so the
+        // travelling artwork has a destination the instant the panel opens.
+        .overlay(alignment: .topLeading) {
+            Color.clear
+                .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
+                .matchedGeometryEffect(id: ArtworkSlot.card.rawValue, in: space)
+                .padding(.leading, inset + NotchLayout.pageInset + Theme.cardPadding)
+                .padding(.top, cardArtworkTop)
+                .allowsHitTesting(false)
+        }
+        // Signature move: one artwork, two resting places. It flows from the
+        // wing to the Home card and back on the same spring as the silhouette.
+        // Under Reduce Motion it cross-fades between them instead.
+        .overlay {
+            if let slot = artworkSlot {
+                let onHome = !open || page == .home
+                TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open)
+                    .modifier(LiquidEffect(
+                        progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
+                        offsetX: reduceMotion ? 0 : artworkDrift
+                    ))
+                    .matchedGeometryEffect(id: slot.rawValue, in: space, isSource: false)
+                    .id(reduceMotion ? slot.rawValue : "artwork")
+                    .transition(reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.7, anchor: .center, offsetY: 0))
+                    .allowsHitTesting(open && page == .home)
+                    .accessibilityHidden(!(open && page == .home))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        // Over hardware the collapsed island must vanish into the notch; a
+        // floating island is its own droplet and always casts a soft shadow.
+        .shadow(
+            color: .black.opacity(open ? 0.4 : (island ? 0.3 : 0)),
+            radius: open ? 24 : 10,
+            y: open ? 10 : 4
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.notchNamespace, space)
+        .environment(\.colorScheme, .dark)
+        // Reduce Motion: whatever spring asked for this change, answer with a
+        // short fade instead.
+        .transaction { transaction in
+            if reduceMotion, transaction.animation != nil {
+                transaction.animation = Theme.Motion.reduced
+            }
+        }
+        .onChange(of: model.tab) { old, new in turnPage(from: old, to: new) }
+    }
+
+    /// The Home card centres its artwork in the page.
+    private var cardArtworkTop: CGFloat {
+        let pageHeight = model.expandedSize.height - model.notchSize.height
+            - NotchLayout.headerGap - NotchLayout.bottomInset
+        return model.notchSize.height + NotchLayout.headerGap + (pageHeight - NotchLayout.artworkSide) / 2
+    }
+
+    private var artworkSlot: ArtworkSlot? {
+        if model.isExpanded {
+            return model.nowPlaying.track != nil ? .card : nil
+        }
+        switch model.activity {
+        case .media, .trackChange: return .wing
+        default: return nil
+        }
+    }
+
+    /// Swaps the visible page with a sense of direction.
+    private func turnPage(from old: NotchViewModel.Tab, to new: NotchViewModel.Tab) {
+        var still = Transaction()
+        still.disablesAnimations = true
+
+        // Closed (the controller resets to Home after closing): just follow.
+        guard model.isExpanded else {
+            withTransaction(still) {
+                page = new
+                artworkDrift = -NotchLayout.pageDrift
+            }
+            return
+        }
+
+        let count = NotchViewModel.Tab.allCases.count
+        var step = new.rawValue - old.rawValue
+        if abs(step) == count - 1 { step = -step }      // a swipe that wrapped around
+        let direction: CGFloat = step >= 0 ? 1 : -1
+
+        // First pass: tell the outgoing page which way to go, and park the
+        // (invisible) artwork on the side Home will arrive from.
+        withTransaction(still) {
+            pageDirection = direction
+            if new == .home { artworkDrift = direction * NotchLayout.pageDrift }
+        }
+        // Next turn: swap, now that the direction has landed.
+        Task { @MainActor in
+            Theme.Motion.animate(Theme.Motion.gentle) {
+                if page == .home, model.tab != .home {
+                    artworkDrift = -direction * NotchLayout.pageDrift
+                }
+                page = model.tab
+            }
+        }
+    }
+}
+
+// MARK: - Travelling artwork
+
+/// The now-playing artwork. One instance lives at the root and is sized by
+/// whichever slot it is matched to (20pt in the wing, 88pt on the Home card).
+private struct TravellingArtwork: View {
+    let nowPlaying: NowPlayingService
+    let accent: Accent
+    let expanded: Bool
+
+    @State private var hovering = false
+
+    var body: some View {
+        let radius = expanded ? Theme.artworkRadius : NotchLayout.wingArtworkRadius
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let image = nowPlaying.artwork
+        let key = (nowPlaying.track?.id ?? "none") + (image == nil ? ".placeholder" : "")
+
+        ZStack {
+            Group {
+                if let image {
+                    Color.clear.overlay {
+                        Image(nsImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
+                } else {
+                    GeometryReader { geo in
+                        ZStack {
+                            accent.card
+                            accent.diagonalGradient.opacity(0.22)
+                            Image(systemName: "music.note")
+                                .font(.system(size: geo.size.width * 0.34, weight: .semibold))
+                                .foregroundStyle(accent.accentText)
+                        }
+                    }
+                }
+            }
+            .id(key)
+            .transition(.opacity)
+        }
+        .clipShape(shape)
+        // Light catching the top edge of the sleeve.
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 1
+            )
+            .opacity(expanded ? 1 : 0.6)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if expanded, let icon = nowPlaying.source?.icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 20, height: 20)
+                    .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                    .offset(x: 6, y: 6)
+                    .transition(.scale(scale: 0.4).combined(with: .opacity))
+            }
+        }
+        .scaleEffect(hovering && expanded ? 1.025 : 1)
+        .accentGlow(accent, intensity: expanded ? 1 : 0, spread: 24, offsetY: 8)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { nowPlaying.openSource() }
+        .liquidAnimation(Theme.Motion.gentle, value: key)
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .help("Open \(nowPlaying.source?.name ?? "player")")
+        .accessibilityElement()
+        .accessibilityLabel("Open \(nowPlaying.source?.name ?? "player")")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - Collapsed wings
+
+/// Live-activity wings beside the hardware notch. Each side breathes to the
+/// width its activity needs; content of a new kind flows in, payload changes
+/// (volume level, battery percent) ripple in place.
+struct CollapsedView: View {
+    let model: NotchViewModel
+    let activity: NotchViewModel.Activity
+    @Environment(\.notchNamespace) private var space
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let width = model.wingWidth(for: activity)
+        let wide = width > model.wingWidth + 4
+        HStack(spacing: 0) {
+            leading
+                .padding(.leading, wide ? 6 : 0)
+                .frame(width: width, height: model.notchSize.height, alignment: wide ? .leading : .center)
+            Spacer(minLength: 0)
+            trailing
+                .padding(.trailing, wide ? 6 : 0)
+                .frame(width: width, height: model.notchSize.height, alignment: wide ? .trailing : .center)
+        }
+        .id(activity.kindID)
+        .transition(.asymmetric(
+            insertion: reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.9, anchor: .center, offsetY: 0),
+            removal: .liquidExit(reduceMotion: reduceMotion)
+        ))
+        // The artwork's resting place in the left wing. It sits outside the
+        // per-activity identity above so media ↔ track-change never has two.
+        .overlay(alignment: .leading) {
+            if showsArtwork {
+                Color.clear
+                    .frame(width: NotchLayout.wingArtworkSide, height: NotchLayout.wingArtworkSide)
+                    .matchedIfAvailable(id: ArtworkSlot.wing.rawValue, in: space)
+                    .padding(.leading, wide ? 6 : (width - NotchLayout.wingArtworkSide) / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var showsArtwork: Bool {
+        switch activity {
+        case .media, .trackChange: true
+        default: false
+        }
+    }
+
+    // MARK: Leading
+
+    @ViewBuilder private var leading: some View {
+        switch activity {
+        case .media, .trackChange:
+            // The travelling artwork (root) rests here; see the overlay above.
+            Color.clear.frame(width: NotchLayout.wingArtworkSide, height: NotchLayout.wingArtworkSide)
+        case .timer:
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                LiquidRing(
+                    progress: model.timers.progress(at: context.date),
+                    accent: model.accent,
+                    lineWidth: 2.2,
+                    animatesWave: false
+                )
+            }
+            .frame(width: 15, height: 15)
+        case .timerDone:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(model.accent.accent)
+                .symbolEffect(.bounce, options: .nonRepeating, value: activity)
+        case .charging:
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.charging)
+                .symbolEffect(.pulse, options: .repeating)
+        case .lowBattery:
+            Image(systemName: "battery.25percent")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.low)
+        case .volume(let level, let muted):
+            VolumePeekGlyph(symbolName: Self.volumeSymbol(level: level, muted: muted), accent: model.accent)
+        case .device(_, let symbol, let connected):
+            DevicePeekGlyph(symbolName: symbol, connected: connected, accent: model.accent)
+        case .download:
+            DownloadPeekGlyph(accent: model.accent)
+        case .transcript(let app, let bundleID, _):
+            TranscriptPeekGlyph(source: SourceApp(bundleID: bundleID, name: app), accent: model.accent)
+        }
+    }
+
+    // MARK: Trailing
+
+    @ViewBuilder private var trailing: some View {
+        switch activity {
+        case .media:
+            SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
+                .frame(width: 16, height: 12)
+        case .trackChange:
+            TrackPeekTitle(track: model.nowPlaying.track, accent: model.accent)
+        case .timer:
+            TimerWingDigits(service: model.timers, accent: model.accent)
+        case .timerDone:
+            Text("Done")
+                .font(Theme.wing)
+                .foregroundStyle(model.accent.accentText)
+        case .charging(let level):
+            percent(level, tint: Theme.charging)
+        case .lowBattery(let level):
+            percent(level, tint: Theme.low)
+        case .volume(let level, let muted):
+            VolumePeekBar(level: level, muted: muted, accent: model.accent)
+        case .device(let name, _, let connected):
+            DevicePeekName(name: name, connected: connected, accent: model.accent)
+        case .download(let url):
+            DownloadPeekName(url: url)
+        case .transcript(let app, _, let text):
+            TranscriptPeekText(app: app, text: text, accent: model.accent)
+        }
+    }
+
+    private func percent(_ level: Int, tint: Color) -> some View {
+        Text("\(level)%")
+            .font(Theme.wing)
+            .foregroundStyle(tint)
+            .contentTransition(.numericText(value: Double(level)))
+    }
+
+    static func volumeSymbol(level: Double, muted: Bool) -> String {
+        if muted || level <= 0.001 { return "speaker.slash.fill" }
+        if level < 0.34 { return "speaker.wave.1.fill" }
+        if level < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+}
+
+/// New track: title glides past, artist beneath, right-aligned toward the notch's edge.
+private struct TrackPeekTitle: View {
+    let track: TrackInfo?
+    let accent: Accent
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            MarqueeText(
+                text: track?.title ?? "",
+                font: .system(size: 10.5, weight: .semibold, design: .rounded),
+                color: Theme.text,
+                speed: 26,
+                gap: 24,
+                isActive: true
+            )
+            if let artist = track?.artist, !artist.isEmpty {
+                Text(artist)
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(accent.accentText)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: 78, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// mm:ss of the primary timer, ticking once a second.
+private struct TimerWingDigits: View {
+    let service: TimerService
+    let accent: Accent
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let remaining = service.remaining(at: context.date)
+            Text(Self.format(remaining))
+                .font(Theme.wing)
+                .foregroundStyle(service.primary?.isPaused == true ? Theme.textTertiary : accent.accentText)
+                .contentTransition(.numericText(countsDown: true))
+                .liquidAnimation(Theme.Motion.ripple, value: Int(remaining.rounded(.up)))
+        }
+    }
+
+    static func format(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds.rounded(.up)))
+        return s >= 3600
+            ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+            : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - Expanded
+
+/// Open panel: a header that flanks the hardware notch, then the active tab.
+/// Nothing pops in: the header and each page's surfaces flow in one after
+/// another (`flowIn`), pages change with the current, and everything leaves
+/// quickly so the silhouette can close around it.
+struct ExpandedView: View {
+    @Bindable var model: NotchViewModel
+    /// The page to show (the root trails `model.tab` by a beat; see `NotchView`).
+    let tab: NotchViewModel.Tab
+    /// +1 when the new page lies to the right of the old one.
+    let direction: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: NotchLayout.headerGap) {
+            NotchHeader(model: model)
+                .frame(height: model.notchSize.height)
+                .flowIn(index: 0)
+
+            ZStack {
+                page(tab)
+                    .id(tab)
+                    .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, NotchLayout.pageInset)
+        .padding(.bottom, NotchLayout.bottomInset)
+        .foregroundStyle(Theme.text)
+        .dropDestination(for: URL.self) { urls, _ in
+            model.shelf.add(urls)
+            model.select(.shelf)
+            return !urls.isEmpty
+        } isTargeted: { targeted in
+            model.isDropTargeted = targeted
+            if targeted { model.select(.shelf) }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ tab: NotchViewModel.Tab) -> some View {
+        switch tab {
+        case .home: HomeView(model: model)
+        case .shelf: ShelfView(model: model)
+        case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent)
+        case .timer: TimerView(service: model.timers, accent: model.accent)
+        }
+    }
+}
+
+// MARK: - Header
+
+/// Compact icon tabs on the left of the notch (only the selected one unfurls
+/// its title, so four pages still fit beside the hardware), battery on the right.
+private struct NotchHeader: View {
+    @Bindable var model: NotchViewModel
+    @Namespace private var tabSelection
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(NotchViewModel.Tab.allCases) { tab in
+                    TabButton(
+                        tab: tab,
+                        selected: model.tab == tab,
+                        badge: badge(for: tab),
+                        live: tab == .timer && model.timers.isActive,
+                        accent: model.accent,
+                        namespace: tabSelection
+                    ) {
+                        model.select(tab)
+                    }
+                }
+            }
+            Spacer(minLength: model.isFloatingIsland ? 24 : model.notchSize.width + 12)
+            BatteryBadge(battery: model.battery)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func badge(for tab: NotchViewModel.Tab) -> Int {
+        tab == .shelf ? model.shelf.items.count : 0
+    }
+}
+
+private struct TabButton: View {
+    let tab: NotchViewModel.Tab
+    let selected: Bool
+    let badge: Int
+    let live: Bool
+    let accent: Accent
+    let namespace: Namespace.ID
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .frame(width: 14)
+                    .overlay(alignment: .topTrailing) { indicator }
+                if selected {
+                    Text(tab.title)
+                        .font(Theme.caption)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.liquid(blur: 4, scale: 0.9, anchor: .leading, offsetY: 0))
+                }
+            }
+            .foregroundStyle(selected ? Theme.text : (hovering ? Theme.textSecondary : Theme.textTertiary))
+            .padding(.horizontal, selected ? 10 : 8)
+            .frame(height: 24)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(accent.hover)
+                        .overlay(Capsule().strokeBorder(accent.hairline))
+                        .overlay(Capsule().strokeBorder(
+                            LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center)
+                        ))
+                        .matchedGeometryEffect(id: "tab", in: namespace)
+                } else {
+                    Capsule().fill(accent.raised).opacity(hovering ? 1 : 0)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { hovering = $0 }
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .help(tab.title)
+        .accessibilityLabel(badge > 0 ? "\(tab.title), \(badge) items" : tab.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var indicator: some View {
+        if badge > 0 && !selected {
+            Text("\(badge)")
+                .font(.system(size: 7.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 3)
+                .frame(minWidth: 11, minHeight: 11)
+                .background(Capsule().fill(accent.accent))
+                .offset(x: 7, y: -6)
+                .transition(.scale.combined(with: .opacity))
+        } else if live && !selected {
+            Circle()
+                .fill(accent.accent)
+                .frame(width: 5, height: 5)
+                .offset(x: 3, y: -2)
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+}
+
+private struct BatteryBadge: View {
+    let battery: BatteryService
+
+    var body: some View {
+        if battery.hasBattery {
+            let tint: Color = battery.isPluggedIn ? Theme.charging : (battery.isLow ? Theme.low : Theme.textSecondary)
+            HStack(spacing: 5) {
+                Text("\(battery.level)%")
+                    .font(Theme.time(11))
+                    .contentTransition(.numericText(value: Double(battery.level)))
+                Image(systemName: battery.symbolName)
+                    .font(.system(size: 14, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .animation(Theme.Motion.drift, value: tint)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Battery \(battery.level) percent\(battery.isPluggedIn ? ", charging" : "")")
+        }
+    }
+}
+
+/// Root of the panel: lays the island out in design units and draws it at the
+/// screen's scale, anchored to the top edge so it still hangs from the notch.
+struct ScaledNotchView: View {
+    let model: NotchViewModel
+
+    var body: some View {
+        GeometryReader { proxy in
+            let s = max(model.scale, 0.01)
+            NotchView(model: model)
+                .frame(width: proxy.size.width / s, height: proxy.size.height / s)
+                .scaleEffect(s, anchor: .top)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+        }
+    }
+}

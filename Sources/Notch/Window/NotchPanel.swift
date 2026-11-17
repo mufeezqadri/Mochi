@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Borderless, transparent panel that floats above the menu bar on every Space.
 final class NotchPanel: NSPanel {
@@ -27,4 +28,18 @@ final class NotchPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
+}
+
+/// Hosting view that reacts to the first click even though the panel never
+/// becomes key, and never resizes the window to fit its content.
+final class NotchHostingView<Content: View>: NSHostingView<Content> {
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        sizingOptions = []
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

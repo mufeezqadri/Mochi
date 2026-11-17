@@ -1,0 +1,368 @@
+import AppKit
+import SwiftUI
+
+/// Owns the panel, keeps it pinned to the notch, and decides when it opens.
+///
+/// Opening uses hover *intent* (a short dwell) so passing the cursor through
+/// the menu bar doesn't flash the panel; closing waits a beat so brushing the
+/// edge doesn't snap it shut. Dragging a file toward the notch opens straight
+/// to the shelf.
+///
+/// It also lets the island step aside: over a fullscreen app on its screen the
+/// collapsed island fades out (`isSuppressed`), yet a deliberate hover, a file
+/// drag or the ⌥⌘N hotkey still brings it back. On displays without a notch it
+/// floats a few points below the top edge (`isFloatingIsland`).
+@MainActor
+final class NotchController {
+    let model = NotchViewModel()
+
+    // MARK: Public state for the integrator
+
+    /// True while a fullscreen app covers the island's screen. The collapsed
+    /// island is hidden (window alpha 0) in this state; opening still works.
+    private(set) var isSuppressed = false
+    /// Called whenever `isSuppressed` changes (bind into the model if useful).
+    var onSuppressionChange: ((Bool) -> Void)?
+
+    /// True when the island lives on a screen without a hardware notch and
+    /// floats `NotchGeometry.floatingInset` points below the top edge.
+    private(set) var isFloatingIsland = false
+    /// Called after every reposition with the geometry now in use.
+    var onGeometryChange: ((NotchGeometry) -> Void)?
+    /// The screen the island is currently on.
+    private(set) var currentScreen: NSScreen?
+
+    /// Two-finger horizontal swipe inside the open panel. `+1` = next tab
+    /// (fingers moved left), `-1` = previous. If unset, toggles Home/Shelf.
+    var onTabSwipe: ((Int) -> Void)?
+
+    // MARK: Private
+
+    private var panel: NotchPanel?
+    private var monitors: [Any] = []
+    private var pendingOpen: Task<Void, Never>?
+    private var pendingClose: Task<Void, Never>?
+    private var pendingFade: Task<Void, Never>?
+    private let fullscreen = FullscreenWatcher()
+
+    /// Created once; reading `changeCount` per event allocates nothing.
+    private let dragPasteboard = NSPasteboard(name: .drag)
+    private var dragBaseline = 0
+    private var isDraggingFile = false
+    /// Opened from the hotkey: stays open until the cursor visits and leaves,
+    /// the user clicks elsewhere, or the hotkey is pressed again.
+    private var stickyOpen = false
+
+    /// Cached so the mouse handler never touches `NSScreen.screens`.
+    private var screenFrame: CGRect = .zero
+    private var topInset: CGFloat = 0
+
+    // Swipe accumulation for the current scroll gesture.
+    private var swipeX: CGFloat = 0
+    private var swipeY: CGFloat = 0
+    private var swipeFired = false
+
+    /// Debug: `NOTCH_PIN_OPEN=1` keeps the panel open (for screenshots and design work).
+    private let pinnedOpen = ProcessInfo.processInfo.environment["NOTCH_PIN_OPEN"] == "1"
+
+    private let openDelay: Duration = .milliseconds(110)
+    /// Longer dwell over fullscreen apps so reaching for their menu bar
+    /// doesn't summon the island.
+    private let suppressedOpenDelay: Duration = .milliseconds(380)
+    private let closeDelay: Duration = .milliseconds(200)
+    /// Room around the panel so the open shadow isn't clipped.
+    private let shadowPadding: CGFloat = 36
+    /// Points of travel before a horizontal scroll counts as a tab swipe.
+    private let swipeThreshold: CGFloat = 38
+
+    func show() {
+        model.start()
+        // Paste from a transcript card: get out of the way so the target
+        // app's text field is visible as ⌘V lands.
+        model.onRequestCollapse = { [weak self] in
+            guard let self, !self.pinnedOpen else { return }
+            self.stickyOpen = false
+            self.setExpanded(false)
+        }
+        dragBaseline = dragPasteboard.changeCount
+
+        let panel = NotchPanel()
+        panel.contentView = NotchHostingView(rootView: ScaledNotchView(model: model))
+        self.panel = panel
+        reposition()
+        panel.orderFrontRegardless()
+        startMonitoringMouse()
+
+        fullscreen.onChange = { [weak self] value in self?.setSuppressed(value) }
+        fullscreen.screen = currentScreen
+        fullscreen.start()
+
+        #if DEBUG
+        // Debug: `NOTCH_TAB=home|shelf|clipboard|timer` opens on that page
+        // (with NOTCH_PIN_OPEN=1, for screenshots of each tab). Set before
+        // opening so the header and the page agree from the first frame.
+        if let name = ProcessInfo.processInfo.environment["NOTCH_TAB"]?.lowercased(),
+           let tab = NotchViewModel.Tab.allCases.first(where: { $0.title.lowercased() == name }) {
+            model.tab = tab
+        }
+        #endif
+        if pinnedOpen { setExpanded(true) }
+    }
+
+    func reposition() {
+        guard let panel, let screen = NotchGeometry.preferredScreen() else { return }
+        let geometry = NotchGeometry(screen: screen)
+        currentScreen = screen
+        screenFrame = screen.frame
+        topInset = geometry.topInset
+        isFloatingIsland = geometry.isFloatingIsland
+        model.scale = geometry.scale
+        model.notchSize = CGSize(
+            width: geometry.notchSize.width / geometry.scale,
+            height: geometry.notchSize.height / geometry.scale
+        )
+
+        let size = CGSize(
+            width: (model.expandedSize.width + shadowPadding * 2) * model.scale,
+            height: (model.expandedSize.height + shadowPadding) * model.scale
+        )
+        let origin = CGPoint(
+            x: screen.frame.midX - size.width / 2,
+            y: screen.frame.maxY - topInset - size.height
+        )
+        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+
+        fullscreen.screen = screen
+        fullscreen.scheduleCheck()
+        onGeometryChange?(geometry)
+    }
+
+    /// Opens or closes the panel (the ⌥⌘N hotkey). Opened this way it stays
+    /// open until the cursor passes through it, a click lands elsewhere, or
+    /// the hotkey is pressed again.
+    func toggle() {
+        if model.isExpanded {
+            setExpanded(false)
+        } else {
+            setExpanded(true)
+            stickyOpen = true
+        }
+    }
+
+    // MARK: Fullscreen
+
+    private func setSuppressed(_ value: Bool) {
+        guard value != isSuppressed else { return }
+        isSuppressed = value
+        updateVisibility()
+        onSuppressionChange?(value)
+    }
+
+    /// Fades the whole window: hidden only while suppressed *and* collapsed.
+    private func updateVisibility(delay: Duration = .zero) {
+        pendingFade?.cancel()
+        pendingFade = nil
+        let target: CGFloat = (isSuppressed && !model.isExpanded) ? 0 : 1
+        guard let panel, panel.alphaValue != target else { return }
+
+        let fade = { [weak panel] in
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = target == 0 ? 0.32 : 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel?.animator().alphaValue = target
+            }
+        }
+        if delay == .zero {
+            fade()
+        } else {
+            pendingFade = Task {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                fade()
+            }
+        }
+    }
+
+    // MARK: Mouse
+
+    private func startMonitoringMouse() {
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated { self?.handle(type) }
+        }) {
+            monitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+            let type = event.type
+            MainActor.assumeIsolated { self?.handle(type) }
+            return event
+        }) {
+            monitors.append(local)
+        }
+        // Scrolls only reach us while the open panel accepts mouse events,
+        // so a local monitor is enough (no global scroll traffic).
+        if let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            let precise = event.hasPreciseScrollingDeltas
+            let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            let dy = event.scrollingDeltaY
+            let phase = event.phase
+            let momentum = event.momentumPhase
+            MainActor.assumeIsolated {
+                self?.handleScroll(dx: dx, dy: dy, phase: phase, momentum: momentum, precise: precise)
+            }
+            return event
+        }) {
+            monitors.append(scroll)
+        }
+    }
+
+    /// Hot path: runs for every mouse event system-wide. Allocation-free and
+    /// returns early unless the cursor is near the island.
+    private func handle(_ type: NSEvent.EventType) {
+        switch type {
+        case .mouseMoved:
+            // Collapsed, idle, and nowhere near the top band: nothing to do.
+            if !model.isExpanded, pendingOpen == nil, !isDraggingFile {
+                let y = NSEvent.mouseLocation.y
+                if y < screenFrame.maxY - topInset - model.notchSize.height * model.scale - 12 { return }
+            }
+        case .leftMouseDown:
+            dragBaseline = dragPasteboard.changeCount
+            isDraggingFile = false
+            if stickyOpen, model.isExpanded,
+               !rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
+                setExpanded(false)
+                return
+            }
+        case .leftMouseDragged:
+            if !isDraggingFile {
+                if dragPasteboard.changeCount == dragBaseline { return }
+                isDraggingFile = true
+            }
+        case .leftMouseUp:
+            isDraggingFile = false
+        default:
+            break
+        }
+        evaluate()
+    }
+
+    private func evaluate() {
+        guard screenFrame != .zero else { return }
+        let mouse = NSEvent.mouseLocation
+
+        if model.isExpanded {
+            let inside = rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(mouse)
+            if inside {
+                stickyOpen = false
+                pendingClose?.cancel()
+                pendingClose = nil
+            } else if pendingClose == nil, !pinnedOpen, !stickyOpen {
+                pendingClose = Task {
+                    try? await Task.sleep(for: closeDelay)
+                    guard !Task.isCancelled else { return }
+                    setExpanded(false)
+                }
+            }
+            return
+        }
+
+        if isDraggingFile {
+            let dropZone = rect(CGSize(width: model.expandedSize.width, height: model.notchSize.height + 48))
+            if dropZone.contains(mouse) {
+                model.tab = .shelf
+                setExpanded(true)
+                return
+            }
+        }
+
+        let inside = rect(model.collapsedSize).insetBy(dx: -4, dy: 0).contains(mouse)
+        if inside {
+            if pendingOpen == nil {
+                let delay = isSuppressed ? suppressedOpenDelay : openDelay
+                pendingOpen = Task {
+                    try? await Task.sleep(for: delay)
+                    guard !Task.isCancelled else { return }
+                    setExpanded(true)
+                }
+            }
+        } else if pendingOpen != nil {
+            pendingOpen?.cancel()
+            pendingOpen = nil
+        }
+    }
+
+    // MARK: Swipe between tabs
+
+    private func handleScroll(dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase, precise: Bool) {
+        guard model.isExpanded, precise, momentum.isEmpty else { return }
+        if phase.contains(.began) || phase.contains(.mayBegin) {
+            swipeX = 0
+            swipeY = 0
+            swipeFired = false
+        }
+        swipeX += dx
+        swipeY += dy
+        if !swipeFired, abs(swipeX) > swipeThreshold, abs(swipeX) > abs(swipeY) * 1.6 {
+            swipeFired = true
+            switchTab(by: swipeX < 0 ? 1 : -1)
+        }
+        if phase.contains(.ended) || phase.contains(.cancelled) {
+            swipeX = 0
+            swipeY = 0
+            swipeFired = false
+        }
+    }
+
+    private func switchTab(by delta: Int) {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if let onTabSwipe {
+            onTabSwipe(delta)
+        } else {
+            Theme.Motion.animate(Theme.Motion.gentle) {
+                model.tab = model.tab == .home ? .shelf : .home
+            }
+        }
+    }
+
+    // MARK: Open / close
+
+    private func setExpanded(_ open: Bool) {
+        pendingOpen?.cancel()
+        pendingOpen = nil
+        pendingClose?.cancel()
+        pendingClose = nil
+        if !open { stickyOpen = false }
+        guard model.isExpanded != open else { return }
+
+        if open {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            model.nowPlaying.refreshAll()
+            model.calendar.reload()
+        }
+        withAnimation(open ? Theme.openSpring : Theme.closeSpring) {
+            model.isExpanded = open
+        }
+        panel?.ignoresMouseEvents = !open
+        if !open { model.tab = .home }
+        // Over fullscreen: appear at once when opening; dissolve only after the
+        // close spring has settled back into the notch.
+        updateVisibility(delay: open ? .zero : .milliseconds(320))
+    }
+
+    /// A rect of `size` hanging from the top-center of the island's screen
+    /// (below the floating inset, if any). The band above it up to the screen
+    /// edge, plus one point, counts as inside so the very top row triggers.
+    /// `size` is in design units and is converted to screen points here.
+    private func rect(_ size: CGSize) -> CGRect {
+        let s = model.scale
+        let w = size.width * s, h = size.height * s
+        return CGRect(
+            x: screenFrame.midX - w / 2,
+            y: screenFrame.maxY - topInset - h,
+            width: w,
+            height: h + topInset + 1
+        )
+    }
+}
