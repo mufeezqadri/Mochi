@@ -29,6 +29,10 @@ import Testing
         #expect(l.pages[1...].map(\.content) == [.feature(.shelf), .feature(.clipboard), .feature(.timer)])
     }
 
+    @Test func standardIsStable() {
+        #expect(PageLayout.standard == PageLayout.standard)
+    }
+
     @Test func sizesSpanCells() {
         #expect(WidgetSize.allCases.map { [$0.columns, $0.rows] } == [[1, 1], [1, 2], [2, 1], [2, 2], [3, 2]])
     }

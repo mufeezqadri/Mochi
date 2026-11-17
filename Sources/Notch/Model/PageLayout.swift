@@ -191,16 +191,21 @@ struct PageLayout: Codable, Hashable, Sendable {
 
     static let maxPages = 6
 
+    /// Fixed IDs so the default layout is deterministic (two calls are equal).
+    private static func fixedID(_ n: Int) -> UUID {
+        UUID(uuidString: String(format: "D0C0FFEE-0000-4000-8000-%012d", n))!
+    }
+
     static var standard: PageLayout {
-        func widget(_ kind: WidgetKind, _ size: WidgetSize, _ column: Int) -> WidgetItem {
-            WidgetItem(id: UUID(), kind: kind, size: size, position: GridPosition(column: column, row: 0), apps: [])
+        func widget(_ n: Int, _ kind: WidgetKind, _ size: WidgetSize, _ column: Int) -> WidgetItem {
+            WidgetItem(id: fixedID(n), kind: kind, size: size, position: GridPosition(column: column, row: 0), apps: [])
         }
-        var pages = [Page(id: UUID(), name: "Home", symbol: "sparkles", content: .widgets([
-            widget(.nowPlaying, .extraLarge, 0),
-            widget(.glance, .tall, 3),
+        var pages = [Page(id: fixedID(1), name: "Home", symbol: "sparkles", content: .widgets([
+            widget(101, .nowPlaying, .extraLarge, 0),
+            widget(102, .glance, .tall, 3),
         ]))]
-        for feature in Feature.allCases {
-            pages.append(Page(id: UUID(), name: feature.title, symbol: feature.symbol, content: .feature(feature)))
+        for (i, feature) in Feature.allCases.enumerated() {
+            pages.append(Page(id: fixedID(2 + i), name: feature.title, symbol: feature.symbol, content: .feature(feature)))
         }
         return PageLayout(pages: pages)
     }
