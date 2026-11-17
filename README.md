@@ -14,7 +14,7 @@ small rounded island just below the top edge.
 make build    # debug .app -> build/Notch.app (includes the MediaRemote adapter)
 make run      # build and launch
 make release  # optimized build
-make test     # run the test suite (Swift Testing, 208 tests)
+make test     # run the test suite (Swift Testing, 311 tests)
 make dmg      # universal release build packaged as build/Notch-<version>.dmg
 make version V=0.2.0   # set the version and bump the build number
 make stop     # quit the running app
@@ -65,14 +65,16 @@ That signs with the hardened runtime (`Resources/Notch.entitlements`), notarizes
 and staples the DMG, so it opens with no warning.
 
 ## Features
-- **Home**: now playing from any app (browsers, YouTube, Podcasts, Music, Spotify…) with artwork, scrubbing and controls; clock; your next calendar event
-- **Shelf**: drag files onto the notch to park them, then drag them out, open them, or AirDrop them
+- **Pages**: the panel shows pages you define instead of fixed tabs. The default set is Home, Clipboard and Timer, plus a Shelf page. Switch with the header or a two-finger swipe
+- **Widgets** on widget pages, placed on a grid: Now Playing (any app, with artwork, scrubbing and controls), Glance, Clock, Next Event (your next calendar event), Timer, Battery and App Shortcuts (launch your apps from the notch). Ask AI exists but is hidden for now
+- **Customize Notch**: menu bar item → Customize Notch… (⌘,) opens a window with a widget gallery, the page list (add, rename, reorder, change the symbol, delete), a live preview you can drag widgets around in, and an inspector for size and apps. Up to 6 pages
+- **Shelf**: drag files onto the notch to park them, then drag them out, open them, or AirDrop them. Dragging a file over the notch jumps to the Shelf; if you removed the Shelf page, a temporary Shelf page appears while it holds files
 - **Clipboard**: history of copied text, links, images and files (the last 50; pin, re-copy, delete, clear). Password-manager copies marked concealed or transient are skipped. Text, links and files persist; images last for the session
 - **Timer**: presets (1, 5, 10, 25 min), a custom duration (+/−, or drag the dial), several timers at once, a live countdown in the wings and a soft chime when done
 - **Live activities** in the collapsed wings: music, timer, charging, low battery
 - **Peeks** (short swells of the wings): track change, timer done, volume change, headphones connected or disconnected, download finished. Toggle them in the menu bar item → Peeks
 - **Displays**: menu bar item → Display picks the screen (Automatic prefers the built-in notch). Over a fullscreen app the island steps aside; hover the top for a moment or press ⌥⌘N to bring it back
-- **Shortcuts**: ⌥⌘N opens or closes the panel; two-finger swipe left/right inside the open panel changes tabs
+- **Shortcuts**: ⌥⌘N opens or closes the panel; two-finger swipe left/right inside the open panel changes pages
 - Respects Reduce Motion (springs become gentle fades) and Increase Contrast
 - Launch at Login from the menu bar item
 
@@ -90,17 +92,19 @@ Volume peeks, the clipboard, fullscreen detection and the hotkey need no permiss
 
 ## Debug environment variables
 - `NOTCH_PIN_OPEN=1`: keep the panel open (design work, screenshots)
-- `NOTCH_TAB=home|shelf|clipboard|timer`: open on that tab (debug builds only; pair with `NOTCH_PIN_OPEN=1`)
+- `NOTCH_TAB=<page name>|<0-based index>`: open on that page, for example `Timer` or `2` (debug builds only; pair with `NOTCH_PIN_OPEN=1`)
 - `NOTCH_MEDIAREMOTE_ADAPTER_DIR=<dir>`: folder holding `mediaremote-adapter.pl` and `MediaRemoteAdapter.framework`, for running outside the app bundle (`swift run`)
 
 Example: `NOTCH_PIN_OPEN=1 NOTCH_TAB=timer build/Notch.app/Contents/MacOS/Notch`
 
 ## Layout
-- `Sources/Notch/App/`: entry point and app delegate (menu bar item, Display and Peeks menus, launch at login, hotkey)
-- `Sources/Notch/Window/`: panel placement, hover/drag detection, notch measurement, display preference, fullscreen watcher, ⌥⌘N hotkey
-- `Sources/Notch/Model/NotchViewModel.swift`: expanded state, tabs, live activities and peeks, daylight colors
-- `Sources/Notch/Views/`: root notch view (header, wings, travelling artwork), Home, Shelf, Clipboard, Timer, peek views
-- `Sources/Notch/Services/`: now playing (`Media/`: MediaRemote adapter plus AppleScript fallback), battery (IOKit), calendar (EventKit), shelf, clipboard, timers, volume (CoreAudio), Bluetooth (IOBluetooth), downloads (FSEvents)
+- `Sources/Notch/App/`: entry point, app delegate and minimal main menu (menu bar item, Display and Peeks menus, launch at login, hotkey)
+- `Sources/Notch/Window/`: panel placement, the Customize window controller, hover/drag detection, notch measurement, display preference, fullscreen watcher, ⌥⌘N hotkey
+- `Sources/Notch/Model/`: `NotchViewModel` (expanded state, pages, live activities and peeks, daylight colors), `PageLayout` (pages, widgets, validation), `WidgetGrid` (grid math), `LayoutStore` (persistence)
+- `Sources/Notch/Views/`: root notch view (header, wings, travelling artwork), Shelf, Clipboard, Timer, peek views
+- `Sources/Notch/Views/Widgets/`: the widget page grid and each widget
+- `Sources/Notch/Views/Customize/`: the Customize Notch window (gallery, page list, preview, inspector, symbol picker)
+- `Sources/Notch/Services/`: now playing (`Media/`: MediaRemote adapter plus AppleScript fallback), battery (IOKit), calendar (EventKit), shelf, clipboard, timers, app shortcuts, volume (CoreAudio), Bluetooth (IOBluetooth), downloads (FSEvents)
 - `Sources/Notch/Design/`: theme tokens, OKLCH color math, motion, surfaces, shared components, the animated notch shape
 - `Vendor/mediaremote-adapter/`: vendored adapter sources and `build.sh`
 - `scripts/bundle.sh`: builds the app bundle
