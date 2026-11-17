@@ -36,6 +36,18 @@ final class CustomizeModelTests {
         return app
     }
 
+    @Test func opensOnFirstWidgetPageWithRoom() throws {
+        try store.update { _ = try $0.addPage(name: "Later", symbol: "star.fill", content: .widgets([])) }
+        try store.update { _ = try $0.addPage(name: "Extra", symbol: "star.fill", content: .widgets([])) }
+        let reopened = CustomizeModel(store: store)
+        #expect(reopened.page?.name == "Later")
+    }
+
+    @Test func opensOnFirstPageWhenNoneHasRoom() {
+        // The standard Home is full and the rest are feature pages.
+        #expect(model.page?.name == "Home")
+    }
+
     @Test func dropAddsWidget() {
         model.addWidgetPage()
         let added = store.layout.pages.last!

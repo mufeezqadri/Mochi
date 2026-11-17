@@ -21,6 +21,10 @@ final class CustomizeWindowController: NSWindowController, NSWindowDelegate {
         window.title = "Customize Notch"
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
+        // With several desktops, reopening from the menu bar must bring the
+        // window to the desktop the user is on, not leave it on the one it
+        // was first shown on.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         super.init(window: window)
         window.delegate = self
         window.center()

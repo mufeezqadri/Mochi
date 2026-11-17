@@ -27,7 +27,13 @@ final class CustomizeModel {
 
     init(store: LayoutStore) {
         self.store = store
-        selectedPage = store.layout.pages.first?.id
+        // Open where a widget can actually be added (the standard Home is
+        // full), else on the first page.
+        let roomy = store.layout.pages.first { page in
+            guard case .widgets(let items) = page.content else { return false }
+            return WidgetGrid.firstFree(.small, among: items) != nil
+        }
+        selectedPage = (roomy ?? store.layout.pages.first)?.id
         // Opened with the Shelf page already gone: say where the Shelf went.
         if store.layout.canAdd(.shelf) { note = Self.shelfRemovedNote }
     }
