@@ -11,11 +11,12 @@ enum WidgetGrid {
         cells(size: item.size, at: item.position)
     }
 
+    /// Uses wrapping addition so a corrupt position can never trap.
     static func cells(size: WidgetSize, at position: GridPosition) -> Set<GridPosition> {
         var result = Set<GridPosition>()
         for c in 0..<size.columns {
             for r in 0..<size.rows {
-                result.insert(GridPosition(column: position.column + c, row: position.row + r))
+                result.insert(GridPosition(column: position.column &+ c, row: position.row &+ r))
             }
         }
         return result
@@ -25,8 +26,8 @@ enum WidgetGrid {
     /// `among` (other than `ignoring`, used when moving or resizing).
     static func fits(_ size: WidgetSize, at: GridPosition, among: [WidgetItem], ignoring: WidgetItem.ID? = nil) -> Bool {
         guard at.column >= 0, at.row >= 0,
-              at.column + size.columns <= columns,
-              at.row + size.rows <= rows else { return false }
+              at.column <= columns - size.columns,
+              at.row <= rows - size.rows else { return false }
         let wanted = cells(size: size, at: at)
         for other in among where other.id != ignoring {
             if !wanted.isDisjoint(with: cells(of: other)) { return false }

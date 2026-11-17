@@ -133,7 +133,7 @@ import Testing
         let ai = item(.askAI, .small, 3, 0)
         let layout = PageLayout(pages: [
             Page(id: UUID(), name: "W", symbol: "star", content: .widgets([
-                keep, item(.clock, .small, 1, 1), item(.battery, .small, 4, 0), item(.nextEvent, .wide, 3, 1), ai,
+                keep, item(.clock, .small, 1, 1), item(.battery, .small, 4, 0), item(.battery, .small, Int.max, Int.max), item(.clock, .small, -1, 0), item(.nextEvent, .wide, 3, 1), ai,
             ])),
             Page(id: UUID(), name: "S1", symbol: "tray", content: .feature(.shelf)),
             Page(id: UUID(), name: "S2", symbol: "tray", content: .feature(.shelf)),
@@ -143,6 +143,12 @@ import Testing
         guard case .widgets(let w) = n.pages[0].content else { Issue.record("widgets"); return }
         #expect(w == [keep, ai])
         #expect(PageLayout(pages: []).normalized().pages.map(\.name) == PageLayout.standard.pages.map(\.name))
+    }
+
+    @Test func hugeAndNegativePositionsDoNotFit() {
+        #expect(!WidgetGrid.fits(.extraLarge, at: GridPosition(column: Int.max, row: Int.max), among: []))
+        #expect(!WidgetGrid.fits(.small, at: GridPosition(column: -1, row: 0), among: []))
+        _ = WidgetGrid.cells(size: .large, at: GridPosition(column: Int.max, row: Int.max))
     }
 
     @Test func codableDropsUnknownWidgetKind() throws {
