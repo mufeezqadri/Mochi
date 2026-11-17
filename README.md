@@ -65,7 +65,7 @@ That signs with the hardened runtime (`Resources/Notch.entitlements`), notarizes
 and staples the DMG, so it opens with no warning.
 
 ## Features
-- **Pages**: the panel shows pages you define instead of fixed tabs. The default set is Home, Clipboard and Timer, plus a Shelf page. Switch with the header or a two-finger swipe
+- **Pages**: the panel shows pages you define instead of fixed tabs. The default set is Home, Shelf, Clipboard and Timer. Switch with the header or a two-finger swipe
 - **Widgets** on widget pages, placed on a grid: Now Playing (any app, with artwork, scrubbing and controls), Glance, Clock, Next Event (your next calendar event), Timer, Battery and App Shortcuts (launch your apps from the notch). Ask AI exists but is hidden for now
 - **Customize Notch**: menu bar item → Customize Notch… (⌘,) opens a window with a widget gallery, the page list (add, rename, reorder, change the symbol, delete), a live preview you can drag widgets around in, and an inspector for size and apps. Up to 6 pages
 - **Shelf**: drag files onto the notch to park them, then drag them out, open them, or AirDrop them. Dragging a file over the notch jumps to the Shelf; if you removed the Shelf page, a temporary Shelf page appears while it holds files
@@ -83,7 +83,7 @@ Each one is asked for only when the feature is first used, never at launch.
 
 | Permission | When | Why |
 |---|---|---|
-| Calendars | You click **Connect Calendar** on Home | Show your next event |
+| Calendars | You click **Connect Calendar** on the Glance widget | Show your next event |
 | Bluetooth | You turn on Peeks → Headphones Connected | Headphone connect/disconnect peeks |
 | Downloads folder | You turn on Peeks → Download Finished | Download-finished peeks |
 | Automation (Music, Spotify) | Only if the MediaRemote adapter is unavailable and the AppleScript fallback is in use | Show and control Music/Spotify |
