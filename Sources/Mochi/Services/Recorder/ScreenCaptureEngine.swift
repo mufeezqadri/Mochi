@@ -166,9 +166,11 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
     /// keeping what it has, if the window closes.
     private func follow(window id: CGWindowID, from start: CGRect, display displays: [SCDisplay],
                         config: SCStreamConfiguration, stream: SCStream, sink: StreamSink) {
-        guard let display = displays.first(where: {
-            $0.frame.contains(CGPoint(x: start.midX + $0.frame.minX, y: start.midY + $0.frame.minY))
-        }) else { return }
+        // The display the window was on when the stream started (the one the
+        // filter captures): its window-server frame holds the window's middle.
+        guard let window = WindowCrop.frame(of: id),
+              let display = displays.first(where: { $0.frame.contains(CGPoint(x: window.midX, y: window.midY)) })
+                ?? displays.first(where: { $0.frame.intersects(window) }) else { return }
         let displayFrame = display.frame
         nonisolated(unsafe) let config = config
         nonisolated(unsafe) let stream = stream
@@ -183,6 +185,7 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
                 }
                 sink.holdsPicture = !state.onScreen
                 guard let rect = WindowCrop.rect(window: state.frame, display: displayFrame), rect != current else { continue }
+                guard !Task.isCancelled else { return }
                 current = rect
                 config.sourceRect = rect
                 try? await stream.updateConfiguration(config)

@@ -78,14 +78,17 @@ final class CameraBubble {
         guard let device, let input = try? AVCaptureDeviceInput(device: device) else { return }
         let session = AVCaptureSession()
         session.beginConfiguration()
-        // 720p is sharp for the largest bubble (248 pt, 496 px on Retina) and
-        // costs far less than the camera's full resolution during a 60 fps capture.
-        if session.canSetSessionPreset(.hd1280x720) {
-            session.sessionPreset = .hd1280x720
-        } else if session.canSetSessionPreset(.high) {
-            session.sessionPreset = .high
+        // The input first: a camera that can't do the session's preset is
+        // refused, so the preset is chosen for the camera, not the other way round.
+        guard session.canAddInput(input) else {
+            session.commitConfiguration()
+            return
         }
-        if session.canAddInput(input) { session.addInput(input) }
+        session.addInput(input)
+        // 720p is sharp for the largest bubble (248 pt, 496 px on Retina) and
+        // costs far less than the camera's full resolution during a 60 fps
+        // capture; cameras without it keep their own default.
+        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
         session.commitConfiguration()
         self.session = session
         panel?.attach(session)
