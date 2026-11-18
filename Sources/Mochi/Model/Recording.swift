@@ -322,3 +322,34 @@ enum VideoDimensions {
         return Int(min(max(bits, 6_000_000), 45_000_000))
     }
 }
+
+/// Where a window sits inside its display's picture, for window recordings
+/// that also show the camera bubble.
+enum WindowCrop {
+    /// Below this the crop is not worth recording.
+    static let minimumSide: CGFloat = 16
+
+    /// `window` and `display` are global window-server rects (points, origin
+    /// top-left of the main display); the result is display-local, clipped
+    /// to the display, or nil when too little of the window is on it.
+    static func rect(window: CGRect, display: CGRect) -> CGRect? {
+        let local = window.offsetBy(dx: -display.minX, dy: -display.minY)
+            .intersection(CGRect(origin: .zero, size: display.size)).integral
+        guard !local.isNull, local.width >= minimumSide, local.height >= minimumSide else { return nil }
+        return local
+    }
+
+    /// The window's current global frame, or nil once it has closed.
+    static func frame(of id: CGWindowID) -> CGRect? {
+        state(of: id)?.frame
+    }
+
+    /// The window's frame and whether it is on screen now (not minimized or
+    /// on another Space), or nil once it has closed.
+    static func state(of id: CGWindowID) -> (frame: CGRect, onScreen: Bool)? {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+        return (frame, info[kCGWindowIsOnscreen as String] as? Bool ?? false)
+    }
+}

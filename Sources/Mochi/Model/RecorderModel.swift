@@ -118,7 +118,8 @@ final class RecorderModel {
     var showsCamera: Bool {
         guard settings.cameraOn, permissions.state(of: .camera) == .granted else { return false }
         switch phase {
-        case .setup, .countdown, .recording, .paused: return true
+        // Through .finishing too: the stream is still running until it ends.
+        case .setup, .countdown, .recording, .paused, .finishing: return true
         default: return false
         }
     }
@@ -224,10 +225,15 @@ final class RecorderModel {
     private func run() async {
         message = nil
         help = nil
+        // Each await below can outlive a Cancel (and a reopened setup), so a
+        // cancelled run stops at the next step instead of racing the new one.
         guard await ensure(.screen) else { return refuse(.screen) }
+        guard !Task.isCancelled else { return }
         if settings.microphoneOn, await !ensure(.microphone) { return refuse(.microphone) }
+        guard !Task.isCancelled else { return }
         if settings.cameraOn, await !ensure(.camera) { return refuse(.camera) }
-        guard phase == .setup, let target = await resolveTarget(), phase == .setup else { return }
+        guard !Task.isCancelled, phase == .setup, let target = await resolveTarget(),
+              !Task.isCancelled, phase == .setup else { return }
         self.target = target
 
         let folder = folder()

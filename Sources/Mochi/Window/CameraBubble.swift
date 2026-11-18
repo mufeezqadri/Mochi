@@ -36,21 +36,20 @@ final class CameraBubble {
         panel?.orderFrontRegardless()
     }
 
-    /// Moves the bubble into the bottom-left corner of window `id` unless it
-    /// already overlaps it, so a window recording shows the face.
-    func moveInside(windowID id: CGWindowID) {
-        guard let panel,
-              let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
-              let dict = info[kCGWindowBounds as String] as? NSDictionary,
-              let cg = CGRect(dictionaryRepresentation: dict as CFDictionary),
-              let primary = NSScreen.screens.first else { return }
-        // Window-server bounds are top-left based; AppKit's are bottom-left.
-        let window = CGRect(x: cg.minX, y: primary.frame.maxY - cg.maxY, width: cg.width, height: cg.height)
-        let bubble = panel.frame
-        guard !window.contains(bubble) else { return }
-        let inset = min(Self.margin / 2, max(0, (window.width - bubble.width) / 2))
-        let origin = CGPoint(x: window.minX + inset, y: window.minY + inset)
+    /// Moves the bubble into the bottom-left corner of `target` (AppKit
+    /// screen coordinates) unless it is already inside, so the recording shows it.
+    func keep(inside target: CGRect) {
+        guard let panel, let origin = Self.origin(for: panel.frame, inside: target, inset: Self.margin / 2) else { return }
         panel.setFrameOrigin(origin)
+    }
+
+    /// Where `bubble` goes to sit inside `target`: nil when it already does,
+    /// else `inset` in from the bottom-left corner (less in a small target).
+    nonisolated static func origin(for bubble: CGRect, inside target: CGRect, inset: CGFloat) -> CGPoint? {
+        guard !target.isEmpty, !target.contains(bubble) else { return nil }
+        let x = min(inset, max(0, (target.width - bubble.width) / 2))
+        let y = min(inset, max(0, (target.height - bubble.height) / 2))
+        return CGPoint(x: target.minX + x, y: target.minY + y)
     }
 
     func hide() {
@@ -79,7 +78,13 @@ final class CameraBubble {
         guard let device, let input = try? AVCaptureDeviceInput(device: device) else { return }
         let session = AVCaptureSession()
         session.beginConfiguration()
-        if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+        // 720p is sharp for the largest bubble (248 pt, 496 px on Retina) and
+        // costs far less than the camera's full resolution during a 60 fps capture.
+        if session.canSetSessionPreset(.hd1280x720) {
+            session.sessionPreset = .hd1280x720
+        } else if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        }
         if session.canAddInput(input) { session.addInput(input) }
         session.commitConfiguration()
         self.session = session

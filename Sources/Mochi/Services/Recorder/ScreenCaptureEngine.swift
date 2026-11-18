@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 import ScreenCaptureKit
 
 /// Records with ScreenCaptureKit into `MovieWriter`.
@@ -23,6 +24,8 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
     private var writer: MovieWriter?
     private var microphone: MicrophoneCapture?
     private var finalURL: URL?
+    /// Window recordings with the camera: keeps the crop on the window as it moves.
+    private var windowFollow: Task<Void, Never>?
 
     /// Debug: `NOTCH_RECORDER_LEGACY_MIC=1` records the microphone through
     /// AVCaptureSession (the macOS 14 path) on newer systems too.
@@ -38,8 +41,11 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
         config.height = size.height
         if let sourceRect { config.sourceRect = sourceRect }
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(request.frameRate))
-        config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.colorSpaceName = CGColorSpace.sRGB
+        // The encoder's own format (no per-frame BGRA → YUV conversion, half
+        // the memory), tagged BT.709 like the movie.
+        config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        config.colorSpaceName = CGColorSpace.itur_709
         config.showsCursor = true
         config.queueDepth = 8
         config.capturesAudio = request.systemAudio
@@ -94,6 +100,9 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
             throw error
         }
         microphone?.start()
+        if case .window(let id) = request.target, let sourceRect {
+            follow(window: id, from: sourceRect, display: content.displays, config: config, stream: stream, sink: sink)
+        }
         self.stream = stream
         self.sink = sink
         self.writer = writer
@@ -151,8 +160,40 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
         finalURL = nil
     }
 
+    /// Moves the crop with the window (checked four times a second), holds
+    /// the last picture while the window is hidden (minimized or on another
+    /// Space, which would otherwise record black), and stops the recording,
+    /// keeping what it has, if the window closes.
+    private func follow(window id: CGWindowID, from start: CGRect, display displays: [SCDisplay],
+                        config: SCStreamConfiguration, stream: SCStream, sink: StreamSink) {
+        guard let display = displays.first(where: {
+            $0.frame.contains(CGPoint(x: start.midX + $0.frame.minX, y: start.midY + $0.frame.minY))
+        }) else { return }
+        let displayFrame = display.frame
+        nonisolated(unsafe) let config = config
+        nonisolated(unsafe) let stream = stream
+        windowFollow = Task { [weak self] in
+            var current = start
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                guard let state = WindowCrop.state(of: id) else {
+                    self?.onInterruption?(.sourceLost)
+                    return
+                }
+                sink.holdsPicture = !state.onScreen
+                guard let rect = WindowCrop.rect(window: state.frame, display: displayFrame), rect != current else { continue }
+                current = rect
+                config.sourceRect = rect
+                try? await stream.updateConfiguration(config)
+            }
+        }
+    }
+
     private func tearDownCapture() async {
-        microphone?.stop()
+        windowFollow?.cancel()
+        windowFollow = nil
+        await microphone?.stop()
         microphone = nil
         if let stream {
             try? await stream.stopCapture()
@@ -199,10 +240,9 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
                 ?? content.displays.first(where: { $0.frame.intersects(window.frame) }) {
                 let filter = SCContentFilter(display: display, including: [window] + kept)
                 let scale = CGFloat(filter.pointPixelScale)
-                let bounds = CGRect(x: 0, y: 0, width: display.width, height: display.height)
-                let rect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-                    .intersection(bounds).integral
-                guard rect.width >= 16, rect.height >= 16 else { throw RecordingFailure.sourceUnavailable }
+                guard let rect = WindowCrop.rect(window: window.frame, display: display.frame) else {
+                    throw RecordingFailure.sourceUnavailable
+                }
                 return (filter, CGSize(width: rect.width * scale, height: rect.height * scale), rect)
             }
             let filter = SCContentFilter(desktopIndependentWindow: window)
@@ -240,6 +280,13 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
 private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let writer: MovieWriter
     private let onStop: @Sendable () -> Void
+    private let hold = OSAllocatedUnfairLock(initialState: false)
+
+    /// While true, new pictures are dropped and the movie holds the last one.
+    var holdsPicture: Bool {
+        get { hold.withLock { $0 } }
+        set { hold.withLock { $0 = newValue } }
+    }
 
     init(writer: MovieWriter, onStop: @escaping @Sendable () -> Void) {
         self.writer = writer
@@ -253,7 +300,7 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                     as? [[SCStreamFrameInfo: Any]],
                   let raw = attachments.first?[.status] as? Int,
-                  SCFrameStatus(rawValue: raw) == .complete else { return }
+                  SCFrameStatus(rawValue: raw) == .complete, !holdsPicture else { return }
             writer.append(sampleBuffer, to: .video)
         case .audio:
             writer.append(sampleBuffer, to: .system)
@@ -316,8 +363,16 @@ final class MicrophoneCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDel
         DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
     }
 
-    func stop() {
-        session.stopRunning()
+    /// Stops the session off the main thread (stopRunning can take a while,
+    /// longer still with a USB or Bluetooth microphone).
+    func stop() async {
+        nonisolated(unsafe) let session = session
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                session.stopRunning()
+                done.resume()
+            }
+        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

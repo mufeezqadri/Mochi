@@ -46,7 +46,7 @@ final class RecorderController {
         recorder.chooseArea = { [weak self] id in await self?.pickArea(on: id) }
         recorder.keptWindows = { [weak self] in
             guard let self else { return [] }
-            if case .window(let id)? = recorder.target { bubble.moveInside(windowID: id) }
+            placeBubble()
             return bubble.windowID.map { [$0] } ?? []
         }
         recorder.onFinished = { [weak model = notch.model] result in
@@ -98,8 +98,8 @@ final class RecorderController {
         if phase == .setup && !recorder.isChoosingArea { showSetup() } else { close(&setupPanel) }
         if case .countdown = phase {
             showCountdown()
-            // Window recordings: bring the face into the window before it starts.
-            if recorder.showsCamera, case .window(let id)? = recorder.target { bubble.moveInside(windowID: id) }
+            // Bring the face into what will be recorded before it starts.
+            if recorder.showsCamera { placeBubble() }
         } else { close(&countdownPanel) }
         switch phase {
         case .done, .failed: showResult()
@@ -267,6 +267,31 @@ final class RecorderController {
     }
 
     /// The screen being (or about to be) recorded.
+    /// Moves the camera bubble inside the target (window, area or display).
+    private func placeBubble() {
+        guard let rect = targetRect() else { return }
+        bubble.keep(inside: rect)
+    }
+
+    /// What will be recorded, in AppKit screen coordinates.
+    private func targetRect() -> CGRect? {
+        guard let target = recorder.target, let primary = NSScreen.screens.first else { return nil }
+        // Window-server rects are top-left based; AppKit's are bottom-left.
+        func appKit(_ r: CGRect) -> CGRect {
+            CGRect(x: r.minX, y: primary.frame.maxY - r.maxY, width: r.width, height: r.height)
+        }
+        switch target {
+        case .window(let id):
+            return WindowCrop.frame(of: id).map(appKit)
+        case .area(let area):
+            guard let screen = Self.screen(for: area.displayID) else { return nil }
+            return CGRect(x: screen.frame.minX + area.rect.minX, y: screen.frame.maxY - area.rect.maxY,
+                          width: area.rect.width, height: area.rect.height)
+        case .display(let id):
+            return Self.screen(for: id)?.visibleFrame
+        }
+    }
+
     private func targetScreen() -> NSScreen? {
         if let id = recorder.target?.displayID, recorder.phase != .setup, let screen = Self.screen(for: id) {
             return screen

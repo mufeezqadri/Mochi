@@ -84,6 +84,8 @@ final class MovieWriter: @unchecked Sendable {
                 AVVideoAverageBitRateKey: VideoDimensions.bitRate(width: width, height: height, frameRate: frameRate),
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoMaxKeyFrameIntervalKey: frameRate * 2,
+                // Still screens send few frames, so cap the gap in time too.
+                AVVideoMaxKeyFrameIntervalDurationKey: 2,
                 AVVideoExpectedSourceFrameRateKey: frameRate,
                 AVVideoAllowFrameReorderingKey: false,
             ] as [String: Any],

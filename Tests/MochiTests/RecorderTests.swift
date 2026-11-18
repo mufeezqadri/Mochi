@@ -726,6 +726,36 @@ struct RecorderPhaseTests {
         #expect(WindowChoice(id: 1, appName: "Finder", title: "").label == "Finder")
     }
 
+    @Test func windowCropIsDisplayLocal() {
+        let main = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        #expect(WindowCrop.rect(window: CGRect(x: 100, y: 50, width: 800, height: 600), display: main)
+                == CGRect(x: 100, y: 50, width: 800, height: 600))
+        // A second display to the left (negative origin).
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        #expect(WindowCrop.rect(window: CGRect(x: -1800, y: 40, width: 700, height: 500), display: left)
+                == CGRect(x: 120, y: 40, width: 700, height: 500))
+    }
+
+    @Test func windowCropClipsToTheDisplay() {
+        let main = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        #expect(WindowCrop.rect(window: CGRect(x: 1300, y: 900, width: 800, height: 600), display: main)
+                == CGRect(x: 1300, y: 900, width: 212, height: 82))
+        // Off the display, or a sliver: nothing to record.
+        #expect(WindowCrop.rect(window: CGRect(x: 2000, y: 0, width: 400, height: 400), display: main) == nil)
+        #expect(WindowCrop.rect(window: CGRect(x: 1500, y: 0, width: 400, height: 400), display: main) == nil)
+    }
+
+    @Test @MainActor func bubbleMovesInsideTheTarget() {
+        let bubble = CGRect(x: 36, y: 36, width: 176, height: 176)
+        let window = CGRect(x: 600, y: 200, width: 800, height: 500)
+        #expect(CameraBubble.origin(for: bubble, inside: window, inset: 18) == CGPoint(x: 618, y: 218))
+        // Already inside: left where the user put it.
+        #expect(CameraBubble.origin(for: CGRect(x: 700, y: 300, width: 176, height: 176), inside: window, inset: 18) == nil)
+        // A target smaller than the bubble: its corner, no inset.
+        #expect(CameraBubble.origin(for: bubble, inside: CGRect(x: 10, y: 10, width: 100, height: 100), inset: 18)
+                == CGPoint(x: 10, y: 10))
+    }
+
     @Test func longWindowLabelsAreShortened() {
         let long = WindowChoice(id: 1, appName: "Terminal", title: String(repeating: "npm exec next dev ", count: 10))
         let short = long.shortLabel(limit: 48)

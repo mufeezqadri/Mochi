@@ -7,9 +7,10 @@ import AVFoundation
 /// Runs after recording: decoding and re-encoding audio is quick, and the
 /// video is never re-encoded.
 enum AudioMixer {
-    /// The system sound is turned down a little so the voice stays on top.
-    static let systemVolume: Float = 0.8
-    static let microphoneVolume: Float = 1.0
+    /// The system sound sits under the voice; together they stay below full
+    /// scale so loud speech over loud audio doesn't clip.
+    static let systemVolume: Float = 0.6
+    static let microphoneVolume: Float = 0.85
 
     static func mixAudioTracks(of source: URL, into destination: URL) async throws {
         let asset = AVURLAsset(url: source)
@@ -95,7 +96,12 @@ private final class MixJob: @unchecked Sendable {
                     guard !pair.done else { return }
                     while pair.input.isReadyForMoreMediaData {
                         if reader.status == .reading, let buffer = pair.output.copyNextSampleBuffer() {
-                            if !pair.input.append(buffer) { break }
+                            if !pair.input.append(buffer) {
+                                // The writer stopped (failed or cancelled): this track is over.
+                                pair.done = true
+                                group.leave()
+                                return
+                            }
                         } else {
                             pair.done = true
                             pair.input.markAsFinished()
