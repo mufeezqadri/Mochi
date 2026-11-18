@@ -4,16 +4,27 @@ import Testing
 @testable import Mochi
 
 /// A throwaway `UserDefaults` suite, removed again by `tearDown()`.
+///
+/// The suite is named by an absolute path in the temporary folder, so it
+/// never lands in `~/Library/Preferences`. (Named suites did, and every test
+/// run left hundreds of empty `notch.tests.*.plist` files there: about ten
+/// thousand by the time macOS's preferences service stopped saving.)
 final class ScratchDefaults: @unchecked Sendable {
-    let name = "notch.tests.\(UUID().uuidString)"
+    static let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mochi-tests-defaults", isDirectory: true)
+
+    let name: String
     let defaults: UserDefaults
 
     init() {
+        try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        name = Self.folder.appendingPathComponent(UUID().uuidString).path
         defaults = UserDefaults(suiteName: name)!
     }
 
     func tearDown() {
         defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(atPath: name + ".plist")
     }
 }
 
