@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// App launcher tiles: 1 icon (small), 4 in a row (wide) or 4 x 2 with names (large).
+/// Icons have a fixed side: `LazyVGrid` rows take their content's ideal
+/// height, so a flexible icon would make a row taller than a 60 pt cell.
 struct AppShortcutsWidget: View {
     let apps: [AppRef]
     let size: WidgetSize
@@ -30,6 +32,10 @@ struct AppShortcutsWidget: View {
         .card(accent: accent)
     }
 
+    /// 34 pt fills a one-row cell (60 less 2 x 12 padding, with a little
+    /// slack); Large leaves room for two rows of names.
+    private var iconSide: CGFloat { size == .large ? 32 : 34 }
+
     private func tile(_ app: AppRef) -> some View {
         let resolved = AppShortcuts.resolve(app) != nil
         return Button {
@@ -46,7 +52,7 @@ struct AppShortcutsWidget: View {
                     }
                 }
                 .aspectRatio(1, contentMode: .fit)
-                .frame(maxWidth: 40, maxHeight: 40)
+                .frame(width: iconSide, height: iconSide)
                 if size == .large {
                     Text(app.name)
                         .font(.system(size: 9, weight: .medium))

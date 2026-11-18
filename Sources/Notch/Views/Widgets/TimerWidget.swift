@@ -7,27 +7,32 @@ private func clock(_ seconds: TimeInterval) -> String {
         : String(format: "%d:%02d", s / 60, s % 60)
 }
 
-/// Compact timer: a ring with the time left. Tap pauses or resumes; when idle
-/// it starts the custom duration. Wide adds the two shortest presets.
+/// Compact timer: a ring with the time left beside it. Tap the ring to pause
+/// or resume; when idle it starts the custom duration, shown dimmed. Wide adds
+/// the two shortest presets, side by side so they fit a 60 pt row. The time
+/// sits beside the ring because a one-row ring is only 36 pt across.
 struct TimerWidget: View {
     var service: TimerService
     let size: WidgetSize
     let accent: Accent
 
     var body: some View {
-        HStack(spacing: 10) {
-            ring
-            if size == .wide {
-                VStack(spacing: 8) {
-                    ForEach(Array(TimerService.presets.prefix(2)), id: \.self) { d in
-                        Button { Theme.Motion.animate { _ = service.start(d) } } label: {
-                            Text("\(Int(d / 60))m")
-                                .font(Theme.time(13))
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity, minHeight: 32)
+        TimelineView(.animation(minimumInterval: 0.25, paused: !service.isRunning)) { ctx in
+            HStack(spacing: 10) {
+                ring(at: ctx.date)
+                time(at: ctx.date)
+                if size == .wide {
+                    HStack(spacing: 8) {
+                        ForEach(Array(TimerService.presets.prefix(2)), id: \.self) { d in
+                            Button { Theme.Motion.animate { _ = service.start(d) } } label: {
+                                Text("\(Int(d / 60))m")
+                                    .font(Theme.time(13))
+                                    .foregroundStyle(Theme.text)
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                            .buttonStyle(SurfaceButtonStyle(accent: accent, radius: Theme.chipRadius, padding: .init()))
+                            .accessibilityLabel("Start \(Int(d / 60)) minute timer")
                         }
-                        .buttonStyle(SurfaceButtonStyle(accent: accent, radius: Theme.chipRadius, padding: .init()))
-                        .accessibilityLabel("Start \(Int(d / 60)) minute timer")
                     }
                 }
             }
@@ -38,32 +43,35 @@ struct TimerWidget: View {
         .liquidAnimation(Theme.Motion.gentle, value: service.primary?.id)
     }
 
-    private var ring: some View {
-        Button {
+    private func time(at date: Date) -> some View {
+        let t = service.primary
+        return Text(clock(t?.remaining(at: date) ?? service.customDuration))
+            .font(Theme.time(18))
+            .foregroundStyle(t == nil || t?.isPaused == true ? Theme.textTertiary : Theme.text)
+            .lineLimit(1)
+            .fixedSize()
+            .contentTransition(.numericText(countsDown: true))
+            .accessibilityHidden(true)
+    }
+
+    private func ring(at date: Date) -> some View {
+        let t = service.primary
+        return Button {
             Theme.Motion.animate(Theme.Motion.ripple) {
-                if let t = service.primary { service.toggle(t.id) } else { _ = service.start(service.customDuration) }
+                if let t { service.toggle(t.id) } else { _ = service.start(service.customDuration) }
             }
         } label: {
-            TimelineView(.animation(minimumInterval: 0.25, paused: !service.isRunning)) { ctx in
-                let t = service.primary
-                ZStack {
-                    LiquidRing(progress: t?.progress(at: ctx.date) ?? 0, accent: accent, lineWidth: 4, animatesWave: service.isRunning)
-                    if let t {
-                        Text(clock(t.remaining(at: ctx.date)))
-                            .font(Theme.time(14))
-                            .foregroundStyle(t.isPaused ? Theme.textTertiary : Theme.text)
-                            .contentTransition(.numericText(countsDown: true))
-                    } else {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(accent.accentText)
-                    }
-                }
+            ZStack {
+                LiquidRing(progress: t?.progress(at: date) ?? 0, accent: accent, lineWidth: 4, animatesWave: service.isRunning)
+                Image(systemName: t?.isRunning == true ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(accent.accentText)
+                    .contentTransition(.symbolEffect(.replace))
             }
             .aspectRatio(1, contentMode: .fit)
             .contentShape(Circle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(service.primary == nil ? "Start \(clock(service.customDuration)) timer" : "Pause or resume timer")
+        .accessibilityLabel(t.map { "\($0.isPaused ? "Resume" : "Pause") timer, \(clock($0.remaining(at: date))) left" } ?? "Start \(clock(service.customDuration)) timer")
     }
 }
