@@ -69,7 +69,8 @@ struct RecordingRequest: Equatable, Sendable {
     /// Mochi's own windows that should still be recorded (the camera
     /// bubble). Every other Mochi window is left out.
     var keepWindowIDs: [CGWindowID]
-    var frameRate = 30
+    /// 60 fps: scrolling, cursor moves and animations stay smooth.
+    var frameRate = VideoDimensions.frameRate
 }
 
 /// A finished recording.
@@ -301,10 +302,14 @@ enum VideoDimensions {
         return (even(width), even(height))
     }
 
-    /// About 0.08 bits per pixel per frame, between 4 and 24 Mbit/s:
-    /// crisp text without huge files.
+    /// The recording frame rate.
+    static let frameRate = 60
+
+    /// About 0.07 bits per pixel per frame, between 6 and 45 Mbit/s: crisp
+    /// text and smooth 60 fps motion (a Retina laptop screen at 60 fps is
+    /// about 30 Mbit/s, roughly 220 MB a minute).
     static func bitRate(width: Int, height: Int, frameRate: Int) -> Int {
-        let bits = Double(width * height * frameRate) * 0.08
-        return Int(min(max(bits, 4_000_000), 24_000_000))
+        let bits = Double(width * height * frameRate) * 0.07
+        return Int(min(max(bits, 6_000_000), 45_000_000))
     }
 }

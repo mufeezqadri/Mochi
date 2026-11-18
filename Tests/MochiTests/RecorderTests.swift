@@ -586,9 +586,15 @@ struct VideoDimensionsTests {
     }
 
     @Test func bitRateIsBounded() {
-        #expect(VideoDimensions.bitRate(width: 640, height: 400, frameRate: 30) == 4_000_000)
-        #expect(VideoDimensions.bitRate(width: 3840, height: 2160, frameRate: 30) == 19_906_560)
-        #expect(VideoDimensions.bitRate(width: 3840, height: 2400, frameRate: 60) == 24_000_000)
+        #expect(VideoDimensions.bitRate(width: 640, height: 400, frameRate: 30) == 6_000_000)
+        #expect(VideoDimensions.bitRate(width: 3360, height: 2100, frameRate: 60) == 29_635_200)
+        #expect(VideoDimensions.bitRate(width: 3840, height: 2400, frameRate: 60) == 38_707_200)
+        #expect(VideoDimensions.bitRate(width: 7680, height: 4320, frameRate: 60) == 45_000_000)
+    }
+
+    @Test func recordsAtSixtyFPS() {
+        #expect(VideoDimensions.frameRate == 60)
+        #expect(RecordingRequest(target: .display(0), microphoneID: nil, systemAudio: false, keepWindowIDs: []).frameRate == 60)
     }
 }
 

@@ -41,7 +41,7 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         config.showsCursor = true
-        config.queueDepth = 6
+        config.queueDepth = 8
         config.capturesAudio = request.systemAudio
         config.excludesCurrentProcessAudio = true
         config.sampleRate = 48_000
