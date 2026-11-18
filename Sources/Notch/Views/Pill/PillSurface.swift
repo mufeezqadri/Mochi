@@ -66,12 +66,8 @@ struct PillSurface: View {
             )
             .blur(radius: 3)
             .clipShape(shape)
-            // The glossy highlight.
-            Capsule()
-                .fill(.white.opacity(0.42))
-                .frame(width: 74, height: 9)
-                .blur(radius: 2)
-                .offset(x: -(PillMetrics.width / 2) + 34 + 37, y: -(height / 2) + 12)
+            // (No separate glossy streak: it read as a white smudge over the
+            // brain label. The radial light and bevel carry the shine.)
             GrainOverlay(opacity: 0.02).clipShape(shape)
         }
         .overlay {
