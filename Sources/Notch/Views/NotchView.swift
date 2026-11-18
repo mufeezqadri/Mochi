@@ -204,7 +204,7 @@ struct NotchView: View {
     /// area `model.pageSize` (the same area the Customize preview uses).
     private func cardArtworkOrigin() -> CGPoint {
         let pageLeading = model.expandedContentInset + NotchLayout.pageInset
-        let pageTop = model.notchSize.height + NotchLayout.headerGap
+        let pageTop = model.headerHeight + NotchLayout.headerGap
         let container = model.pageSize
         let pageHeight = container.height
         guard let widget = artworkPage?.widget else {
@@ -578,7 +578,7 @@ struct ExpandedView: View {
                         .transition(.liquid(blur: 4, scale: 0.98, anchor: .top, offsetY: 0))
                 }
             }
-            .frame(height: model.notchSize.height)
+            .frame(height: model.headerHeight)
             .flowIn(index: 0)
             .padding(.bottom, NotchLayout.headerGap)
 

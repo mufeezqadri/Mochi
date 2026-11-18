@@ -34,8 +34,10 @@ struct NotchGeometry {
         return min(max(width / referenceWidth, scaleRange.lowerBound), scaleRange.upperBound)
     }
 
-    /// True when the screen has no hardware notch, so the island floats.
-    var isFloatingIsland: Bool { !hasNotch }
+    /// Whether the island floats below the top edge. It doesn't any more:
+    /// on a Mac without a notch Mochi draws a small notch hanging from the
+    /// top edge, with no gap (the owner's choice), shaped like a real one.
+    var isFloatingIsland: Bool { false }
 
     /// Distance from the screen's top edge to the top of the island.
     var topInset: CGFloat { isFloatingIsland ? Self.floatingInset : 0 }
@@ -68,9 +70,7 @@ struct NotchGeometry {
         if safeAreaTop > 0, let left = auxiliaryLeft, let right = auxiliaryRight {
             return CGSize(width: screenWidth - left.width - right.width, height: safeAreaTop)
         }
-        // The floating island stays inside the menu bar, with the same small
-        // gap above and below it, so it never pokes out over windows.
-        let height = min(max(menuBarHeight - 2 * floatingInset, 18), 24)
-        return CGSize(width: 156, height: height)
+        // No hardware notch: a small drawn notch, well inside the menu bar.
+        return CGSize(width: 150, height: min(16, menuBarHeight))
     }
 }

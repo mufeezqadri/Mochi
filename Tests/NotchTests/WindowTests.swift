@@ -42,26 +42,26 @@ struct NotchGeometryTests {
         #expect(size == CGSize(width: 186, height: 32))
     }
 
-    @Test("No notch (or no auxiliary areas): a slim floating pill", arguments: [
-        (CGFloat(24), CGFloat(18)), (25, 19), (30, 24), (44, 24),
+    @Test("No notch (or no auxiliary areas): a small drawn notch inside the menu bar", arguments: [
+        CGFloat(24), 25, 30, 44,
     ])
-    func floatingPill(menuBar: CGFloat, height: CGFloat) {
+    func drawnNotch(menuBar: CGFloat) {
         let none = NotchGeometry.notchSize(screenWidth: 1920, safeAreaTop: 0, auxiliaryLeft: nil, auxiliaryRight: nil, menuBarHeight: menuBar)
-        #expect(none == CGSize(width: 156, height: height))
-        // It stays inside the menu bar.
-        #expect(NotchGeometry.floatingInset + none.height <= menuBar)
+        #expect(none == CGSize(width: 150, height: 16))
+        #expect(none.height <= menuBar)
         // safe area without auxiliary areas also falls back
         let partial = NotchGeometry.notchSize(screenWidth: 1920, safeAreaTop: 32, auxiliaryLeft: nil, auxiliaryRight: nil, menuBarHeight: menuBar)
-        #expect(partial.width == 156)
+        #expect(partial.width == 150)
     }
 
     @Test("Real screens produce consistent geometry")
     @MainActor func realScreens() {
         for screen in NSScreen.screens {
             let g = NotchGeometry(screen: screen)
-            #expect(g.isFloatingIsland == !g.hasNotch)
-            #expect(g.topInset == (g.hasNotch ? 0 : NotchGeometry.floatingInset))
-            #expect(g.notchSize.width > 0 && g.notchSize.height >= 22)
+            // Every screen's island hangs from the top edge, with no gap.
+            #expect(!g.isFloatingIsland)
+            #expect(g.topInset == 0)
+            #expect(g.notchSize.width > 0 && g.notchSize.height >= 16)
             #expect(g.menuBarHeight >= 24)
             #expect(NotchGeometry.scaleRange.contains(g.scale))
         }
