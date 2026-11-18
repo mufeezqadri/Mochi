@@ -42,6 +42,15 @@ struct WindowChoice: Identifiable, Equatable, Hashable, Sendable {
 
     /// "Safari — Apple" or just "Finder" when the window has no title.
     var label: String { title.isEmpty ? appName : "\(appName) — \(title)" }
+
+    /// The label cut to `limit` characters (middle ellipsis), so a long
+    /// window title can't stretch the menu across the screen.
+    func shortLabel(limit: Int = 48) -> String {
+        let full = label
+        guard full.count > limit, limit > 3 else { return full }
+        let head = (limit - 1) * 2 / 3, tail = limit - 1 - head
+        return String(full.prefix(head)) + "…" + String(full.suffix(tail))
+    }
 }
 
 /// The resolved source handed to the engine.

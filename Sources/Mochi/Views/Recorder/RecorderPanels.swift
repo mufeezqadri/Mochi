@@ -164,7 +164,7 @@ struct RecorderSetupView: View {
                 } else {
                     Menu {
                         ForEach(recorder.windows) { window in
-                            Button(window.label) { recorder.chooseWindow(window) }
+                            Button(window.shortLabel()) { recorder.chooseWindow(window) }
                         }
                         if recorder.windows.isEmpty {
                             Text("No windows to record")
@@ -172,7 +172,7 @@ struct RecorderSetupView: View {
                         Divider()
                         Button("Refresh") { Task { await recorder.loadWindows() } }
                     } label: {
-                        Text(recorder.window?.label ?? "Choose a window…")
+                        Text(recorder.window?.shortLabel(limit: 34) ?? "Choose a window…")
                     }
                 }
             }
@@ -198,81 +198,112 @@ struct RecorderSetupView: View {
                                fallback: CaptureDevices.defaultMicrophoneName ?? "Default") { settings.microphoneID = $0 }
                 }
             }
-            Divider().overlay(accent.hairline).padding(.leading, 34)
+            Divider().overlay(accent.hairline).padding(.leading, Self.iconColumn + Self.iconGap)
             toggleRow(symbol: settings.systemAudioOn ? "speaker.wave.2.fill" : "speaker.slash.fill", title: "System audio",
                       isOn: Binding(get: { settings.systemAudioOn }, set: { recorder.setSystemAudio($0) })) {
-                EmptyView()
+                if settings.systemAudioOn {
+                    Text("Sound from your Mac")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
-            Divider().overlay(accent.hairline).padding(.leading, 34)
+            Divider().overlay(accent.hairline).padding(.leading, Self.iconColumn + Self.iconGap)
             toggleRow(symbol: settings.cameraOn ? "video.fill" : "video.slash.fill", title: "Camera bubble",
                       isOn: Binding(get: { settings.cameraOn }, set: { recorder.setCamera($0) })) {
-                if settings.cameraOn, cameras.count > 1 {
+                if settings.cameraOn {
                     deviceMenu(devices: cameras, selected: settings.cameraID,
                                fallback: CaptureDevices.defaultCameraName ?? "Default") { settings.cameraID = $0 }
                 }
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 2)
+        .frame(maxWidth: .infinity)
         .card(accent: accent, radius: 14)
     }
 
-    private func toggleRow<Extra: View>(symbol: String, title: String, isOn: Binding<Bool>,
-                                        @ViewBuilder extra: () -> Extra) -> some View {
-        HStack(spacing: 8) {
+    /// One row of the grid: icon column, title (with the device on a second
+    /// line), then the switch. Every row starts and ends at the same place.
+    private func toggleRow<Detail: View>(symbol: String, title: String, isOn: Binding<Bool>,
+                                         @ViewBuilder detail: () -> Detail) -> some View {
+        HStack(alignment: .center, spacing: Self.iconGap) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isOn.wrappedValue ? accent.accentText : Theme.textTertiary)
-                .frame(width: 18)
+                .frame(width: Self.iconColumn, height: 20)
                 .contentTransition(.symbolEffect(.replace))
-            Text(title)
-                .font(Theme.body)
-                .lineLimit(1)
-                .fixedSize()
-            Spacer(minLength: 6)
-            extra()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(Theme.body)
+                    .lineLimit(1)
+                detail()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .tint(Theme.record)
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
     }
 
+    /// The chosen device in small grey text; a menu when there is a choice.
+    @ViewBuilder
     private func deviceMenu(devices: [CaptureDeviceChoice], selected: String?, fallback: String,
                             choose: @escaping (String?) -> Void) -> some View {
-        Menu {
-            Button("System default (\(fallback))") { choose(nil) }
-            Divider()
-            ForEach(devices) { device in
-                Button(device.name) { choose(device.id) }
-            }
-        } label: {
-            Text(devices.first { $0.id == selected }?.name ?? fallback)
+        let name = devices.first { $0.id == selected }?.name ?? fallback
+        if devices.count > 1 {
+            Menu {
+                Button("System default (\(fallback))") { choose(nil) }
+                Divider()
+                ForEach(devices) { device in
+                    Button(device.name) { choose(device.id) }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .bold))
+                }
                 .font(Theme.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help("Choose the device")
+        } else {
+            Text(name)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .frame(maxWidth: 130, alignment: .trailing)
-        .foregroundStyle(Theme.textSecondary)
     }
 
+    /// Width of the icon column and the gap after it, shared by every row so
+    /// titles line up (and the dividers start where the titles do).
+    private static let iconColumn: CGFloat = 20
+    private static let iconGap: CGFloat = 10
+
     private func pickerRow<Content: View>(symbol: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.iconGap) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(accent.accentText)
-                .frame(width: 18)
+                .frame(width: Self.iconColumn)
             content()
                 .menuStyle(.borderlessButton)
                 .font(Theme.body)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .card(accent: accent, radius: 14)
     }
 
@@ -281,7 +312,6 @@ struct RecorderSetupView: View {
             .font(Theme.caption)
             .foregroundStyle(Theme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 2)
     }
 
     private var startButton: some View {

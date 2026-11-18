@@ -725,6 +725,15 @@ struct RecorderPhaseTests {
         #expect(WindowChoice(id: 1, appName: "Safari", title: "Apple").label == "Safari — Apple")
         #expect(WindowChoice(id: 1, appName: "Finder", title: "").label == "Finder")
     }
+
+    @Test func longWindowLabelsAreShortened() {
+        let long = WindowChoice(id: 1, appName: "Terminal", title: String(repeating: "npm exec next dev ", count: 10))
+        let short = long.shortLabel(limit: 48)
+        #expect(short.count == 48)
+        #expect(short.hasPrefix("Terminal — "))
+        #expect(short.contains("…"))
+        #expect(WindowChoice(id: 1, appName: "Safari", title: "Apple").shortLabel() == "Safari — Apple")
+    }
 }
 
 // MARK: - Notch and widget
