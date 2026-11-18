@@ -33,29 +33,35 @@ enum SetupHelp: Equatable, Sendable {
         }
     }
 
-    /// Short numbered steps, in plain words.
-    var steps: [String] {
-        let gemini = [
-            "Open Google AI Studio (aistudio.google.com/apikey) and sign in. It's free.",
-            "Click Create API key and copy it.",
-            "Open AI Settings here and paste the key.",
-        ]
+    /// A sentence before the steps, when there's something to say first.
+    var lead: String? {
         switch self {
-        case .nothingSetUp(let apple):
-            switch apple {
-            case .notEnabled:
-                return ["Turn on Apple Intelligence in System Settings, or get a free Gemini key:"] + gemini
-            case .notReady:
-                return ["Apple Intelligence is still getting ready. Until then you can use a free Gemini key:"] + gemini
-            case .ready, .unsupported:
-                return gemini
-            }
+        case .nothingSetUp(.notEnabled):
+            "Turn on Apple Intelligence in System Settings, or use a free Gemini key:"
+        case .nothingSetUp(.notReady):
+            "Apple Intelligence is still getting ready on this Mac. Meanwhile, use a free Gemini key:"
+        case .nothingSetUp:
+            nil
         case .geminiKey:
-            return gemini
+            nil
         case .apple(let status, let geminiReady):
-            return [status.explanation] + (geminiReady ? ["Or switch to Gemini from the label above."] : [])
+            status.explanation + (geminiReady ? " Or switch to Gemini from the label above." : " Or use a free Gemini key:")
         }
     }
+
+    /// Short numbered steps, in plain words.
+    var steps: [String] {
+        switch self {
+        case .apple(_, geminiReady: true): []
+        default: Self.geminiSteps
+        }
+    }
+
+    static let geminiSteps = [
+        "Open Google AI Studio (aistudio.google.com/apikey) and sign in. It's free.",
+        "Click Create API key and copy it.",
+        "Open AI Settings here and paste the key.",
+    ]
 }
 
 /// The brain to use for the next question, or the help to show instead.

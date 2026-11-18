@@ -5,13 +5,15 @@ import Carbon.HIToolbox
 ///
 /// Unlike a global `NSEvent` key monitor this needs no Accessibility or Input
 /// Monitoring permission, and it swallows the keystroke so the frontmost app
-/// doesn't also receive it. Default: ⌥⌘N.
+/// doesn't also receive it. It reports the key coming back up too (for
+/// hold-to-talk). Default: ⌥⌘N.
 @MainActor
 final class HotKey {
     /// Virtual key code (`kVK_*`) and Carbon modifier mask (`cmdKey | optionKey`…).
-    let keyCode: UInt32
-    let modifiers: UInt32
+    private(set) var keyCode: UInt32
+    private(set) var modifiers: UInt32
     var onPress: (() -> Void)?
+    var onRelease: (() -> Void)?
 
     private var hotKeyRef: EventHotKeyRef?
     private let id: UInt32
@@ -46,6 +48,20 @@ final class HotKey {
         return true
     }
 
+    /// Moves the shortcut to another key and registers it. Returns false
+    /// (and goes back to the old key) if the new one is taken.
+    @discardableResult
+    func change(keyCode: UInt32, modifiers: UInt32) -> Bool {
+        let old = (self.keyCode, self.modifiers)
+        unregister()
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        if register() { return true }
+        (self.keyCode, self.modifiers) = old
+        register()
+        return false
+    }
+
     func unregister() {
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         hotKeyRef = nil
@@ -54,7 +70,10 @@ final class HotKey {
 
     /// Menu-friendly rendering of the shortcut, for `NSMenuItem`.
     var keyEquivalent: String { keyCode == UInt32(kVK_ANSI_N) ? "n" : "" }
-    var keyEquivalentModifierMask: NSEvent.ModifierFlags {
+    var keyEquivalentModifierMask: NSEvent.ModifierFlags { Self.modifierFlags(modifiers) }
+
+    /// AppKit modifier flags for a Carbon modifier mask.
+    nonisolated static func modifierFlags(_ modifiers: UInt32) -> NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []
         if modifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
         if modifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
@@ -67,7 +86,10 @@ final class HotKey {
 
     private static func installHandlerIfNeeded() {
         guard sharedHandler == nil else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
         var handler: EventHandlerRef?
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
             guard let event else { return OSStatus(eventNotHandledErr) }
@@ -83,10 +105,14 @@ final class HotKey {
             )
             guard status == noErr else { return status }
             let id = hotKeyID.id
+            let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
             // Carbon dispatches application-target events on the main thread.
-            MainActor.assumeIsolated { HotKey.registry[id]?.onPress?() }
+            MainActor.assumeIsolated {
+                let hotKey = HotKey.registry[id]
+                released ? hotKey?.onRelease?() : hotKey?.onPress?()
+            }
             return noErr
-        }, 1, &spec, nil, &handler)
+        }, specs.count, &specs, nil, &handler)
         sharedHandler = handler
     }
 }

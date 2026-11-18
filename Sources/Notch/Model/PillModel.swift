@@ -36,6 +36,9 @@ final class PillModel {
     private(set) var answeringBrain: BrainKind?
     /// A small line beside the label: a fallback reason, "Also copied"…
     private(set) var note: String?
+    /// Apple's model as last checked (on open and before each question), so
+    /// views don't ask the system on every streamed word.
+    private(set) var apple: AppleModelStatus = .unsupported
 
     let settings: PillSettings
 
@@ -62,6 +65,7 @@ final class PillModel {
         self.makeBrain = makeBrain
         self.listener = listener
         openHandOff = handOff
+        apple = appleStatus()
     }
 
     static func liveBrain(_ kind: BrainKind, _ settings: PillSettings) -> Brain? {
@@ -75,7 +79,13 @@ final class PillModel {
 
     /// Which brain the next question goes to, or the help to show.
     var resolution: BrainResolution {
-        BrainChoice.resolve(preference: settings.preference, apple: appleStatus(), hasGeminiKey: settings.hasGeminiKey)
+        BrainChoice.resolve(preference: settings.preference, apple: apple, hasGeminiKey: settings.hasGeminiKey)
+    }
+
+    /// Re-reads Apple's model status (it changes as the model downloads).
+    func refreshAppleStatus() {
+        let status = appleStatus()
+        if status != apple { apple = status }
     }
 
     /// The label in the pill: the brain answering, else the one that would.
@@ -92,6 +102,7 @@ final class PillModel {
     // MARK: Open / close
 
     func open() {
+        refreshAppleStatus()
         guard !isOpen else { return }
         isOpen = true
     }
@@ -125,6 +136,7 @@ final class PillModel {
 
     func ask(_ text: String) {
         open()
+        refreshAppleStatus()
         finishCurrent()
         question = text
         answer = ""
@@ -136,7 +148,7 @@ final class PillModel {
         case .use(let kind, let fallbackNote):
             guard let brain = makeBrain(kind, settings) else {
                 answeringBrain = nil
-                phase = .setup(.nothingSetUp(apple: appleStatus()))
+                phase = .setup(.nothingSetUp(apple: apple))
                 return
             }
             answeringBrain = kind
@@ -167,6 +179,7 @@ final class PillModel {
 
     /// Re-checks setup after the key was saved or Apple's model got ready.
     func settingsChanged() {
+        refreshAppleStatus()
         if case .setup = phase, !question.isEmpty { ask(question) }
     }
 
@@ -284,6 +297,13 @@ final class PillModel {
         self.answer = answer
         answeringBrain = brain
         phase = .idle
+    }
+
+    /// Shows the listening state with sample words (screenshots).
+    func showListening(_ words: String) {
+        open()
+        draft = words
+        phase = .listening
     }
     #endif
 }

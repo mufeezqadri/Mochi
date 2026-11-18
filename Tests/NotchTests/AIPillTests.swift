@@ -451,8 +451,14 @@ struct BrainChoiceTests {
         let steps = SetupHelp.nothingSetUp(apple: .unsupported).steps
         #expect(steps.count == 3)
         #expect(steps[0].contains("aistudio.google.com/apikey"))
-        #expect(SetupHelp.nothingSetUp(apple: .notEnabled).steps.first?.contains("Apple Intelligence") == true)
-        #expect(SetupHelp.apple(.notReady, geminiReady: true).steps.last?.contains("Gemini") == true)
+        #expect(SetupHelp.nothingSetUp(apple: .unsupported).lead == nil)
+        #expect(SetupHelp.nothingSetUp(apple: .notEnabled).lead?.contains("Apple Intelligence") == true)
+        #expect(SetupHelp.nothingSetUp(apple: .notReady).lead?.contains("getting ready") == true)
+        // Gemini is already set up: just say so, no key steps.
+        let switchOver = SetupHelp.apple(.notReady, geminiReady: true)
+        #expect(switchOver.steps.isEmpty)
+        #expect(switchOver.lead?.contains("switch to Gemini") == true)
+        #expect(SetupHelp.apple(.notEnabled, geminiReady: false).steps == SetupHelp.geminiSteps)
     }
 
     @Test func appleIsHiddenWhereUnsupported() {
@@ -879,5 +885,44 @@ struct HandOffTests {
         let long = String(repeating: "a", count: 20_000)
         let route = try #require(HandOff.chatGPT.route(for: long, hasClaudeApp: false))
         #expect(route.url.absoluteString.count < 12_100)
+    }
+}
+
+// MARK: - Window spring and shortcut plumbing
+
+@Suite("Pill motion and shortcut")
+struct PillMotionTests {
+    @Test func springStartsAtZeroAndSettlesAtOne() {
+        for (response, damping) in [SpringCurve.flow, SpringCurve.settle] {
+            #expect(SpringCurve.progress(at: 0, response: response, damping: damping) == 0)
+            let end = SpringCurve.settleTime(response: response, damping: damping)
+            #expect(end > 0.2 && end < 1.2)
+            #expect(abs(SpringCurve.progress(at: end, response: response, damping: damping) - 1) < 0.005)
+        }
+    }
+
+    @Test func flowOvershootsAndSettleDoesNot() {
+        let samples = stride(from: 0.0, through: 1.5, by: 0.005)
+        let flowPeak = samples.map { SpringCurve.progress(at: $0, response: SpringCurve.flow.response, damping: SpringCurve.flow.damping) }.max()!
+        let settlePeak = samples.map { SpringCurve.progress(at: $0, response: SpringCurve.settle.response, damping: SpringCurve.settle.damping) }.max()!
+        #expect(flowPeak > 1.01 && flowPeak < 1.1) // a whisper of overshoot
+        #expect(settlePeak <= 1.0001)
+    }
+
+    @Test func carbonAndAppKitModifiersRoundTrip() {
+        let flags: NSEvent.ModifierFlags = [.option, .command]
+        let carbon = Shortcut.carbonModifiers(flags)
+        #expect(HotKey.modifierFlags(carbon) == flags)
+        #expect(Shortcut.carbonModifiers([.shift]) == 0x0200)
+    }
+
+    @Test func shortcutFromAKeyEvent() throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.option], timestamp: 0, windowNumber: 0,
+            context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+        ))
+        let shortcut = Shortcut(event: event)
+        #expect(shortcut == .askAI)
+        #expect(shortcut.display == "⌥Space")
     }
 }
