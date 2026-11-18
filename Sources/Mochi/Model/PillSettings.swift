@@ -100,6 +100,12 @@ final class PillSettings {
 
     var hasGeminiKey: Bool { geminiKey != nil }
 
+    /// Reads the key from the store again on next use (after the key was
+    /// copied over from the app's old name).
+    func forgetCachedKey() {
+        cachedKey = nil
+    }
+
     /// Saves (or, when blank, removes) the key. Returns false if the store refused.
     @discardableResult
     func setGeminiKey(_ key: String?) -> Bool {

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pillOnly = false
         #endif
         setUpAskAI(registerShortcut: !pillOnly)
+        migrateGeminiKey()
         if !pillOnly {
             controller.show()
             setUpRecorder()
@@ -239,6 +240,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pill.pauseShortcut = { [weak self] paused in
             guard let self else { return }
             if paused { askHotKey.unregister() } else { askHotKey.register() }
+        }
+    }
+
+    /// Copies the Gemini key from the app's old name (Notch) once. Reading the
+    /// old item may show a Keychain prompt, so it runs off the main thread.
+    private func migrateGeminiKey() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: NotchMigration.keyDoneKey) else { return }
+        let old = KeychainSecretStore(service: NotchMigration.oldKeyService, account: NotchMigration.keyAccount)
+        let new = KeychainSecretStore()
+        Task.detached(priority: .utility) {
+            let outcome = NotchMigration.migrateKey(defaults: defaults, from: old, to: new)
+            NotchMigration.log.notice("Gemini key migration: \(String(describing: outcome), privacy: .public)")
+            guard outcome == .copied else { return }
+            await MainActor.run { [weak self] in self?.pillSettings.forgetCachedKey() }
         }
     }
 
