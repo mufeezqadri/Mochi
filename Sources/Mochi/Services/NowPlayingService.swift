@@ -388,7 +388,7 @@ final class NowPlayingService {
 
     private func setArtwork(_ image: NSImage?, for trackID: String) {
         artworkTrackID = trackID
-        let accent = image.flatMap(Accent.init(image:))
+        let accent = image.flatMap { Accent(image: $0) }
         withAnimation(Theme.Motion.adaptive(Theme.Motion.gentle)) {
             artwork = image
             artworkAccent = accent

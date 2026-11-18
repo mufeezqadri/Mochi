@@ -55,6 +55,13 @@ struct OKLab: Equatable, Sendable {
         )
     }
 
+    /// WCAG relative luminance of the (clamped) sRGB colour.
+    var relativeLuminance: Double {
+        let c = linearRGB
+        let r = min(max(c.r, 0), 1), g = min(max(c.g, 0), 1), b = min(max(c.b, 0), 1)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
     /// Unclamped linear-light sRGB, used for gamut checks.
     var linearRGB: (r: Double, g: Double, b: Double) {
         let l_ = l + 0.3963377774 * a + 0.2158037573 * b
@@ -151,9 +158,37 @@ struct OKLCH: Equatable, Sendable {
         return d > 180 ? 360 - d : d
     }
 
-    /// Perceptual blend; interpolates in Oklab so grays stay gray and hues
-    /// don't swing through unrelated colors.
+    /// Hue-aware blend: lightness and chroma blend linearly, hue takes the
+    /// shortest arc, so far-apart hues pass through colour rather than the
+    /// grey a straight Oklab line would cross. A near-gray end takes the
+    /// other end's hue.
     func mixed(with other: OKLCH, _ t: Double) -> OKLCH {
-        lab.mixed(with: other.lab, t).lch
+        let gray = 0.008
+        var h0 = h, h1 = other.h
+        if c < gray { h0 = h1 } else if other.c < gray { h1 = h0 }
+        var d = (h1 - h0).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        var hue = (h0 + d * t).truncatingRemainder(dividingBy: 360)
+        if hue < 0 { hue += 360 }
+        return OKLCH(l: l + (other.l - l) * t, c: c + (other.c - c) * t, h: hue)
+    }
+
+    /// WCAG contrast ratio of this colour (as sRGB) against `background`.
+    func contrast(against background: OKLab) -> Double {
+        let a = gamutMapped.lab.relativeLuminance, b = background.relativeLuminance
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// Lifts lightness (keeping hue and chroma) until `contrast` holds on
+    /// `background`. Contrast rises monotonically with L on a dark
+    /// background, so this bisects. Unchanged when already compliant.
+    func meeting(contrast target: Double, against background: OKLab) -> OKLCH {
+        if contrast(against: background) >= target { return self }
+        var lo = l, hi = 1.0
+        for _ in 0..<16 {
+            let mid = (lo + hi) / 2
+            if with(l: mid).contrast(against: background) >= target { hi = mid } else { lo = mid }
+        }
+        return with(l: hi)
     }
 }

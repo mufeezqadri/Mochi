@@ -114,14 +114,14 @@ struct ColorMathTests {
 
 @Suite("Accent")
 struct AccentTests {
-    @Test("normalize keeps lightness in 0.76...0.84 and chroma capped", arguments: [
+    @Test("normalize keeps lightness in 0.72...0.84 and chroma capped", arguments: [
         OKLCH(l: 0.1, c: 0.3, h: 20), OKLCH(l: 0.99, c: 0.0, h: 200), OKLCH(l: 0.5, c: 0.5, h: 140),
         OKLCH(l: 0.8, c: 0.07, h: 300), OKLCH(hex: 0xFF0000), OKLCH(hex: 0x00FF00), OKLCH(hex: 0x0000FF),
     ])
     func normalizeBounds(input: OKLCH) {
         let n = Accent.normalize(input)
-        #expect(n.l >= 0.76 - 1e-9 && n.l <= 0.84 + 1e-9)
-        #expect(n.c <= 0.10 + 1e-9)
+        #expect(n.l >= 0.72 - 1e-9 && n.l <= 0.84 + 1e-9)
+        #expect(n.c <= 0.12 + 1e-9)
         #expect(n.lab.inGamut)
         #expect(n.h == input.h)
     }
@@ -130,7 +130,7 @@ struct AccentTests {
     func normalizeLightness() {
         let base = OKLCH(l: 0.3, c: 0.08, h: 250)
         #expect(abs(Accent.normalize(base, lightness: 0.8).l - 0.8) < 1e-9)
-        #expect(abs(Accent.normalize(base, lightness: 0.2).l - 0.76) < 1e-9)
+        #expect(abs(Accent.normalize(base, lightness: 0.2).l - 0.72) < 1e-9)
         #expect(abs(Accent.normalize(base, lightness: 1.5).l - 0.84) < 1e-9)
     }
 
@@ -142,7 +142,7 @@ struct AccentTests {
         #expect(a.blended(with: b, 1).isClose(to: b))
         let mid = a.blended(with: b, 0.5)
         #expect(abs(mid.glow - 0.08) < 1e-12)
-        let expected = a.fromLCH.lab.mixed(with: b.fromLCH.lab, 0.5)
+        let expected = a.fromLCH.mixed(with: b.fromLCH, 0.5).lab
         #expect(oklabDistance(mid.fromLCH.lab, expected) < 1e-9)
     }
 
@@ -150,10 +150,10 @@ struct AccentTests {
     func artworkInit() {
         let accent = Accent(artwork: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
         for stop in [accent.fromLCH, accent.toLCH] {
-            #expect(stop.l >= 0.76 - 1e-9 && stop.l <= 0.84 + 1e-9)
-            #expect(stop.c <= 0.10 + 1e-9)
+            #expect(stop.l >= 0.72 - 1e-9 && stop.l <= 0.84 + 1e-9)
+            #expect(stop.c <= 0.12 + 1e-9)
         }
-        #expect(abs(accent.fromLCH.hueDistance(to: accent.toLCH) - 28) < 0.5)
+        #expect(abs(accent.fromLCH.hueDistance(to: accent.toLCH) - 40) < 0.5)
     }
 
     @Test("Equatable on OKLCH values")
@@ -188,15 +188,15 @@ struct AccentTests {
 
 @Suite("Artwork colour extraction")
 struct ArtworkExtractionTests {
-    @Test("A solid colour yields its hue and a +28° companion")
+    @Test("A solid colour yields its hue and a +40° companion")
     func solid() throws {
         let (a, b) = try #require(solidImage(0xD03030).dominantAccentPair())
         let source = OKLCH(hex: 0xD03030)
         #expect(a.hueDistance(to: source) < 3)
-        #expect(abs(a.hueDistance(to: b) - 28) < 1)
+        #expect(abs(a.hueDistance(to: b) - 40) < 1)
         for stop in [a, b] {
-            #expect(stop.l >= 0.76 - 1e-9 && stop.l <= 0.84 + 1e-9)
-            #expect(stop.c <= 0.10 + 1e-9)
+            #expect(stop.l >= 0.72 - 1e-9 && stop.l <= 0.84 + 1e-9)
+            #expect(stop.c <= 0.12 + 1e-9)
             #expect(stop.lab.inGamut)
         }
     }
@@ -238,9 +238,9 @@ struct ArtworkExtractionTests {
     @Test("Neon art comes out calm (capped chroma)")
     func neon() throws {
         let accent = try #require(Accent(image: solidImage(0x00FF66)))
-        #expect(accent.fromLCH.c <= 0.10 + 1e-9)
-        #expect(accent.toLCH.c <= 0.10 + 1e-9)
-        #expect(accent.glow > 0 && accent.glow < 0.2)
+        #expect(accent.fromLCH.c <= 0.12 + 1e-9)
+        #expect(accent.toLCH.c <= 0.12 + 1e-9)
+        #expect(accent.glow > 0 && accent.glow < 0.25)
     }
 
     @Test("Extraction is deterministic")
@@ -256,7 +256,7 @@ struct ArtworkExtractionTests {
     func legacyColor() throws {
         let color = try #require(solidImage(0x3070E0).artworkAccentColor())
         let lch = OKLCH(color)
-        #expect(lch.l >= 0.75 && lch.l <= 0.85)
+        #expect(lch.l >= 0.71 && lch.l <= 0.85)
     }
 }
 
@@ -322,7 +322,7 @@ struct DaylightTests {
             #expect(stop.c >= 0.01, "\(phase) is fully gray")
             #expect(stop.lab.inGamut)
         }
-        #expect(accent.glow > 0 && accent.glow <= 0.15)
+        #expect(accent.glow > 0 && accent.glow <= 0.25)
     }
 
     @Test("Night glows least")
@@ -439,12 +439,13 @@ struct PanelShadowTests {
         }
     }
 
-    @Test("The open shadow is a subtle lift, softer than the old dark halo")
+    @Test("The open shadow is a deep, soft lift, not a hard halo")
     func openIsSubtle() {
         let open = Theme.PanelShadow.open
-        #expect(open.opacity <= 0.3)
-        #expect(open.radius <= 16)
-        #expect(open.y <= 8)
+        #expect(open.opacity <= 0.45)
+        #expect(open.radius <= 24)
+        #expect(open.y <= 12)
+        #expect(Theme.PanelShadow.padding >= Theme.PanelShadow.contact.reach + 8)
     }
 
     @Test("Only the floating island casts a shadow while collapsed")
@@ -453,5 +454,42 @@ struct PanelShadowTests {
         #expect(Theme.PanelShadow.style(open: false, island: true) == Theme.PanelShadow.island)
         #expect(Theme.PanelShadow.style(open: true, island: false) == Theme.PanelShadow.open)
         #expect(Theme.PanelShadow.style(open: true, island: true) == Theme.PanelShadow.open)
+    }
+}
+
+@Suite("Contrast gate and hue-aware blending")
+struct ContrastGateTests {
+    @Test("meeting(contrast:) lifts lightness until the ratio holds, keeping hue", arguments: [0.0, 40, 150, 280])
+    func gate(hue: Double) {
+        let card = Theme.Neutral.card.lab
+        let dim = OKLCH(l: 0.30, c: 0.08, h: hue)
+        let fixed = dim.meeting(contrast: 4.5, against: card)
+        #expect(fixed.contrast(against: card) >= 4.5 - 0.01)
+        #expect(fixed.h == dim.h)
+        let bright = OKLCH(l: 0.85, c: 0.08, h: hue)
+        #expect(bright.meeting(contrast: 4.5, against: card) == bright)
+    }
+
+    @Test("Every daylight accent keeps text at 4.5:1 and fills at 3:1", arguments: [Theme.Phase.dawn, .day, .dusk, .night])
+    func daylightContrast(phase: Theme.Phase) {
+        let accent = Theme.daylight(phase)
+        #expect(accent.accentTextLCH.contrast(against: Theme.Neutral.hover.lab) >= 4.5 - 0.01)
+        #expect(accent.accentFill.contrast(against: Theme.Neutral.card.lab) >= 3 - 0.01)
+    }
+
+    @Test("Far-apart hues blend through colour, not grey")
+    func hueAwareMix() {
+        let a = OKLCH(l: 0.8, c: 0.1, h: 350), b = OKLCH(l: 0.8, c: 0.1, h: 20)
+        let mid = a.mixed(with: b, 0.5)
+        #expect(mid.c > 0.09)
+        #expect(mid.hueDistance(to: OKLCH(l: 0.8, c: 0.1, h: 5)) < 1)
+    }
+
+    @Test("Faintly tinted art blends with daylight; pure gray stays nil")
+    func weakArtBlends() throws {
+        let day = Theme.daylight(.day)
+        #expect(Accent(image: solidImage(0x808080), daylight: day) == nil)
+        let faint = try #require(Accent(image: solidImage(0x8A8078), daylight: day))
+        #expect(faint.fromLCH.hueDistance(to: day.fromLCH) < 60)
     }
 }

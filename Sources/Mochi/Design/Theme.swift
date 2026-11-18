@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// "Moonstone" — pure black where the panel meets the hardware notch, cool
-/// graphite below, and a pearlescent, low-chroma accent (pearl, sea glass,
-/// champagne, rose gold) that drifts with the time of day. While music
-/// plays, two colors lifted from the artwork take over the accent.
+/// "Warm mochi" — pure black where the panel meets the hardware notch, warm
+/// brown-black neutrals below, cream text, and a caramel-to-rose accent that
+/// drifts gently through the amber family over the day. While music plays,
+/// two colors lifted from the artwork take over the accent.
 enum Theme {
     // MARK: Neutral ramp (solid, untinted). Use `accent.<step>` for the
     // accent-tinted variants.
@@ -14,7 +14,7 @@ enum Theme {
     static let card = Neutral.card.color
     static let hover = Neutral.hover.color
     /// Lifts to a clearly visible line under Increase Contrast.
-    static let hairline = Color(nsColor: .adaptive(normal: NSColor(hex: Neutral.hairline.hex), highContrast: NSColor(hex: 0x667080)))
+    static let hairline = Color(nsColor: .adaptive(normal: NSColor(hex: Neutral.hairline.hex), highContrast: NSColor(hex: 0x806F66)))
 
     /// Legacy names kept for source compatibility.
     static let ink = base
@@ -25,11 +25,11 @@ enum Theme {
 
         var hex: UInt32 {
             switch self {
-            case .base: 0x0A0B0E
-            case .raised: 0x131519
-            case .card: 0x1A1C21
-            case .hover: 0x23262C
-            case .hairline: 0x2D3138
+            case .base: 0x0D0A09
+            case .raised: 0x161210
+            case .card: 0x1F1916
+            case .hover: 0x2A231F
+            case .hairline: 0x382F2A
             }
         }
 
@@ -47,13 +47,13 @@ enum Theme {
 
     // MARK: Text
 
-    static let text = Color(hex: 0xF1EFEA)
+    static let text = Color(hex: 0xF6EDE0)
     // The quieter steps firm up under Increase Contrast (resolved per
     // appearance, so call sites don't change).
-    static let textSecondary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF1EFEA, alpha: 0.62), highContrast: NSColor(hex: 0xF1EFEA, alpha: 0.86)))
+    static let textSecondary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF6EDE0, alpha: 0.66), highContrast: NSColor(hex: 0xF6EDE0, alpha: 0.86)))
     /// 0.52 keeps ≥4.5:1 on the card and hover steps.
-    static let textTertiary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF1EFEA, alpha: 0.52), highContrast: NSColor(hex: 0xF1EFEA, alpha: 0.72)))
-    static let textQuaternary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF1EFEA, alpha: 0.28), highContrast: NSColor(hex: 0xF1EFEA, alpha: 0.5)))
+    static let textTertiary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF6EDE0, alpha: 0.52), highContrast: NSColor(hex: 0xF6EDE0, alpha: 0.72)))
+    static let textQuaternary = Color(nsColor: .adaptive(normal: NSColor(hex: 0xF6EDE0, alpha: 0.28), highContrast: NSColor(hex: 0xF6EDE0, alpha: 0.5)))
 
     // MARK: Semantic
 
@@ -61,15 +61,22 @@ enum Theme {
     static let low = Color(hex: 0xEE8E82)
     static let warning = Color(hex: 0xE6C891)
     /// Screen recording: a warm, calm red (the record button, the live dot).
+    /// The one red: the header's record dot, the live dot, the record buttons.
     static let record = Color(hex: 0xEE6A5E)
+    /// Warm cream, the tint of card fills and borders (white would read cold).
+    static let cream = Color(hex: 0xF4E6D0)
+    /// The shadow colour under the panel: black with a trace of brown.
+    static let shadowInk = Color(hex: 0x0A0503)
 
     // MARK: Type
 
     static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold, design: .rounded) }
-    static let title = Font.system(size: 13.5, weight: .semibold)
+    /// The scale is 10 / 12 / 14 / 34: eyebrow, body, title, hero.
+    static let hero = Font.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit()
+    static let title = Font.system(size: 14, weight: .semibold)
     static let body = Font.system(size: 12, weight: .regular)
     static let caption = Font.system(size: 11, weight: .medium)
-    static let label = Font.system(size: 10.5, weight: .semibold)
+    static let label = Font.system(size: 10, weight: .semibold)
     /// The one text style for every chip and pill button (Connect Calendar,
     /// Done, Clear, size chips, timer presets, the recorder's buttons…):
     /// rounded semibold, between `caption` and `label`. Apply it with
@@ -88,11 +95,15 @@ enum Theme {
 
     // MARK: Shape
 
-    static let cardRadius: CGFloat = 16
+    static let cardRadius: CGFloat = 22
     static let artworkRadius: CGFloat = 12
     static let chipRadius: CGFloat = 9
-    static let cardPadding: CGFloat = 12
-    /// The grid unit. Gaps are 8 (or 4 / 16); card insets are 12.
+    static let cardPadding: CGFloat = 14
+    /// Vertical inset for one-row (60 pt) cards, where 14 would not leave room for a 34 pt control.
+    static let cardPaddingCompact: CGFloat = 12
+    /// Grain over the panel: a touch of paper.
+    static let grain: Double = 0.035
+    /// The grid unit. Gaps are 8 (or 4 / 16); card insets are 14.
     static let grid: CGFloat = 8
     static let spacing: CGFloat = 8
 
@@ -117,19 +128,21 @@ enum Theme {
         }
     }
 
-    /// The pure palette for a phase (the keyframe value).
+    /// The pure palette for a phase (the keyframe value). Warm all day: the
+    /// hue stays in the amber family (peach, caramel, coral, amber) with a
+    /// rose second stop, and lightness dips at night.
     static func daylight(_ phase: Phase) -> Accent {
         switch phase {
-        case .dawn: Accent(hex: 0xEBC4B3, 0xE4D2B4, glow: 0.10)   // blush pearl → champagne
-        case .day: Accent(hex: 0xA6D4CA, 0xCADFE6, glow: 0.11)   // sea glass → pearl aqua
-        case .dusk: Accent(hex: 0xDFB09D, 0xC6AFCB, glow: 0.10)   // rose gold → mauve pearl
-        case .night: Accent(hex: 0x9FB2E2, 0xC3C6E6, glow: 0.08)   // moonstone → silver
+        case .dawn: Accent(OKLCH(l: 0.84, c: 0.085, h: 40), OKLCH(l: 0.80, c: 0.090, h: 355), glow: 0.16)   // peach to rose
+        case .day: Accent(OKLCH(l: 0.83, c: 0.095, h: 75), OKLCH(l: 0.79, c: 0.090, h: 30), glow: 0.16)    // caramel to coral
+        case .dusk: Accent(OKLCH(l: 0.80, c: 0.105, h: 30), OKLCH(l: 0.74, c: 0.100, h: 350), glow: 0.18)  // coral to rose
+        case .night: Accent(OKLCH(l: 0.79, c: 0.090, h: 55), OKLCH(l: 0.74, c: 0.090, h: 15), glow: 0.14)  // amber to rose
         }
     }
 
     /// Daylight blended continuously across the day: each phase holds for a
-    /// while, then melts into the next over a couple of hours (Oklab blend,
-    /// smoothstep easing). Cheap enough to call once a minute.
+    /// while, then melts into the next over a couple of hours (hue-aware OKLCH
+    /// blend, smoothstep easing). Cheap enough to call once a minute.
     static func daylight(at date: Date) -> Accent {
         let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
         let hour = Double(comps.hour ?? 0) + Double(comps.minute ?? 0) / 60 + Double(comps.second ?? 0) / 3600
@@ -180,15 +193,23 @@ struct Accent: Equatable, Sendable {
     /// shift for the second stop.
     init(artwork color: NSColor) {
         let primary = Accent.normalize(OKLCH(color), lightness: 0.80)
-        let secondary = Accent.normalize(primary.with(h: (primary.h + 28).truncatingRemainder(dividingBy: 360)), lightness: 0.78)
+        let secondary = Accent.normalize(primary.with(h: (primary.h + 40).truncatingRemainder(dividingBy: 360)), lightness: 0.76)
         self.init(primary, secondary, glow: 0.12)
     }
 
     /// Accent from artwork: two dominant colors (k-means), normalized in
-    /// OKLCH. Returns nil for near-grayscale art; fall back to daylight.
-    init?(image: NSImage) {
-        guard let (a, b) = image.dominantAccentPair() else { return nil }
-        self.init(a, b, glow: 0.12)
+    /// OKLCH and nudged toward amber. Faintly tinted art is blended 50/50
+    /// with `daylight` so there is no hue jump; truly gray art returns nil
+    /// (daylight takes over unchanged).
+    init?(image: NSImage, daylight: Accent = Theme.daylight(at: .now)) {
+        if let (a, b) = image.dominantAccentPair() {
+            self.init(Accent.warmed(a), Accent.warmed(b), glow: 0.16)
+        } else if let (a, b) = image.dominantAccentPair(minChroma: 0.010) {
+            let art = Accent(Accent.warmed(a), Accent.warmed(b), glow: 0.16)
+            self = art.blended(with: daylight, 0.5)
+        } else {
+            return nil
+        }
     }
 
     // MARK: Legacy stops
@@ -211,9 +232,18 @@ struct Accent: Equatable, Sendable {
     // MARK: Semantic tokens
 
     /// The single accent color for fills, icons, progress.
-    var accent: Color { from }
-    /// Accent-hued text that reads on the dark ramp (L≈0.88, low chroma).
-    var accentText: Color { fromLCH.with(l: 0.88, c: min(fromLCH.c, 0.07)).color }
+    var accent: Color { accentFill.color }
+    /// The fill colour, lifted if needed so it keeps 3:1 on the card step.
+    var accentFill: OKLCH { fromLCH.meeting(contrast: Accent.fillContrast, against: Theme.Neutral.card.lab) }
+    static let textContrast = 4.5
+    static let fillContrast = 3.0
+    /// Accent-hued text that reads on the dark ramp (L≈0.90, low chroma),
+    /// lifted if needed so it keeps 4.5:1 on the lightest card step.
+    var accentText: Color { accentTextLCH.color }
+    var accentTextLCH: OKLCH {
+        fromLCH.with(l: 0.90, c: min(fromLCH.c, 0.06))
+            .meeting(contrast: Accent.textContrast, against: Theme.Neutral.hover.lab)
+    }
     /// A soft wash of accent for selected/targeted backgrounds.
     var accentWash: Color { from.opacity(0.14) }
     func wash(_ opacity: Double) -> Color { from.opacity(opacity) }
@@ -228,6 +258,15 @@ struct Accent: Equatable, Sendable {
     var card: Color { Theme.tinted(.card, by: self) }
     var hover: Color { Theme.tinted(.hover, by: self) }
     var hairline: Color { Theme.tinted(.hairline, by: self, amount: 0.06) }
+    /// Panel gradient stops: warm brown-black, leaning a little to the accent.
+    var panelMid: Color { Accent.panel(0x14100E, toward: self) }
+    var panelBottom: Color { Accent.panel(0x241A16, toward: self) }
+
+    private static func panel(_ hex: UInt32, toward accent: Accent) -> Color {
+        let n = OKLab(hex: hex)
+        let a = accent.fromLCH.with(l: n.l, c: min(accent.fromLCH.c, 0.05)).lab
+        return n.mixed(with: a, 0.12).color
+    }
 
     // MARK: Blending
 
@@ -239,10 +278,21 @@ struct Accent: Equatable, Sendable {
         )
     }
 
-    /// Lightness 0.76–0.84, chroma capped low so artwork reads pearlescent, never neon.
+    /// Lightness 0.72–0.84, chroma 0.05–0.12: livelier than pearl, never neon.
+    /// The fill is then gated to 3:1 on the card.
     static func normalize(_ c: OKLCH, lightness: Double? = nil) -> OKLCH {
-        let l = lightness.map { min(max($0, 0.76), 0.84) } ?? c.l
-        return c.with(l: l).normalized(lightness: 0.76...0.84, chroma: 0.04...0.10)
+        let l = lightness.map { min(max($0, 0.72), 0.84) } ?? c.l
+        return c.with(l: l)
+            .normalized(lightness: 0.72...0.84, chroma: 0.05...0.12)
+            .meeting(contrast: fillContrast, against: Theme.Neutral.card.lab)
+    }
+
+    /// Hue pulled up to `degrees` toward amber (h 65) so art sits in the warm look.
+    static func warmed(_ c: OKLCH, by degrees: Double = 12) -> OKLCH {
+        var d = (65 - c.h).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        let step = min(max(d, -degrees), degrees)
+        return c.with(h: (c.h + step + 360).truncatingRemainder(dividingBy: 360)).gamutMapped
     }
 }
 
@@ -286,7 +336,7 @@ extension NSImage {
     /// Two dominant colors from a 20×20 sample, clustered with k-means in
     /// Oklab and normalized (L 0.74–0.80, capped chroma). nil when the art
     /// is near-grayscale.
-    func dominantAccentPair() -> (OKLCH, OKLCH)? {
+    func dominantAccentPair(minChroma: Double = 0.035) -> (OKLCH, OKLCH)? {
         guard let cg = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         let side = 20
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
@@ -358,16 +408,22 @@ extension NSImage {
             let visible = lch.l < 0.15 ? 0.3 : 1
             return Cluster(lch: lch, share: share, score: share.squareRoot() * colorful * visible)
         }
-        guard let primary = clusters.filter({ $0.lch.c > 0.035 }).max(by: { $0.score < $1.score }) else { return nil }
+        guard let primary = clusters.filter({ $0.lch.c > minChroma }).max(by: { $0.score < $1.score }) else { return nil }
 
         let secondary = clusters
-            .filter { $0.lch.c > 0.03 && $0.share > 0.05 && $0.lch.hueDistance(to: primary.lch) >= 20 }
+            .filter { $0.lch.c > min(0.03, minChroma) && $0.share > 0.05 && $0.lch.hueDistance(to: primary.lch) >= 20 }
             .max { a, b in
                 a.score * min(a.lch.hueDistance(to: primary.lch) / 60, 1) < b.score * min(b.lch.hueDistance(to: primary.lch) / 60, 1)
             }
 
         let a = Accent.normalize(primary.lch, lightness: primary.lch.l + 0.05)
-        let bSource = secondary?.lch ?? primary.lch.with(h: (primary.lch.h + 28).truncatingRemainder(dividingBy: 360))
+        // Two stops under 25 degrees apart have no visible travel: rotate.
+        let bSource: OKLCH
+        if let secondary = secondary?.lch, secondary.hueDistance(to: primary.lch) >= 25 {
+            bSource = secondary
+        } else {
+            bSource = primary.lch.with(l: primary.lch.l - 0.04, h: (primary.lch.h + 40).truncatingRemainder(dividingBy: 360))
+        }
         let b = Accent.normalize(bSource, lightness: bSource.l)
         return (a, b)
     }
@@ -393,8 +449,10 @@ extension Theme {
             var reach: CGFloat { radius * 2 + abs(y) }
         }
 
-        /// The open panel: a subtle lift, not a dark halo.
-        static let open = Style(opacity: 0.28, radius: 14, y: 6)
+        /// The open panel: a soft, warm, deep lift.
+        static let open = Style(opacity: 0.40, radius: 24, y: 12)
+        /// A crisp 1 pt edge under the open panel, on top of `open`.
+        static let contact = Style(opacity: 0.5, radius: 1, y: 1)
         /// The collapsed floating island (over a hardware notch it casts none).
         static let island = Style(opacity: 0.3, radius: 10, y: 4)
         static let none = Style(opacity: 0, radius: 10, y: 4)
