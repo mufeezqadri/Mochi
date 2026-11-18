@@ -102,15 +102,20 @@ struct PillView: View {
                     .truncationMode(.tail)
                     .opacity(0.62)
                     .pillText(0.7)
+                    // The note gives way first, so the chips never wrap.
+                    .layoutPriority(-1)
                     .transition(.opacity)
             }
             Spacer(minLength: 4)
             if !model.handOffText.isEmpty, model.phase != .listening {
                 ForEach(HandOff.allCases, id: \.self) { target in
                     Button { model.handOff(to: target) } label: {
-                        Text(target.shortTitle + " ↗").font(.system(size: 10.5, weight: .semibold))
+                        Text(target.shortTitle + " ↗")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
                     }
                     .buttonStyle(PillChipStyle(compact: true))
+                    .fixedSize()
                     .help(target.title)
                     .accessibilityLabel(target.title)
                 }
@@ -333,6 +338,8 @@ struct PillChipStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: compact ? 10.5 : 12, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, compact ? 7 : 11)
                 .padding(.vertical, compact ? 2.5 : 5)
                 .background(Capsule().fill(.white.opacity(hovering ? 0.22 : 0.13)))
