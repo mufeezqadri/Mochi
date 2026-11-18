@@ -3,7 +3,10 @@ import Security
 
 /// Somewhere to keep a secret. The app uses the Keychain; tests use memory.
 protocol SecretStore: AnyObject, Sendable {
-    func read() -> String?
+    /// The secret, or nil when there is none. Throws when it couldn't be
+    /// read right now (the Keychain prompt was cancelled or denied), so the
+    /// caller asks again later instead of concluding there is no secret.
+    func read() throws -> String?
     /// Saves `value`, or deletes the secret when it is nil or blank.
     @discardableResult func write(_ value: String?) -> Bool
 }
@@ -27,13 +30,17 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         ]
     }
 
-    func read() -> String? {
+    struct Unavailable: Error { let status: OSStatus }
+
+    func read() throws -> String? {
         var query = query
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let text = String(data: data, encoding: .utf8),
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw Unavailable(status: status) }
+        guard let data = result as? Data, let text = String(data: data, encoding: .utf8),
               !text.isEmpty else { return nil }
         return text
     }

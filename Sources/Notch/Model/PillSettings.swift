@@ -88,9 +88,13 @@ final class PillSettings {
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .askAI
     }
 
-    /// The Gemini key, read from the store on first use.
+    /// The Gemini key, read from the store on first use. A read that failed
+    /// (Keychain prompt cancelled or denied) isn't remembered, so the next
+    /// use asks again instead of showing "Set up" until relaunch.
     var geminiKey: String? {
-        if cachedKey == nil { cachedKey = secrets.read() ?? "" }
+        if cachedKey == nil {
+            do { cachedKey = try secrets.read() ?? "" } catch { /* ask again next time */ }
+        }
         return cachedKey?.isEmpty == false ? cachedKey : nil
     }
 
