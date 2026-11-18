@@ -66,11 +66,17 @@ final class LiveSpeechListener: SpeechListener {
             _ = await AVCaptureDevice.requestAccess(for: .audio)
         }
         if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                SFSpeechRecognizer.requestAuthorization { _ in continuation.resume() }
-            }
+            _ = await Self.requestSpeechAuthorization()
         }
         return access
+    }
+
+    /// The system calls back on its own queue, so the callback is formed
+    /// outside the main actor (a main-actor closure there would trap).
+    nonisolated private static func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
     }
 
     func start(onWords: @escaping @MainActor (String) -> Void) throws {

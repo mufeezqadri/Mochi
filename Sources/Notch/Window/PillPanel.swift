@@ -37,6 +37,26 @@ final class PillPanel: NSPanel {
         super.sendEvent(event)
     }
 
+    /// Notch never becomes the active app, so route the standard editing
+    /// keys (paste a key into AI Settings, copy from the field) directly.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command || flags == [.command, .shift],
+           let key = event.charactersIgnoringModifiers?.lowercased() {
+            let action: Selector? = switch (key, flags.contains(.shift)) {
+            case ("v", false): #selector(NSText.paste(_:))
+            case ("c", false): #selector(NSText.copy(_:))
+            case ("x", false): #selector(NSText.cut(_:))
+            case ("a", false): #selector(NSText.selectAll(_:))
+            case ("z", false): Selector(("undo:"))
+            case ("z", true): Selector(("redo:"))
+            default: nil
+            }
+            if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
     }

@@ -14,7 +14,7 @@ small rounded island just below the top edge.
 make build    # debug .app -> build/Notch.app (includes the MediaRemote adapter)
 make run      # build and launch
 make release  # optimized build
-make test     # run the test suite (Swift Testing, 393 tests)
+make test     # run the test suite (Swift Testing, 477 tests)
 make dmg      # universal release build packaged as build/Notch-<version>.dmg
 make version V=0.2.0   # set the version and bump the build number
 make stop     # quit the running app
@@ -66,7 +66,7 @@ and staples the DMG, so it opens with no warning.
 
 ## Features
 - **Pages**: the panel shows pages you define instead of fixed tabs. The default set is Home, Shelf, Clipboard and Timer. Switch with the header or a two-finger swipe. Up to 6 pages
-- **Widgets**: everything on a page is a widget on a 4 × 2 grid, in the sizes it comes in (Small 1×1, Wide 2×1, Tall 1×2, Large 2×2, Extra Large 3×2, Full 4×2): Now Playing (any app, with artwork, scrubbing and controls), Glance, Clock, Next Event, Timer (Small, Wide or the full timer), Battery, App Shortcuts (launch your apps from the notch), Shelf and Clipboard (Large, Extra Large or Full; one of each). Ask AI exists but is hidden for now
+- **Widgets**: everything on a page is a widget on a 4 × 2 grid, in the sizes it comes in (Small 1×1, Wide 2×1, Tall 1×2, Large 2×2, Extra Large 3×2, Full 4×2): Now Playing (any app, with artwork, scrubbing and controls), Glance, Clock, Next Event, Timer (Small, Wide or the full timer), Battery, App Shortcuts (launch your apps from the notch), Shelf and Clipboard (Large, Extra Large or Full; one of each), and Ask AI (Small or Wide; click to ask the AI pill)
 - **Edit mode, in the notch**: right-click the open panel → Edit Widgets…, click the grid button beside the battery, or menu bar item → Edit Widgets… (⌘,). The panel grows a tray and the page becomes the canvas: drag widgets to move them (dropping one on another swaps them), drag the corner grip to resize, ⊖ to remove. The tray is a gallery of live miniatures at every size (click to add, drag to place) or, for the selected widget, its sizes, Move to page and, for App Shortcuts, its apps with one-click suggestions (running and installed apps), Choose… and drops from Finder. The header's page menu renames, changes the symbol, reorders and deletes pages; + adds one. Done, Esc or a click outside finishes; every change is saved at once
 - **Shelf**: drag files onto the notch to park them, then drag them out, open them, or AirDrop them. Dragging a file over the notch jumps to the page with the Shelf; if you removed the Shelf widget, a temporary Shelf page appears while it holds files
 - **Clipboard**: history of copied text, links, images and files (the last 50; pin, re-copy, delete, clear). Password-manager copies marked concealed or transient are skipped. Text, links and files persist; images last for the session
@@ -74,6 +74,7 @@ and staples the DMG, so it opens with no warning.
 - **Live activities** in the collapsed wings: music, timer, charging, low battery
 - **Peeks** (short swells of the wings): track change, timer done, volume change, headphones connected or disconnected, download finished. Toggle them in the menu bar item → Peeks
 - **Displays**: menu bar item → Display picks the screen (Automatic prefers the built-in notch). Over a fullscreen app the island steps aside; hover the top for a moment or press ⌥⌘N to bring it back
+- **AI pill**: press ⌥Space anywhere. Tap it to type a question; hold it and speak, and the words appear as you talk, then let go to send. A puffy, see-through pill swells out of the notch, the answer streams in, and you can drag the pill anywhere (it remembers where). It keeps the conversation for follow-ups until you close it (Esc or ×), then forgets it; nothing is saved to disk. Answers come from Apple's on-device model (macOS 26+ with Apple Intelligence) or Gemini with your own free Google AI Studio key. The label in the pill switches between them; Claude ↗ and ChatGPT ↗ hand the question to those services. Menu bar item → AI Settings… (or the gear in the pill) holds the choice, the Gemini key (kept in your Keychain) and the shortcut
 - **Shortcuts**: ⌥⌘N opens or closes the panel; two-finger swipe left/right inside the open panel changes pages
 - Respects Reduce Motion (springs become gentle fades) and Increase Contrast
 - Launch at Login from the menu bar item
@@ -86,14 +87,17 @@ Each one is asked for only when the feature is first used, never at launch.
 | Calendars | You click **Connect Calendar** on the Glance widget | Show your next event |
 | Bluetooth | You turn on Peeks → Headphones Connected | Headphone connect/disconnect peeks |
 | Downloads folder | You turn on Peeks → Download Finished | Download-finished peeks |
+| Microphone and Speech Recognition | The first time you hold the AI shortcut to talk | Hear your question; speech is turned into text on this Mac |
 | Automation (Music, Spotify) | Only if the MediaRemote adapter is unavailable and the AppleScript fallback is in use | Show and control Music/Spotify |
 
-Volume peeks, the clipboard, fullscreen detection and the hotkey need no permission.
+Volume peeks, the clipboard, fullscreen detection and the hotkeys need no permission. Questions sent to Gemini go to Google; Apple's model answers on this Mac.
 
 ## Debug environment variables
 - `NOTCH_PIN_OPEN=1`: keep the panel open (design work, screenshots)
 - `NOTCH_TAB=<page name>|<0-based index>`: open on that page, for example `Timer` or `2` (debug builds only; pair with `NOTCH_PIN_OPEN=1`)
 - `NOTCH_MEDIAREMOTE_ADAPTER_DIR=<dir>`: folder holding `mediaremote-adapter.pl` and `MediaRemoteAdapter.framework`, for running outside the app bundle (`swift run`)
+
+- AI pill (debug builds only): `NOTCH_PILL_DEMO=1|long|listen|setup|settings|ask:<question>` summons it with a sample answer, a long one, the listening state, the setup steps, AI Settings, or a real question; `NOTCH_PILL_AT=x,y` places it (top-centre, screen points, not saved); `NOTCH_PILL_BACKDROP=white|dark` lays a plain window behind it; `NOTCH_PILL_DELAY=<s>` and `NOTCH_PILL_CLOSE_AFTER=<s>` time it; `NOTCH_PILL_TRACE=1` logs the window springs; `NOTCH_NO_ISLAND=1` runs only the pill (no island, status item or hotkeys); `NOTCH_RENDER_ASKAI=<folder>` renders the Ask AI widget to PNGs and quits
 
 Example: `NOTCH_PIN_OPEN=1 NOTCH_TAB=timer build/Notch.app/Contents/MacOS/Notch`
 
@@ -103,6 +107,8 @@ Example: `NOTCH_PIN_OPEN=1 NOTCH_TAB=timer build/Notch.app/Contents/MacOS/Notch`
 - `Sources/Notch/Model/`: `NotchViewModel` (expanded state, pages, edit mode, live activities and peeks, daylight colors), `PageLayout` (pages, widgets, validation, version 1 migration), `WidgetGrid` and `EditPlan` (grid and drag math), `LayoutStore` (persistence), `CustomizeModel` (the edit session's intents)
 - `Sources/Notch/Views/`: root notch view (header, wings, travelling artwork), Shelf, Clipboard, Timer, peek views
 - `Sources/Notch/Views/Widgets/`: the widget page grid and each widget
+- `Sources/Notch/Views/Pill/`: the AI pill (surface, view, AI Settings, shortcut recorder); `Window/PillController.swift`, `PillPanel.swift` and `WindowSpring.swift` place and move it; `Model/PillModel.swift`, `PillSettings.swift`, `TapHold.swift` and `PillPlacement.swift` hold its state
+- `Sources/Notch/Services/AI/`: the brains (Gemini over REST, Apple's Foundation Models), brain choice, the Keychain store, on-device speech, Open in Claude/ChatGPT
 - `Sources/Notch/Views/Edit/`: edit mode (canvas, header, tray with gallery and inspector, symbol choices)
 - `Sources/Notch/Services/`: now playing (`Media/`: MediaRemote adapter plus AppleScript fallback), battery (IOKit), calendar (EventKit), shelf, clipboard, timers, app shortcuts, volume (CoreAudio), Bluetooth (IOBluetooth), downloads (FSEvents)
 - `Sources/Notch/Design/`: theme tokens, OKLCH color math, motion, surfaces, shared components, the animated notch shape

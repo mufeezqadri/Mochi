@@ -374,6 +374,24 @@ struct GeminiBrainTests {
         }
     }
 
+    @Test func prettyPrintedErrorBodyIsRead() async {
+        // What Google sends for a bad key: a pretty-printed object over many lines.
+        let body = """
+        {
+          "error": {
+            "code": 400,
+            "message": "API key not valid. Please pass a valid API key.",
+            "status": "INVALID_ARGUMENT",
+            "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID"}]
+          }
+        }
+        """
+        let events: [TransportEvent] = [.status(400)] + body.split(separator: "\n", omittingEmptySubsequences: false).map { .line(String($0)) }
+        await #expect(throws: BrainError.badKey) {
+            _ = try await collect(GeminiBrain(key: "bad", transport: FakeTransport(events)).reply(to: "q", history: []))
+        }
+    }
+
     @Test func blockedAnswerSaysSo() async {
         let transport = FakeTransport.sse([sseChunk("", finish: "SAFETY")])
         await #expect(throws: BrainError.blocked) {
