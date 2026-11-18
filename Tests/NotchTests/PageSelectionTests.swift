@@ -93,7 +93,8 @@ final class PageSelectionTests {
         let last = try #require(model.visiblePages.last)
         #expect(last.id == Page.temporaryShelfID)
         #expect(last.symbol == "tray.full.fill")
-        #expect(last.content == .feature(.shelf))
+        #expect(last.widgets.map(\.kind) == [.shelf])
+        #expect(last.widgets.map(\.size) == [.full])
     }
 
     @Test("The temporary Shelf leaves with the last file")
@@ -124,7 +125,7 @@ final class PageSelectionTests {
     @Test("selectShelf uses the real Shelf page when there is one")
     func selectShelfUsesRealPage() {
         model.selectShelf()
-        #expect(model.currentPage.content == .feature(.shelf))
+        #expect(model.currentPage.contains(.shelf))
         #expect(model.currentPage.id != Page.temporaryShelfID)
         #expect(!hasTemporaryShelf)
     }
@@ -175,7 +176,7 @@ final class PageSelectionTests {
     @Test("The artwork rests only on the first page's Now Playing widget")
     func artworkWidgetIsOnFirstPage() throws {
         let home = page(named: "Home")
-        guard case .widgets(let items) = home.content else { Issue.record("Home must be widgets"); return }
+        let items = home.widgets
         let nowPlaying = try #require(items.first { $0.kind == .nowPlaying })
         #expect(model.artworkWidget?.page == home.id)
         #expect(model.artworkWidget?.widget.id == nowPlaying.id)
@@ -191,5 +192,98 @@ final class PageSelectionTests {
         try model.layout.update { try $0.removePage($0.pages[3].id) }
         let again = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
         #expect(again.visiblePages.map(\.name) == ["Home", "Shelf", "Clipboard"])
+    }
+
+    // MARK: Shelf as a widget
+
+    @Test("A Shelf widget on any page is the Shelf: no temporary page")
+    func shelfWidgetOnAnotherPage() throws {
+        try removeShelfPage()
+        let home = page(named: "Home")
+        try model.layout.update { layout in
+            layout.removeWidget(home.widgets[1].id)          // Glance
+            let page = try layout.addPage(name: "Desk", symbol: "star")
+            _ = try layout.addWidget(.shelf, size: .large, at: GridPosition(column: 2, row: 0), to: page)
+        }
+        model.shelf.add([file])
+        #expect(!hasTemporaryShelf)
+        model.selectShelf()
+        #expect(model.currentPage.name == "Desk")
+    }
+
+    @Test("Removing the Shelf widget brings back the temporary Shelf when files are parked")
+    func removingShelfWidgetFallsBackToTemporaryPage() throws {
+        let shelfPage = page(named: "Shelf")
+        try model.layout.update { $0.removeWidget(shelfPage.widgets[0].id) }
+        model.shelf.add([file])
+        #expect(hasTemporaryShelf)
+        #expect(model.visiblePages.map(\.name) == ["Home", "Shelf", "Clipboard", "Timer", "Shelf"])
+    }
+
+    // MARK: Edit mode
+
+    @Test("Edit mode starts on the page on screen and hides the temporary Shelf")
+    func editModeStartsOnCurrentPage() throws {
+        try removeShelfPage()
+        model.shelf.add([file])
+        model.isExpanded = true
+        model.select(page(named: "Clipboard").id)
+        model.beginEditing()
+        #expect(model.isEditing)
+        #expect(model.editor?.page?.name == "Clipboard")
+        #expect(!hasTemporaryShelf)
+        #expect(model.currentPage.name == "Clipboard")
+
+        // Tabs switch the edited page.
+        model.select(page(named: "Timer").id)
+        #expect(model.editor?.page?.name == "Timer")
+        #expect(model.currentPage.name == "Timer")
+
+        // Done stays on the edited page.
+        model.endEditing()
+        #expect(!model.isEditing)
+        #expect(model.currentPage.name == "Timer")
+        #expect(hasTemporaryShelf)
+        model.isExpanded = false
+    }
+
+    @Test("Editing from the temporary Shelf starts on the first page")
+    func editModeFromTemporaryShelf() throws {
+        try removeShelfPage()
+        model.selectShelf()
+        #expect(model.currentPage.id == Page.temporaryShelfID)
+        model.beginEditing()
+        #expect(model.currentPage.name == "Home")
+        model.endEditing()
+    }
+
+    @Test("Edit mode grows the panel by the tray; the page area stays the same")
+    func editModeGrowsThePanel() {
+        let size = model.expandedSize
+        let page = model.pageSize
+        var changes: [Bool] = []
+        model.onEditingChange = { changes.append($0) }
+        model.beginEditing()
+        #expect(model.expandedSize.height == size.height + NotchLayout.trayHeight)
+        #expect(model.pageSize == page)
+        model.beginEditing()                                   // already editing: no second session
+        model.endEditing()
+        #expect(model.expandedSize == size)
+        #expect(changes == [true, false])
+    }
+
+    @Test("An empty App Shortcuts widget's Add Apps opens edit mode with it selected")
+    func beginEditingSelectsWidget() throws {
+        var widget: WidgetItem.ID?
+        try model.layout.update { layout in
+            let page = try layout.addPage(name: "Apps", symbol: "star")
+            widget = try layout.addWidget(.appShortcuts, size: .small, to: page)
+        }
+        let id = try #require(widget)
+        model.beginEditing(selecting: id)
+        #expect(model.editor?.selectedWidget == id)
+        #expect(model.editor?.page?.name == "Apps")
+        #expect(model.currentPage.name == "Apps")
+        model.endEditing()
     }
 }

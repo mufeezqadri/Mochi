@@ -1,0 +1,578 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Below the page in edit mode: the widget gallery, or, with a widget
+/// selected, its inspector. A status line says what to do or why an edit
+/// was refused.
+struct EditTray: View {
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let drag: EditDrag
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if let widget = editor.widget {
+                    WidgetInspector(model: model, editor: editor, widget: widget)
+                        .id(widget.id)
+                        .transition(.liquid(blur: 4, scale: 0.98, anchor: .leading, offsetY: 0))
+                } else {
+                    WidgetGallery(model: model, editor: editor, drag: drag)
+                        .transition(.liquid(blur: 4, scale: 0.98, anchor: .leading, offsetY: 0))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            statusLine
+                .frame(height: 14, alignment: .leading)
+        }
+        .animation(Theme.Motion.gentle, value: editor.selectedWidget)
+        .animation(Theme.Motion.gentle, value: editor.message)
+    }
+
+    @ViewBuilder private var statusLine: some View {
+        if let message = editor.message {
+            Label(message, systemImage: "exclamationmark.circle.fill")
+                .foregroundStyle(Theme.warning)
+                .modifier(StatusText())
+                .accessibilityAddTraits(.updatesFrequently)
+        } else if editor.widget == nil, let note = editor.note {
+            Label(note, systemImage: "tray")
+                .foregroundStyle(Theme.textTertiary)
+                .modifier(StatusText())
+        } else {
+            Text(editor.widget == nil
+                 ? "Drag a widget onto the page, or click a size to add it. Drag placed widgets to move or swap them."
+                 : "Drag the widget to move it, or the corner grip to resize it. Click an empty spot to go back to the gallery.")
+                .foregroundStyle(Theme.textTertiary)
+                .modifier(StatusText())
+        }
+    }
+}
+
+private struct StatusText: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 10.5, weight: .medium))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .transition(.opacity)
+    }
+}
+
+// MARK: - Gallery
+
+/// One card per widget kind, each showing live miniatures of every size it
+/// comes in. Click a miniature to add that size where it fits, or drag it
+/// onto the page.
+private struct WidgetGallery: View {
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let drag: EditDrag
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Array(editor.galleryKinds.enumerated()), id: \.element) { index, kind in
+                    GalleryCard(model: model, editor: editor, kind: kind, drag: drag)
+                        .flowIn(index: min(index, 6) + 1)
+                }
+            }
+            .padding(.vertical, 1)
+        }
+        .scrollClipDisabled(false)
+        .accessibilityLabel("Widget gallery")
+    }
+}
+
+private struct GalleryCard: View {
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let kind: WidgetKind
+    let drag: EditDrag
+
+    var body: some View {
+        let accent = model.accent
+        let placed = editor.placedPage(of: kind)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: kind.symbol)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(accent.accentText)
+                Text(kind.title)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if let placed {
+                    Text("on \(placed.name)")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(kind.sizes, id: \.self) { size in
+                    Miniature(model: model, editor: editor, kind: kind, size: size, drag: drag)
+                }
+            }
+        }
+        .padding(8)
+        .background(SurfaceShape(radius: Theme.chipRadius + 3).fill(accent.raised))
+        .overlay(SurfaceShape(radius: Theme.chipRadius + 3).strokeBorder(accent.hairline, lineWidth: 1))
+        .help(kind.blurb)
+    }
+}
+
+/// A live, scaled-down widget at one size. Not a `Button`: a button tracks
+/// the mouse from down to up, which would swallow the drag.
+private struct Miniature: View {
+    static let scale: CGFloat = 0.4
+    /// One ID for every sample widget (they are never stored).
+    static let sampleID = UUID(uuidString: "5A3B1E00-0000-4000-8000-000000000000")!
+
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let kind: WidgetKind
+    let size: WidgetSize
+    let drag: EditDrag
+
+    @State private var hovering = false
+    @State private var frameInSpace: CGRect = .zero
+    /// Pointer offset inside the full-size widget where the drag started.
+    @State private var grab: CGPoint?
+
+    var body: some View {
+        let accent = model.accent
+        let full = WidgetGrid.frame(for: size, at: .origin, in: model.pageSize, gap: Theme.grid).size
+        let enabled = editor.canAdd(kind, size: size)
+        let carried = drag.carry?.kind == kind && drag.carry?.size == size
+        let s = Self.scale
+        VStack(spacing: 3) {
+            WidgetView(model: model, item: WidgetItem(id: Self.sampleID, kind: kind, size: size, position: .origin), standIn: true)
+                .frame(width: full.width, height: full.height)
+                .allowsHitTesting(false)
+                .scaleEffect(s, anchor: .topLeading)
+                .frame(width: full.width * s, height: full.height * s, alignment: .topLeading)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.cardRadius * s + 2, style: .continuous)
+                        .strokeBorder(hovering && enabled ? accent.accent : Color.clear, lineWidth: 1.5)
+                )
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(EditDrag.space)) } action: { frameInSpace = $0 }
+            Text(size.title)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(hovering && enabled ? Theme.textSecondary : Theme.textTertiary)
+        }
+        .opacity(carried ? 0.35 : (enabled ? 1 : 0.4))
+        .scaleEffect(hovering && enabled && !carried ? 1.04 : 1)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .onTapGesture { add() }
+        .gesture(carryGesture(full: full))
+        .help(enabled ? "Click to add, or drag onto the page" : reason)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(kind.title), \(size.title)")
+        .accessibilityHint(enabled ? "Adds it to the page" : reason)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { add() }
+    }
+
+    /// Why this size can't be added right now.
+    private var reason: String {
+        if let page = editor.placedPage(of: kind) {
+            return "The \(kind.title) is already on \(page.name). Select it there to move it."
+        }
+        return "There's no room for a \(size.title) \(kind.title) on this page."
+    }
+
+    private func add() {
+        guard editor.canAdd(kind, size: size) else {
+            editor.say(reason)
+            return
+        }
+        Theme.Motion.animate(Theme.Motion.flow) { editor.add(kind: kind, size: size) }
+    }
+
+    private func carryGesture(full: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(EditDrag.space))
+            .onChanged { value in
+                let s = Self.scale
+                let grab = grab ?? CGPoint(x: (value.startLocation.x - frameInSpace.minX) / s,
+                                           y: (value.startLocation.y - frameInSpace.minY) / s)
+                self.grab = grab
+                let corner = CGPoint(x: value.location.x - grab.x, y: value.location.y - grab.y)
+                if drag.carry == nil { editor.say(nil) }
+                drag.carry = .init(kind: kind, size: size, corner: corner)
+                let grid = drag.gridFrame
+                drag.target = EditPlan.place(
+                    kind, size: size,
+                    corner: CGPoint(x: corner.x - grid.minX, y: corner.y - grid.minY),
+                    pointer: CGPoint(x: value.location.x - grid.minX, y: value.location.y - grid.minY),
+                    in: model.pageSize, among: editor.page?.widgets ?? [],
+                    canAdd: editor.store.layout.canAdd(kind), gap: Theme.grid
+                )
+            }
+            .onEnded { _ in
+                let target = drag.target
+                Theme.Motion.animate(Theme.Motion.flow) {
+                    if let target {
+                        if target.isAllowed {
+                            editor.place(kind: kind, size: size, at: target.origin)
+                        } else {
+                            editor.say(editor.store.layout.canAdd(kind) ? LayoutError.doesNotFit.message : reason)
+                        }
+                    }
+                    drag.carry = nil
+                    drag.target = nil
+                }
+                grab = nil
+            }
+    }
+}
+
+/// The widget carried from the gallery, at full size under the pointer.
+struct GalleryDragPreview: View {
+    let model: NotchViewModel
+    let drag: EditDrag
+
+    var body: some View {
+        if let carry = drag.carry {
+            let full = WidgetGrid.frame(for: carry.size, at: .origin, in: model.pageSize, gap: Theme.grid).size
+            WidgetView(model: model, item: WidgetItem(id: UUID(uuidString: "5A3B1E00-0000-4000-8000-000000000001")!,
+                                                      kind: carry.kind, size: carry.size, position: .origin), standIn: true)
+                .frame(width: full.width, height: full.height)
+                .opacity(0.88)
+                .scaleEffect(drag.target == nil ? 0.92 : 1.0)
+                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+                .offset(x: carry.corner.x, y: carry.corner.y)
+                .allowsHitTesting(false)
+                .animation(Theme.Motion.ripple, value: drag.target == nil)
+                .transition(.opacity)
+        }
+    }
+}
+
+// MARK: - Inspector
+
+/// The selected widget: its sizes, which page it is on, Remove, and for App
+/// Shortcuts its apps with one-click suggestions.
+private struct WidgetInspector: View {
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let widget: WidgetItem
+
+    var body: some View {
+        let accent = model.accent
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: widget.kind.symbol)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(accent.accentText)
+                    Text(widget.kind.title)
+                        .font(Theme.title)
+                        .lineLimit(1)
+                }
+                SizeChips(editor: editor, widget: widget, accent: accent)
+                HStack(spacing: 6) {
+                    moveMenu
+                    Button {
+                        Theme.Motion.animate(Theme.Motion.settle) { editor.remove(widget: widget.id) }
+                    } label: {
+                        Label("Remove", systemImage: "minus.circle")
+                            .font(Theme.label)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(SurfaceButtonStyle(padding: .init(top: 4, leading: 8, bottom: 4, trailing: 8)))
+                    Button {
+                        Theme.Motion.animate(Theme.Motion.gentle) { editor.select(widget: nil) }
+                    } label: {
+                        Label("Gallery", systemImage: "square.grid.2x2")
+                            .font(Theme.label)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(SurfaceButtonStyle(padding: .init(top: 4, leading: 8, bottom: 4, trailing: 8)))
+                    .help("Back to the widget gallery")
+                }
+            }
+            .frame(width: 250, alignment: .leading)
+
+            Rectangle().fill(accent.hairline).frame(width: 1).padding(.vertical, 2)
+
+            if widget.kind == .appShortcuts {
+                AppPicker(model: model, editor: editor, widget: widget)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(widget.kind.blurb)
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(widget.kind.sizes.count > 1
+                         ? "Comes in \(widget.kind.sizes.map(\.title).joined(separator: ", "))."
+                         : "Comes in one size.")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(SurfaceShape(radius: Theme.chipRadius + 3).fill(accent.raised))
+        .overlay(SurfaceShape(radius: Theme.chipRadius + 3).strokeBorder(accent.hairline, lineWidth: 1))
+    }
+
+    private var moveMenu: some View {
+        let here = editor.store.layout.page(of: widget.id)?.id
+        return Menu {
+            ForEach(editor.pages.filter { $0.id != here }) { page in
+                Button { Theme.Motion.animate(Theme.Motion.gentle) { editor.move(widget: widget.id, toPage: page.id) } } label: {
+                    Label(page.name, systemImage: page.symbol)
+                }
+            }
+        } label: {
+            Label("Move to", systemImage: "arrow.right.square")
+                .font(Theme.label)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(editor.pages.count < 2)
+        .help("Move this widget to another page")
+    }
+}
+
+/// The sizes the widget comes in. A size the page has no room for is
+/// dimmed; clicking it still says why.
+private struct SizeChips: View {
+    let editor: CustomizeModel
+    let widget: WidgetItem
+    let accent: Accent
+
+    var body: some View {
+        let shape = SurfaceShape(radius: 8)
+        HStack(spacing: 2) {
+            ForEach(widget.kind.sizes, id: \.self) { size in
+                let on = size == widget.size
+                let room = on || editor.canResize(widget: widget.id, to: size)
+                Button {
+                    guard !on else { return }
+                    Theme.Motion.animate(Theme.Motion.flow) { editor.resize(widget: widget.id, to: size) }
+                } label: {
+                    Text(size.title)
+                        .font(Theme.label)
+                        .foregroundStyle(on ? Theme.base : Theme.text)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(SurfaceShape(radius: 6).fill(on ? accent.accent : Color.clear))
+                        .opacity(room ? 1 : 0.4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle(scale: 0.96))
+                .help(on ? "\(size.title) is the current size" : (room ? "Make it \(size.title)" : "No room for \(size.title) on this page"))
+                .accessibilityLabel(size.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(shape.fill(Theme.card))
+        .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Size")
+    }
+}
+
+// MARK: - Apps
+
+/// The apps in an App Shortcuts widget (⊖ to remove) and, below, the apps
+/// you can add with one click: the running ones first, then everything
+/// installed. Choose… opens a file panel; `.app` files dropped here (or on
+/// the widget) are added too. A full widget grows to fit when the page has
+/// room.
+private struct AppPicker: View {
+    let model: NotchViewModel
+    let editor: CustomizeModel
+    let widget: WidgetItem
+
+    @State private var targeted = false
+    @State private var running: [AppRef] = []
+    private var installed: InstalledApps { InstalledApps.shared }
+
+    var body: some View {
+        let accent = model.accent
+        let limit = widget.kind.appLimit(for: widget.size)
+        let canAdd = editor.canAddApps(to: widget.id)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                SectionLabel("Apps \(min(widget.apps.count, limit)) of \(limit)")
+                Spacer(minLength: 4)
+                Button(action: choose) {
+                    Text("Choose…").font(Theme.label).foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(SurfaceButtonStyle(padding: .init(top: 2, leading: 8, bottom: 2, trailing: 8)))
+                .help("Pick apps from a folder")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    if widget.apps.isEmpty {
+                        Text("None yet. Click an app below, or drop one from Finder.")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.textTertiary)
+                            .frame(height: 26)
+                    }
+                    ForEach(Array(widget.apps.enumerated()), id: \.element) { index, app in
+                        AppChip(app: app, shown: index < limit) {
+                            Theme.Motion.animate(Theme.Motion.ripple) { editor.removeApp(at: index, from: widget.id) }
+                        }
+                    }
+                }
+            }
+            .frame(height: 28)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 2) {
+                    ForEach(suggestions, id: \.self) { app in
+                        SuggestionButton(app: app, dimmed: !canAdd) {
+                            if canAdd {
+                                Theme.Motion.animate(Theme.Motion.flow) { editor.addApps(refs: [app], to: widget.id) }
+                            } else {
+                                editor.explainAppLimit(for: widget.id)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: 32)
+            .background(SurfaceShape(radius: 8).fill(Theme.base.opacity(0.5)))
+        }
+        .padding(4)
+        .background(SurfaceShape(radius: 10).strokeBorder(targeted ? accent.accent : Color.clear, lineWidth: 1.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dropDestination(for: URL.self) { urls, _ in
+            let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
+            guard !apps.isEmpty else { return false }
+            return Theme.Motion.animate(Theme.Motion.flow) { editor.addApps(apps, to: widget.id) }
+        } isTargeted: { targeted = $0 }
+        .onAppear {
+            running = AppShortcuts.runningApps()
+            installed.load()
+        }
+    }
+
+    private var suggestions: [AppRef] {
+        AppShortcuts.suggestions(running: running, installed: installed.apps, excluding: widget.apps)
+    }
+
+    private func choose() {
+        model.runModal {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.application]
+            panel.allowsMultipleSelection = true
+            panel.canChooseDirectories = false
+            panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+            panel.prompt = "Add"
+            guard panel.runModal() == .OK else { return }
+            editor.addApps(panel.urls, to: widget.id)
+        }
+    }
+}
+
+private struct AppChip: View {
+    let app: AppRef
+    let shown: Bool
+    let remove: () -> Void
+
+    var body: some View {
+        let icon = AppShortcuts.icon(for: app)
+        HStack(spacing: 4) {
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable()
+                } else {
+                    Image(systemName: "questionmark.app.dashed").resizable().foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .frame(width: 18, height: 18)
+            Text(app.name)
+                .font(Theme.caption)
+                .foregroundStyle(icon == nil ? Theme.textTertiary : Theme.text)
+                .lineLimit(1)
+            Button(action: remove) {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .buttonStyle(PressableStyle())
+            .help("Remove \(app.name)")
+            .accessibilityLabel("Remove \(app.name)")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Theme.card).overlay(Capsule().strokeBorder(Theme.hairline)))
+        .opacity(shown ? 1 : 0.5)
+        .help(icon == nil ? "\(app.name) can't be found" : (shown ? app.name : "Hidden at this size"))
+    }
+}
+
+private struct SuggestionButton: View {
+    let app: AppRef
+    let dimmed: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let icon = AppShortcuts.icon(for: app) {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: "app.dashed").resizable().foregroundStyle(Theme.textTertiary)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .padding(3)
+            .background(SurfaceShape(radius: 7).fill(hovering ? Theme.hover : Color.clear))
+            .overlay(alignment: .bottomTrailing) {
+                if hovering, !dimmed {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Theme.base, Theme.text)
+                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                }
+            }
+            .opacity(dimmed ? 0.45 : 1)
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { hovering = $0 }
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .help("Add \(app.name)")
+        .accessibilityLabel("Add \(app.name)")
+    }
+}
+
+// MARK: - Shared bits
+
+/// A small uppercase heading.
+struct SectionLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(Theme.label)
+            .foregroundStyle(Theme.textTertiary)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension WidgetSize {
+    var title: String {
+        switch self {
+        case .small: "Small"
+        case .tall: "Tall"
+        case .wide: "Wide"
+        case .large: "Large"
+        case .extraLarge: "Extra Large"
+        case .full: "Full"
+        }
+    }
+}

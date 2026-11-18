@@ -7,6 +7,10 @@ struct AppShortcutsWidget: View {
     let apps: [AppRef]
     let size: WidgetSize
     let accent: Accent
+    /// In edit mode an empty widget asks for apps to be dropped on it.
+    var editing = false
+    /// An empty widget's Add Apps button (enters edit mode with it selected).
+    var onAddApps: () -> Void = {}
     var onOpened: () -> Void = {}
 
     var body: some View {
@@ -14,10 +18,7 @@ struct AppShortcutsWidget: View {
         let shown = Array(apps.prefix(WidgetKind.appShortcuts.appLimit(for: size)))
         Group {
             if shown.isEmpty {
-                Text("Add apps in Customize")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.textQuaternary)
-                    .multilineTextAlignment(.center)
+                emptyState
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
@@ -30,6 +31,25 @@ struct AppShortcutsWidget: View {
         }
         .padding(Theme.cardPadding)
         .card(accent: accent)
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if editing {
+            Label("Drop apps here", systemImage: "plus.app")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        } else {
+            Button(action: onAddApps) {
+                Label("Add Apps", systemImage: "plus")
+                    .font(Theme.label)
+                    .foregroundStyle(accent.accentText)
+                    .lineLimit(1)
+            }
+            .buttonStyle(SurfaceButtonStyle(accent: accent))
+            .help("Choose the apps this widget opens")
+        }
     }
 
     /// 34 pt fills a one-row cell (60 less 2 x 12 padding, with a little

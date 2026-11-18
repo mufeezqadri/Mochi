@@ -44,6 +44,10 @@ enum NotchLayout {
     static let wingArtworkRadius: CGFloat = 6
     /// How far pages (and the artwork riding with them) drift on a page change.
     static let pageDrift: CGFloat = 28
+    /// Extra height of the open panel in edit mode: the tray (gallery or
+    /// inspector) below the page, with the gap above it.
+    static let trayHeight: CGFloat = 140
+    static let trayGap: CGFloat = 10
 }
 
 /// Where the one travelling artwork currently rests.
@@ -215,6 +219,9 @@ struct NotchView: View {
     }
 
     private var artworkSlot: ArtworkSlot? {
+        // In edit mode widgets move under the pointer, so the Now Playing
+        // widget draws a still copy of the artwork itself.
+        if model.isEditing { return nil }
         if model.isExpanded {
             return model.nowPlaying.track != nil ? .card : nil
         }
@@ -556,51 +563,84 @@ struct ExpandedView: View {
     /// +1 when the new page lies to the right of the old one.
     let direction: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Shared by the edit canvas, the tray and the floating preview.
+    @State private var drag = EditDrag()
 
     var body: some View {
-        VStack(spacing: NotchLayout.headerGap) {
-            NotchHeader(model: model)
-                .frame(height: model.notchSize.height)
-                .flowIn(index: 0)
+        let editor = model.editor
+        VStack(spacing: 0) {
+            Group {
+                if let editor {
+                    EditHeader(model: model, editor: editor)
+                        .transition(.liquid(blur: 4, scale: 0.98, anchor: .top, offsetY: 0))
+                } else {
+                    NotchHeader(model: model)
+                        .transition(.liquid(blur: 4, scale: 0.98, anchor: .top, offsetY: 0))
+                }
+            }
+            .frame(height: model.notchSize.height)
+            .flowIn(index: 0)
+            .padding(.bottom, NotchLayout.headerGap)
 
             // Only the visible page is mounted, so widgets on other pages
             // never tick.
             ZStack {
-                PageContentView(model: model, page: page)
-                    .id(page.id)
-                    .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
+                if let editor {
+                    EditCanvas(model: model, editor: editor, page: page, drag: drag)
+                        .id(page.id)
+                        .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
+                } else {
+                    PageContentView(model: model, page: page)
+                        .id(page.id)
+                        .transition(.liquidPage(direction: direction, distance: NotchLayout.pageDrift, reduceMotion: reduceMotion))
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: model.pageSize.width, height: model.pageSize.height)
+
+            if let editor {
+                EditTray(model: model, editor: editor, drag: drag)
+                    .frame(height: NotchLayout.trayHeight - NotchLayout.trayGap)
+                    .padding(.top, NotchLayout.trayGap)
+                    .transition(.liquid(blur: 6, scale: 0.96, anchor: .top, offsetY: -8))
+            }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, NotchLayout.pageInset)
         .padding(.bottom, NotchLayout.bottomInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .coordinateSpace(.named(EditDrag.space))
+        // A widget being carried from the gallery floats over everything.
+        .overlay(alignment: .topLeading) {
+            if editor != nil { GalleryDragPreview(model: model, drag: drag) }
+        }
         .foregroundStyle(Theme.text)
+        .contextMenu {
+            if model.isEditing {
+                Button("Done Editing") { model.endEditing() }
+            } else {
+                Button("Edit Widgets…") { model.beginEditing() }
+            }
+        }
         .dropDestination(for: URL.self) { urls, _ in
+            guard !model.isEditing else { return false }
             model.shelf.add(urls)
             model.selectShelf()
             return !urls.isEmpty
         } isTargeted: { targeted in
+            guard !model.isEditing else { return }
             model.isDropTargeted = targeted
             if targeted { model.selectShelf() }
         }
     }
 }
 
-/// One page's content: a feature view or the widget grid. Shared by the
-/// notch and the Customize preview so the two can't disagree.
+/// One page's content: its widgets on the grid.
 struct PageContentView: View {
     let model: NotchViewModel
     let page: Page
-    var editing: Binding<WidgetItem.ID?>? = nil
-    var overlay: ((WidgetItem) -> AnyView)? = nil
 
     var body: some View {
-        switch page.content {
-        case .feature(.shelf): ShelfView(model: model)
-        case .feature(.clipboard): ClipboardView(store: model.clipboard, accent: model.accent)
-        case .feature(.timer): TimerView(service: model.timers, accent: model.accent)
-        case .widgets(let items): WidgetPageView(model: model, widgets: items, editing: editing, overlay: overlay)
-        }
+        WidgetPageView(model: model, widgets: page.widgets)
     }
 }
 
@@ -624,8 +664,9 @@ enum HeaderMetrics {
     /// Kept beside the notch, and between the tabs and battery on the island.
     static let notchGap: CGFloat = 2
     static let islandGap: CGFloat = 24
-    /// Room kept for the battery badge on the island ("100%" plus its glyph).
-    static let batteryReserve: CGFloat = 80
+    /// Room kept on the island for the edit button and the battery badge
+    /// ("100%" plus its glyph).
+    static let batteryReserve: CGFloat = 110
 
     struct Fit: Equatable {
         var tabPadding: CGFloat
@@ -709,8 +750,8 @@ private struct NotchHeader: View {
                         symbol: page.symbol,
                         selected: current == page.id,
                         fit: fit,
-                        badge: page.content == .feature(.shelf) ? model.shelf.items.count : 0,
-                        live: page.content == .feature(.timer) && model.timers.isActive,
+                        badge: page.contains(.shelf) ? model.shelf.items.count : 0,
+                        live: page.contains(.timer) && model.timers.isActive,
                         accent: model.accent,
                         namespace: tabSelection
                     ) {
@@ -719,13 +760,17 @@ private struct NotchHeader: View {
                 }
             }
             Spacer(minLength: model.isFloatingIsland ? HeaderMetrics.islandGap : model.notchSize.width + 12)
+            GlyphButton(systemName: "square.grid.2x2", size: 11, tint: Theme.textTertiary, label: "Edit widgets") {
+                model.beginEditing()
+            }
+            .help("Edit widgets")
             BatteryBadge(battery: model.battery)
         }
         .padding(.horizontal, HeaderMetrics.headerPadding)
     }
 }
 
-private struct TabButton: View {
+struct TabButton: View {
     let title: String
     let symbol: String
     let selected: Bool
@@ -808,7 +853,7 @@ private struct TabButton: View {
     }
 }
 
-private struct BatteryBadge: View {
+struct BatteryBadge: View {
     let battery: BatteryService
 
     var body: some View {

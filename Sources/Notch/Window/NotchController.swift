@@ -43,6 +43,8 @@ final class NotchController {
     private var pendingOpen: Task<Void, Never>?
     private var pendingClose: Task<Void, Never>?
     private var pendingFade: Task<Void, Never>?
+    private var pendingResize: Task<Void, Never>?
+    private var isPresentingModal = false
     private let fullscreen = FullscreenWatcher()
 
     /// Created once; reading `changeCount` per event allocates nothing.
@@ -84,6 +86,9 @@ final class NotchController {
             self.stickyOpen = false
             self.setExpanded(false)
         }
+        model.onEditingChange = { [weak self] editing in self?.editingChanged(editing) }
+        model.requestKeyboard = { [weak self] in self?.panel?.makeKey() }
+        model.presentModal = { [weak self] body in self?.presentModal(body) }
         dragBaseline = dragPasteboard.changeCount
 
         let panel = NotchPanel()
@@ -151,6 +156,51 @@ final class NotchController {
         }
     }
 
+    /// Opens the panel in edit mode (menu bar item → Edit Widgets…).
+    func edit() {
+        if !model.isExpanded {
+            setExpanded(true)
+            stickyOpen = true
+        }
+        model.beginEditing()
+    }
+
+    // MARK: Edit mode
+
+    /// Edit mode grows the panel by the tray and keeps it open until Done,
+    /// Esc or a click outside. Closing shrinks the window only after the
+    /// silhouette has settled, so the tray isn't cut off mid-spring.
+    private func editingChanged(_ editing: Bool) {
+        panel?.allowsKey = editing
+        pendingResize?.cancel()
+        if editing {
+            pendingClose?.cancel()
+            pendingClose = nil
+            reposition()
+        } else {
+            if panel?.isKeyWindow == true { panel?.resignKey() }
+            pendingResize = Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled else { return }
+                reposition()
+            }
+        }
+    }
+
+    /// Runs a modal panel above the notch: the notch drops below the modal
+    /// level meanwhile, and the outside click that dismisses the modal
+    /// doesn't end edit mode.
+    private func presentModal(_ body: () -> Void) {
+        guard let panel else { return body() }
+        let level = panel.level
+        isPresentingModal = true
+        panel.level = .floating
+        NSApp.activate()
+        body()
+        panel.level = level
+        isPresentingModal = false
+    }
+
     // MARK: Fullscreen
 
     private func setSuppressed(_ value: Bool) {
@@ -202,6 +252,19 @@ final class NotchController {
         }) {
             monitors.append(local)
         }
+        // Esc finishes edit mode (the panel is key while editing).
+        if let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            let escape = event.keyCode == 53
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard escape, let self, self.model.isEditing, self.panel?.isKeyWindow == true,
+                      !(self.panel?.firstResponder is NSText) else { return false }
+                self.model.endEditing()
+                return true
+            }
+            return consumed ? nil : event
+        }) {
+            monitors.append(keys)
+        }
         // Scrolls only reach us while the open panel accepts mouse events,
         // so a local monitor is enough (no global scroll traffic).
         if let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
@@ -232,6 +295,13 @@ final class NotchController {
         case .leftMouseDown:
             dragBaseline = dragPasteboard.changeCount
             isDraggingFile = false
+            // A click elsewhere finishes editing (not one in a modal panel
+            // the editor opened).
+            if model.isEditing, model.isExpanded, !isPresentingModal, NSApp.modalWindow == nil,
+               !rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
+                setExpanded(false)
+                return
+            }
             if stickyOpen, model.isExpanded,
                !rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
                 setExpanded(false)
@@ -255,6 +325,8 @@ final class NotchController {
         let mouse = NSEvent.mouseLocation
 
         if model.isExpanded {
+            // Edit mode stays open while the pointer wanders.
+            if model.isEditing { return }
             let inside = rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(mouse)
             if inside {
                 stickyOpen = false
@@ -298,7 +370,8 @@ final class NotchController {
     // MARK: Swipe between pages
 
     private func handleScroll(dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase, precise: Bool) {
-        guard model.isExpanded, precise, momentum.isEmpty else { return }
+        // In edit mode sideways scrolls belong to the gallery.
+        guard model.isExpanded, !model.isEditing, precise, momentum.isEmpty else { return }
         if phase.contains(.began) || phase.contains(.mayBegin) {
             swipeX = 0
             swipeY = 0
@@ -335,6 +408,7 @@ final class NotchController {
         pendingClose = nil
         if !open { stickyOpen = false }
         guard model.isExpanded != open else { return }
+        if !open, model.isEditing { model.endEditing() }
 
         if open {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)

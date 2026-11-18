@@ -1,48 +1,33 @@
 import Foundation
 
-/// A built-in feature that owns a whole page. Each appears on at most one page.
-enum Feature: String, CaseIterable, Codable, Hashable, Sendable {
-    case shelf, clipboard, timer
-
-    var title: String {
-        switch self {
-        case .shelf: "Shelf"
-        case .clipboard: "Clipboard"
-        case .timer: "Timer"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .shelf: "tray.full.fill"
-        case .clipboard: "doc.on.clipboard.fill"
-        case .timer: "timer"
-        }
-    }
-}
-
 /// Grid footprint of a widget (columns x rows).
 enum WidgetSize: String, CaseIterable, Codable, Hashable, Sendable {
-    case small, tall, wide, large, extraLarge
+    case small, tall, wide, large, extraLarge, full
 
     var columns: Int {
         switch self {
         case .small, .tall: 1
         case .wide, .large: 2
         case .extraLarge: 3
+        case .full: 4
         }
     }
 
     var rows: Int {
         switch self {
         case .small, .wide: 1
-        case .tall, .large, .extraLarge: 2
+        case .tall, .large, .extraLarge, .full: 2
         }
     }
+
+    /// Cells covered.
+    var area: Int { columns * rows }
 }
 
+/// Everything on a page is a widget, including the Shelf, the Clipboard and
+/// the Timer (which used to be whole pages of their own).
 enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
-    case nowPlaying, glance, clock, nextEvent, timer, battery, appShortcuts, askAI
+    case nowPlaying, glance, clock, nextEvent, timer, battery, appShortcuts, shelf, clipboard, askAI
 
     var title: String {
         switch self {
@@ -53,6 +38,8 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .timer: "Timer"
         case .battery: "Battery"
         case .appShortcuts: "App Shortcuts"
+        case .shelf: "Shelf"
+        case .clipboard: "Clipboard"
         case .askAI: "Ask AI"
         }
     }
@@ -66,7 +53,25 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .timer: "timer"
         case .battery: "battery.100"
         case .appShortcuts: "square.grid.2x2.fill"
+        case .shelf: "tray.full.fill"
+        case .clipboard: "doc.on.clipboard.fill"
         case .askAI: "sparkles"
+        }
+    }
+
+    /// One line for the gallery.
+    var blurb: String {
+        switch self {
+        case .nowPlaying: "Artwork and controls"
+        case .glance: "Date and next event"
+        case .clock: "The time and day"
+        case .nextEvent: "Your next event"
+        case .timer: "Countdowns"
+        case .battery: "Charge level"
+        case .appShortcuts: "Open your apps"
+        case .shelf: "Park files here"
+        case .clipboard: "What you copied"
+        case .askAI: "Ask a question"
         }
     }
 
@@ -77,15 +82,21 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .glance: [.tall]
         case .clock: [.small, .wide]
         case .nextEvent: [.wide]
-        case .timer: [.small, .wide]
+        case .timer: [.small, .wide, .full]
         case .battery: [.small]
         case .appShortcuts: [.small, .wide, .large]
+        case .shelf: [.large, .extraLarge, .full]
+        case .clipboard: [.large, .extraLarge, .full]
         case .askAI: [.small, .wide]
         }
     }
 
     /// Hidden from the gallery while false. Ask AI arrives in a later project.
     var isAvailable: Bool { self != .askAI }
+
+    /// At most one in the whole layout. Two Shelves would make "drag a file
+    /// to the notch" ambiguous; two Clipboards would show the same history.
+    var isSingleton: Bool { self == .shelf || self == .clipboard }
 
     /// The most apps this kind holds at any of its sizes. Stored apps are
     /// kept up to this, so shrinking a widget only hides its extra apps.
@@ -106,6 +117,8 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
 struct GridPosition: Codable, Hashable, Sendable {
     var column: Int
     var row: Int
+
+    static let origin = GridPosition(column: 0, row: 0)
 }
 
 /// A launchable app. The bundle ID is preferred when resolving, so a moved app is still found.
@@ -121,40 +134,21 @@ struct WidgetItem: Codable, Hashable, Sendable, Identifiable {
     var size: WidgetSize
     var position: GridPosition
     var apps: [AppRef]
-}
 
-enum PageContent: Hashable, Sendable {
-    case feature(Feature)
-    case widgets([WidgetItem])
-}
-
-extension PageContent: Codable {
-    private enum CodingKeys: String, CodingKey { case feature, widgets }
-
-    /// Decodes one element or yields nil, so a single bad widget can't fail the array.
-    private struct Lossy: Decodable {
-        var item: WidgetItem?
-        init(from decoder: Decoder) throws {
-            item = try? WidgetItem(from: decoder)
-        }
+    init(id: UUID = UUID(), kind: WidgetKind, size: WidgetSize, position: GridPosition, apps: [AppRef] = []) {
+        self.id = id
+        self.kind = kind
+        self.size = size
+        self.position = position
+        self.apps = apps
     }
+}
 
+/// Decodes one element or yields nil, so a single bad widget can't fail the array.
+private struct LossyWidget: Decodable {
+    var item: WidgetItem?
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let feature = try c.decodeIfPresent(Feature.self, forKey: .feature) {
-            self = .feature(feature)
-        } else {
-            let lossy = try c.decodeIfPresent([Lossy].self, forKey: .widgets) ?? []
-            self = .widgets(lossy.compactMap(\.item))
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .feature(let f): try c.encode(f, forKey: .feature)
-        case .widgets(let w): try c.encode(w, forKey: .widgets)
-        }
+        item = try? WidgetItem(from: decoder)
     }
 }
 
@@ -162,24 +156,99 @@ struct Page: Codable, Hashable, Sendable, Identifiable {
     var id: UUID
     var name: String
     var symbol: String
-    var content: PageContent
+    var widgets: [WidgetItem]
+
+    init(id: UUID = UUID(), name: String, symbol: String, widgets: [WidgetItem] = []) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.widgets = widgets
+    }
 
     /// Fixed ID of the temporary Shelf page shown while files are parked.
     static let temporaryShelfID = UUID(uuidString: "5E1F0000-0000-4000-8000-000000000001")!
 
     static func temporaryShelf() -> Page {
-        Page(id: temporaryShelfID, name: Feature.shelf.title, symbol: Feature.shelf.symbol, content: .feature(.shelf))
+        fullPage(id: temporaryShelfID, kind: .shelf)
+    }
+
+    /// A page holding one Full widget of `kind`, named after it. The widget's
+    /// ID is derived from the page's, so building it twice gives equal pages.
+    static func fullPage(id: UUID, kind: WidgetKind, name: String? = nil, symbol: String? = nil) -> Page {
+        Page(id: id, name: name ?? kind.title, symbol: symbol ?? kind.symbol, widgets: [
+            WidgetItem(id: id.derived(), kind: kind, size: .full, position: .origin),
+        ])
+    }
+
+    func contains(_ kind: WidgetKind) -> Bool { widgets.contains { $0.kind == kind } }
+
+    // MARK: Coding
+
+    private enum CodingKeys: String, CodingKey { case id, name, symbol, widgets, content }
+    /// Version 1 stored `content: {feature: "shelf"}` or `content: {widgets: [...]}`.
+    private enum LegacyContentKeys: String, CodingKey { case feature, widgets }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decode(String.self, forKey: .symbol)
+        if c.contains(.widgets) {
+            widgets = try c.decode([LossyWidget].self, forKey: .widgets).compactMap(\.item)
+        } else if c.contains(.content) {
+            widgets = try Self.migrated(c.nestedContainer(keyedBy: LegacyContentKeys.self, forKey: .content), pageID: id)
+        } else {
+            widgets = []
+        }
+    }
+
+    /// A version 1 page's content as widgets. A feature page becomes one
+    /// Full widget of that kind (ID derived from the page, so migrating twice
+    /// gives the same layout); an unknown feature becomes an empty page
+    /// rather than failing the whole layout.
+    private static func migrated(_ content: KeyedDecodingContainer<LegacyContentKeys>, pageID: UUID) throws -> [WidgetItem] {
+        if content.contains(.feature) {
+            let raw = try content.decode(String.self, forKey: .feature)
+            let kind: WidgetKind? = switch raw {
+            case "shelf": .shelf
+            case "clipboard": .clipboard
+            case "timer": .timer
+            default: nil
+            }
+            guard let kind else { return [] }
+            return [WidgetItem(id: pageID.derived(), kind: kind, size: .full, position: .origin)]
+        }
+        return try content.decodeIfPresent([LossyWidget].self, forKey: .widgets)?.compactMap(\.item) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(symbol, forKey: .symbol)
+        try c.encode(widgets, forKey: .widgets)
+    }
+}
+
+extension UUID {
+    /// A stable second ID made from this one (the last byte flipped), for
+    /// the widget a migrated page holds.
+    func derived() -> UUID {
+        var bytes = uuid
+        bytes.15 ^= 0x5A
+        return UUID(uuid: bytes)
     }
 }
 
 enum LayoutError: Error, Equatable, Sendable {
-    case pageFull, doesNotFit, noRoomForSize, featureAlreadyPresent, lastPage, tooManyPages, unsupportedSize, notFound
+    case pageFull, doesNotFit, noRoomForSize, onlyOne(WidgetKind), lastPage, tooManyPages, unsupportedSize, notFound
 
     var message: String {
         switch self {
-        case .pageFull, .doesNotFit: "This page is full. Remove or shrink a widget, or add a page."
+        case .pageFull: "This page is full. Remove or shrink a widget, or add a page."
+        case .doesNotFit: "That spot is taken. Drop it on an empty spot, or onto a widget it can swap with."
         case .noRoomForSize: "There's no room for that size on this page. Move, shrink or remove another widget first."
-        case .featureAlreadyPresent: "That feature is already on another page."
+        case .onlyOne(let kind): "You already have a \(kind.title) widget. Move that one instead."
         case .lastPage: "At least one page is required."
         case .tooManyPages: "You can have up to \(PageLayout.maxPages) pages, counting the Shelf."
         case .unsupportedSize: "That widget doesn't come in that size."
@@ -189,57 +258,70 @@ enum LayoutError: Error, Equatable, Sendable {
 }
 
 /// The user's ordered pages. All mutations keep the layout valid: no overlaps,
-/// nothing off-grid, each feature at most once, between 1 and `pageLimit` pages.
+/// nothing off-grid, Shelf and Clipboard at most once, between 1 and
+/// `maxPages` pages.
 struct PageLayout: Codable, Hashable, Sendable {
-    var version: Int = 1
+    static let currentVersion = 2
+
+    var version: Int = PageLayout.currentVersion
     var pages: [Page]
 
     /// Tabs that fit in the header beside the notch.
     static let maxPages = 6
 
-    /// How many pages the layout may hold: `maxPages`, or one fewer without a
-    /// Shelf page so the temporary Shelf still has a tab when files are parked.
-    var pageLimit: Int { canAdd(.shelf) ? Self.maxPages - 1 : Self.maxPages }
+    /// How many pages may be added: `maxPages`, or one fewer without a Shelf
+    /// widget so the temporary Shelf still has a tab when files are parked.
+    var pageLimit: Int { contains(.shelf) ? Self.maxPages : Self.maxPages - 1 }
 
     /// Fixed IDs so the default layout is deterministic (two calls are equal).
     private static func fixedID(_ n: Int) -> UUID {
         UUID(uuidString: String(format: "D0C0FFEE-0000-4000-8000-%012d", n))!
     }
 
+    /// Home (Now Playing and Glance), then Shelf, Clipboard and Timer pages,
+    /// each one Full widget. Equal to the version 1 default once migrated.
     static var standard: PageLayout {
-        func widget(_ n: Int, _ kind: WidgetKind, _ size: WidgetSize, _ column: Int) -> WidgetItem {
-            WidgetItem(id: fixedID(n), kind: kind, size: size, position: GridPosition(column: column, row: 0), apps: [])
-        }
-        var pages = [Page(id: fixedID(1), name: "Home", symbol: "sparkles", content: .widgets([
-            widget(101, .nowPlaying, .extraLarge, 0),
-            widget(102, .glance, .tall, 3),
-        ]))]
-        for (i, feature) in Feature.allCases.enumerated() {
-            pages.append(Page(id: fixedID(2 + i), name: feature.title, symbol: feature.symbol, content: .feature(feature)))
-        }
-        return PageLayout(pages: pages)
+        let home = Page(id: fixedID(1), name: "Home", symbol: "sparkles", widgets: [
+            WidgetItem(id: fixedID(101), kind: .nowPlaying, size: .extraLarge, position: .origin),
+            WidgetItem(id: fixedID(102), kind: .glance, size: .tall, position: GridPosition(column: 3, row: 0)),
+        ])
+        let features: [WidgetKind] = [.shelf, .clipboard, .timer]
+        return PageLayout(pages: [home] + features.enumerated().map { i, kind in
+            Page.fullPage(id: fixedID(2 + i), kind: kind)
+        })
     }
+
+    // MARK: Queries
+
+    func contains(_ kind: WidgetKind) -> Bool { pages.contains { $0.contains(kind) } }
+
+    /// The first page holding a widget of `kind`.
+    func page(containing kind: WidgetKind) -> Page? { pages.first { $0.contains(kind) } }
+
+    func page(_ id: Page.ID) -> Page? { pages.first { $0.id == id } }
+
+    func widget(_ id: WidgetItem.ID) -> WidgetItem? {
+        locate(id).map { $0.items[$0.index] }
+    }
+
+    /// The page holding the widget.
+    func page(of widget: WidgetItem.ID) -> Page? {
+        locate(widget).map { pages[$0.page] }
+    }
+
+    /// Whether another `kind` may be added (singletons only once).
+    func canAdd(_ kind: WidgetKind) -> Bool {
+        kind.isAvailable && (!kind.isSingleton || !contains(kind))
+    }
+
+    var canAddPage: Bool { pages.count < pageLimit }
 
     // MARK: Pages
 
-    func canAdd(_ feature: Feature) -> Bool {
-        !pages.contains { $0.content == .feature(feature) }
-    }
-
-    /// True when a page with `content` can be added: its feature isn't on
-    /// another page and the page cap allows it. Adding the Shelf may use the
-    /// tab otherwise kept for the temporary Shelf.
-    func canAddPage(_ content: PageContent) -> Bool {
-        if case .feature(let f) = content, !canAdd(f) { return false }
-        let limit = content == .feature(.shelf) ? Self.maxPages : pageLimit
-        return pages.count < limit
-    }
-
     @discardableResult
-    mutating func addPage(name: String, symbol: String, content: PageContent) throws -> Page.ID {
-        if case .feature(let f) = content, !canAdd(f) { throw LayoutError.featureAlreadyPresent }
-        guard canAddPage(content) else { throw LayoutError.tooManyPages }
-        let page = Page(id: UUID(), name: name, symbol: symbol, content: content)
+    mutating func addPage(name: String, symbol: String, widgets: [WidgetItem] = []) throws -> Page.ID {
+        guard canAddPage else { throw LayoutError.tooManyPages }
+        let page = Page(id: UUID(), name: name, symbol: symbol, widgets: widgets)
         pages.append(page)
         return page.id
     }
@@ -258,6 +340,14 @@ struct PageLayout: Codable, Hashable, Sendable {
         pages.insert(contentsOf: moving, at: target)
     }
 
+    /// Moves a page one place left (-1) or right (+1); no-op at the ends.
+    mutating func shiftPage(_ id: Page.ID, by delta: Int) {
+        guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + delta
+        guard pages.indices.contains(j) else { return }
+        pages.swapAt(i, j)
+    }
+
     mutating func renamePage(_ id: Page.ID, to name: String) {
         guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
         pages[i].name = name
@@ -272,13 +362,15 @@ struct PageLayout: Codable, Hashable, Sendable {
 
     /// Adds a widget. With no `size`, uses the largest supported size that fits
     /// at `position` (or anywhere when `position` is nil). Throws `.pageFull`
-    /// when nothing fits anywhere and `.doesNotFit` for an explicit position
-    /// that doesn't. The layout is unchanged on failure.
+    /// when nothing fits anywhere, `.doesNotFit` for an explicit position
+    /// that doesn't, and `.onlyOne` for a second Shelf or Clipboard. The
+    /// layout is unchanged on failure.
     @discardableResult
     mutating func addWidget(_ kind: WidgetKind, size: WidgetSize? = nil, at position: GridPosition? = nil, to page: Page.ID) throws -> WidgetItem.ID {
         guard let pi = pages.firstIndex(where: { $0.id == page }) else { throw LayoutError.notFound }
-        guard case .widgets(var items) = pages[pi].content else { throw LayoutError.doesNotFit }
         if let size, !kind.sizes.contains(size) { throw LayoutError.unsupportedSize }
+        if kind.isSingleton, contains(kind) { throw LayoutError.onlyOne(kind) }
+        let items = pages[pi].widgets
 
         let candidates = size.map { [$0] } ?? Array(kind.sizes.reversed())
         var chosen: (WidgetSize, GridPosition)?
@@ -293,22 +385,54 @@ struct PageLayout: Codable, Hashable, Sendable {
         guard let (finalSize, finalPosition) = chosen else {
             throw position == nil ? LayoutError.pageFull : LayoutError.doesNotFit
         }
-        let item = WidgetItem(id: UUID(), kind: kind, size: finalSize, position: finalPosition, apps: [])
-        items.append(item)
-        pages[pi].content = .widgets(items)
+        let item = WidgetItem(kind: kind, size: finalSize, position: finalPosition)
+        pages[pi].widgets.append(item)
         return item.id
     }
 
     mutating func removeWidget(_ id: WidgetItem.ID) {
-        mutateWidgets { items in items.removeAll { $0.id == id } }
+        for pi in pages.indices where pages[pi].widgets.contains(where: { $0.id == id }) {
+            pages[pi].widgets.removeAll { $0.id == id }
+        }
     }
 
+    /// Moves the widget on its page. When `position` overlaps exactly one
+    /// other widget and each fits in the other's place, the two swap
+    /// (see `WidgetGrid.placement`); otherwise throws `.doesNotFit`.
     mutating func moveWidget(_ id: WidgetItem.ID, to position: GridPosition) throws {
         guard let (pi, items, wi) = locate(id) else { throw LayoutError.notFound }
-        guard WidgetGrid.fits(items[wi].size, at: position, among: items, ignoring: id) else { throw LayoutError.doesNotFit }
-        var updated = items
-        updated[wi].position = position
-        pages[pi].content = .widgets(updated)
+        switch WidgetGrid.placement(moving: items[wi], to: position, among: items) {
+        case .move:
+            pages[pi].widgets[wi].position = position
+        case .swap(let other, let otherPosition):
+            pages[pi].widgets[wi].position = position
+            if let oi = items.firstIndex(where: { $0.id == other }) {
+                pages[pi].widgets[oi].position = otherPosition
+            }
+        case .blocked:
+            throw LayoutError.doesNotFit
+        }
+    }
+
+    /// Moves the widget to another page, in the first free spot at its own
+    /// size, else at the largest smaller size its kind comes in. Throws
+    /// `.pageFull` when the page has no room for any of them.
+    mutating func moveWidget(_ id: WidgetItem.ID, toPage target: Page.ID) throws {
+        guard let (pi, items, wi) = locate(id) else { throw LayoutError.notFound }
+        guard let ti = pages.firstIndex(where: { $0.id == target }) else { throw LayoutError.notFound }
+        guard ti != pi else { return }
+        var item = items[wi]
+        let sizes = [item.size] + item.kind.sizes.filter { $0.area < item.size.area }.reversed()
+        for size in sizes {
+            if let free = WidgetGrid.firstFree(size, among: pages[ti].widgets) {
+                item.size = size
+                item.position = free
+                pages[pi].widgets.remove(at: wi)
+                pages[ti].widgets.append(item)
+                return
+            }
+        }
+        throw LayoutError.pageFull
     }
 
     /// True when `resizeWidget(id, to: size)` would succeed: the widget's
@@ -331,10 +455,18 @@ struct PageLayout: Codable, Hashable, Sendable {
         guard let origin = WidgetGrid.origin(resizing: items[wi], to: size, among: items) else {
             throw LayoutError.noRoomForSize
         }
-        var updated = items
-        updated[wi].size = size
-        updated[wi].position = origin
-        pages[pi].content = .widgets(updated)
+        pages[pi].widgets[wi].size = size
+        pages[pi].widgets[wi].position = origin
+    }
+
+    /// Resizes the widget at an explicit origin (the resize grip keeps the
+    /// top-leading corner put). Throws `.noRoomForSize` when it doesn't fit.
+    mutating func resizeWidget(_ id: WidgetItem.ID, to size: WidgetSize, at origin: GridPosition) throws {
+        guard let (pi, items, wi) = locate(id) else { throw LayoutError.notFound }
+        guard items[wi].kind.sizes.contains(size) else { throw LayoutError.unsupportedSize }
+        guard WidgetGrid.fits(size, at: origin, among: items, ignoring: id) else { throw LayoutError.noRoomForSize }
+        pages[pi].widgets[wi].size = size
+        pages[pi].widgets[wi].position = origin
     }
 
     /// Stores `apps`, capped at the size's limit or at the number already
@@ -342,66 +474,51 @@ struct PageLayout: Codable, Hashable, Sendable {
     /// (removing one doesn't drop the rest), and only new apps over the
     /// limit are refused.
     mutating func setApps(_ apps: [AppRef], for id: WidgetItem.ID) {
-        mutateWidgets { items in
-            guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-            let cap = max(items[i].kind.appLimit(for: items[i].size), items[i].apps.count)
-            items[i].apps = Array(apps.prefix(cap))
-        }
+        guard let (pi, items, wi) = locate(id) else { return }
+        let cap = max(items[wi].kind.appLimit(for: items[wi].size), items[wi].apps.count)
+        pages[pi].widgets[wi].apps = Array(apps.prefix(cap))
     }
 
     private func locate(_ id: WidgetItem.ID) -> (page: Int, items: [WidgetItem], index: Int)? {
         for (pi, page) in pages.enumerated() {
-            if case .widgets(let items) = page.content, let wi = items.firstIndex(where: { $0.id == id }) {
-                return (pi, items, wi)
+            if let wi = page.widgets.firstIndex(where: { $0.id == id }) {
+                return (pi, page.widgets, wi)
             }
         }
         return nil
-    }
-
-    private mutating func mutateWidgets(_ body: (inout [WidgetItem]) -> Void) {
-        for pi in pages.indices {
-            if case .widgets(var items) = pages[pi].content {
-                let before = items
-                body(&items)
-                if items != before { pages[pi].content = .widgets(items) }
-            }
-        }
     }
 
     // MARK: Repair
 
     /// A sane copy of a possibly hand-edited or corrupt layout: overlapping or
     /// off-grid widgets (and sizes their kind doesn't support) are dropped
-    /// keeping the first, apps beyond the kind's largest limit are dropped
-    /// (not its current size's: shrinking only hides apps), repeated feature
-    /// pages are dropped, pages are capped
-    /// at `pageLimit`, an empty result becomes `.standard`, and a repeated page
-    /// or widget ID gets a fresh one (the first keeps its ID).
+    /// keeping the first, a second Shelf or Clipboard is dropped, apps beyond
+    /// the kind's largest limit are dropped (not its current size's:
+    /// shrinking only hides apps), pages are capped at `maxPages`, an empty
+    /// result becomes `.standard`, and a repeated page or widget ID gets a
+    /// fresh one (the first keeps its ID). Never drops a page for the
+    /// temporary Shelf's sake: that only limits adding pages.
     func normalized() -> PageLayout {
-        var seen = Set<Feature>()
+        var singletons = Set<WidgetKind>()
         var pageIDs = Set<Page.ID>()
         var widgetIDs = Set<WidgetItem.ID>()
         var result: [Page] = []
         for var page in pages {
-            switch page.content {
-            case .feature(let f):
-                guard seen.insert(f).inserted else { continue }
-            case .widgets(let items):
-                var kept: [WidgetItem] = []
-                for var item in items {
-                    guard item.kind.sizes.contains(item.size),
-                          WidgetGrid.fits(item.size, at: item.position, among: kept) else { continue }
-                    // Capped at the kind's largest size, not the current one,
-                    // so apps hidden by shrinking survive a relaunch.
-                    item.apps = Array(item.apps.prefix(item.kind.maxAppLimit))
-                    if !widgetIDs.insert(item.id).inserted {
-                        item.id = UUID()
-                        widgetIDs.insert(item.id)
-                    }
-                    kept.append(item)
+            var kept: [WidgetItem] = []
+            for var item in page.widgets {
+                guard item.kind.sizes.contains(item.size),
+                      WidgetGrid.fits(item.size, at: item.position, among: kept) else { continue }
+                if item.kind.isSingleton, !singletons.insert(item.kind).inserted { continue }
+                // Capped at the kind's largest size, not the current one,
+                // so apps hidden by shrinking survive a relaunch.
+                item.apps = Array(item.apps.prefix(item.kind.maxAppLimit))
+                if !widgetIDs.insert(item.id).inserted {
+                    item.id = UUID()
+                    widgetIDs.insert(item.id)
                 }
-                page.content = .widgets(kept)
+                kept.append(item)
             }
+            page.widgets = kept
             if !pageIDs.insert(page.id).inserted {
                 page.id = UUID()
                 pageIDs.insert(page.id)
@@ -410,10 +527,8 @@ struct PageLayout: Codable, Hashable, Sendable {
             if result.count == Self.maxPages { break }
         }
         guard !result.isEmpty else { return .standard }
-        if !result.contains(where: { $0.content == .feature(.shelf) }), result.count > Self.maxPages - 1 {
-            result.removeLast(result.count - (Self.maxPages - 1))
-        }
         var copy = self
+        copy.version = Self.currentVersion
         copy.pages = result
         return copy
     }
@@ -423,7 +538,8 @@ extension PageLayout {
     private enum CodingKeys: String, CodingKey { case version, pages }
 
     /// A missing `version` (a hand-edited file) means version 1 rather than
-    /// a decoding failure that would reset the whole layout.
+    /// a decoding failure that would reset the whole layout. Version 1 pages
+    /// are migrated as they decode (see `Page.init(from:)`).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1

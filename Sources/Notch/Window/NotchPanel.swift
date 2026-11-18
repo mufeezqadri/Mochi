@@ -21,7 +21,10 @@ final class NotchPanel: NSPanel {
         acceptsMouseMovedEvents = true
     }
 
-    override var canBecomeKey: Bool { false }
+    /// True in edit mode, so a page can be renamed and Esc finishes.
+    var allowsKey = false
+
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
     // Allow the panel to sit over the menu bar.

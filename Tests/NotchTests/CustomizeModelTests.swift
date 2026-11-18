@@ -21,9 +21,7 @@ final class CustomizeModelTests {
     }
 
     private func widgets(on id: Page.ID?) -> [WidgetItem] {
-        guard let page = store.layout.pages.first(where: { $0.id == id }),
-              case .widgets(let items) = page.content else { return [] }
-        return items
+        store.layout.pages.first { $0.id == id }?.widgets ?? []
     }
 
     /// A minimal `.app` bundle in `dir` (never launched).
@@ -37,15 +35,26 @@ final class CustomizeModelTests {
     }
 
     @Test func opensOnFirstWidgetPageWithRoom() throws {
-        try store.update { _ = try $0.addPage(name: "Later", symbol: "star.fill", content: .widgets([])) }
-        try store.update { _ = try $0.addPage(name: "Extra", symbol: "star.fill", content: .widgets([])) }
+        try store.update { _ = try $0.addPage(name: "Later", symbol: "star.fill", widgets: []) }
+        try store.update { _ = try $0.addPage(name: "Extra", symbol: "star.fill", widgets: []) }
         let reopened = CustomizeModel(store: store)
         #expect(reopened.page?.name == "Later")
     }
 
     @Test func opensOnFirstPageWhenNoneHasRoom() {
-        // The standard Home is full and the rest are feature pages.
+        // The standard Home is full and the rest hold one Full widget each.
         #expect(model.page?.name == "Home")
+    }
+
+    @Test func opensOnTheGivenPageAndWidget() throws {
+        let clipboard = page(named: "Clipboard")
+        #expect(CustomizeModel(store: store, page: clipboard.id).page?.name == "Clipboard")
+        // An unknown page falls back to the usual choice.
+        #expect(CustomizeModel(store: store, page: UUID()).page?.name == "Home")
+        let timer = page(named: "Timer").widgets[0]
+        let session = CustomizeModel(store: store, page: clipboard.id, widget: timer.id)
+        #expect(session.page?.name == "Timer")
+        #expect(session.widget?.id == timer.id)
     }
 
     @Test func dropAddsWidget() {
@@ -80,17 +89,31 @@ final class CustomizeModelTests {
         #expect(model.note == nil)
         model.removePage(page(named: "Shelf").id)
         #expect(model.note == "You can still drag files to the notch. The Shelf will appear while it holds files.")
-        #expect(!store.layout.pages.contains { $0.content == .feature(.shelf) })
+        #expect(!store.layout.contains(.shelf))
 
         // Bringing the Shelf back clears the note.
-        model.addFeaturePage(.shelf)
+        model.addWidgetPage()
+        model.add(kind: .shelf)
+        #expect(store.layout.contains(.shelf))
         #expect(model.note == nil)
     }
 
-    @Test func addableFeaturesTracksPages() {
-        #expect(model.addableFeatures == [])
-        model.removePage(page(named: "Timer").id)
-        #expect(model.addableFeatures == [.timer])
+    @Test func removingTheShelfWidgetShowsNote() throws {
+        let shelf = try #require(page(named: "Shelf").widgets.first)
+        model.remove(widget: shelf.id)
+        #expect(model.note == CustomizeModel.shelfRemovedNote)
+        #expect(!store.layout.contains(.shelf))
+    }
+
+    @Test func singletonsSayWhereTheyAre() {
+        #expect(model.placedPage(of: .shelf)?.name == "Shelf")
+        #expect(model.placedPage(of: .clipboard)?.name == "Clipboard")
+        #expect(model.placedPage(of: .timer) == nil)
+        model.addWidgetPage()
+        #expect(!model.canAdd(.shelf, size: .large))
+        #expect(model.canAdd(.timer, size: .full))
+        model.add(kind: .clipboard, size: .large)
+        #expect(model.message == LayoutError.onlyOne(.clipboard).message)
     }
 
     @Test func galleryHidesAskAI() {
@@ -101,7 +124,7 @@ final class CustomizeModelTests {
     /// Fills every free cell of the previewed page with a Battery, so no
     /// widget on it can grow.
     private func fillPage() {
-        while case .widgets(let items)? = model.page?.content, WidgetGrid.firstFree(.small, among: items) != nil {
+        while let items = model.page?.widgets, WidgetGrid.firstFree(.small, among: items) != nil {
             let keep = model.selectedWidget
             model.add(kind: .battery)
             model.select(widget: keep)
@@ -298,19 +321,94 @@ final class CustomizeModelTests {
         #expect(model.selectedWidget == nil)
     }
 
-    @Test func dropPayloads() throws {
+    @Test func placeAtAChosenSizeAndSpot() throws {
         model.addWidgetPage()
-        #expect(model.handleDrop("clock", at: GridPosition(column: 1, row: 0)))
-        let clock = try #require(widgets(on: model.selectedPage).first)
-        #expect(clock.position == GridPosition(column: 1, row: 0))
+        model.place(kind: .timer, size: .wide, at: GridPosition(column: 1, row: 1))
+        let timer = try #require(widgets(on: model.selectedPage).first)
+        #expect(timer.size == .wide)
+        #expect(timer.position == GridPosition(column: 1, row: 1))
+        #expect(model.selectedWidget == timer.id)
+        // On top of it: refused with the "spot taken" reason, nothing added.
+        model.place(kind: .clock, size: .small, at: GridPosition(column: 2, row: 1))
+        #expect(model.message == LayoutError.doesNotFit.message)
+        #expect(widgets(on: model.selectedPage).count == 1)
+        // A click on a miniature adds that size wherever it fits.
+        model.add(kind: .timer, size: .full)
+        #expect(model.message == LayoutError.pageFull.message)
+        model.add(kind: .timer, size: .small)
+        #expect(widgets(on: model.selectedPage).last?.size == .small)
+    }
 
-        // A move payload; the cell is clamped so the widget stays on the grid.
-        #expect(model.handleDrop("move:\(clock.id.uuidString)", at: GridPosition(column: 3, row: 1)))
-        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
+    @Test func movingOntoAWidgetSwapsThem() throws {
+        model.addWidgetPage()
+        model.place(kind: .clock, size: .small, at: GridPosition(column: 0, row: 0))
+        model.place(kind: .battery, size: .small, at: GridPosition(column: 3, row: 1))
+        let items = widgets(on: model.selectedPage)
+        let clock = try #require(items.first { $0.kind == .clock })
+        let battery = try #require(items.first { $0.kind == .battery })
+        model.move(widget: clock.id, to: GridPosition(column: 3, row: 1))
+        #expect(model.message == nil)
+        let after = widgets(on: model.selectedPage)
+        #expect(after.first { $0.id == clock.id }?.position == GridPosition(column: 3, row: 1))
+        #expect(after.first { $0.id == battery.id }?.position == GridPosition(column: 0, row: 0))
+    }
 
-        #expect(!model.handleDrop("bogus", at: GridPosition(column: 0, row: 0)))
-        #expect(!model.handleDrop("askAI", at: GridPosition(column: 0, row: 0)))
-        #expect(!model.handleDrop("move:not-a-uuid", at: GridPosition(column: 0, row: 0)))
+    @Test func movingToAnotherPageFollowsTheWidget() throws {
+        model.addWidgetPage()
+        let first = try #require(model.selectedPage)
+        model.place(kind: .nowPlaying, size: .extraLarge, at: .origin)
+        let np = try #require(model.selectedWidget)
+        model.addWidgetPage()
+        let second = try #require(model.selectedPage)
+        model.place(kind: .clock, size: .wide, at: .origin)
+        model.selectPage(first)
+        // The second page has room for Large only: it shrinks to fit.
+        model.move(widget: np, toPage: second)
+        #expect(model.selectedPage == second)
+        #expect(model.selectedWidget == np)
+        let moved = try #require(widgets(on: second).first { $0.id == np })
+        #expect(moved.size == .large)
+        #expect(widgets(on: first).isEmpty)
+    }
+
+    @Test func gripResizeKeepsTheOrigin() throws {
+        model.addWidgetPage()
+        model.place(kind: .appShortcuts, size: .small, at: GridPosition(column: 1, row: 0))
+        let apps = try #require(model.selectedWidget)
+        model.resize(widget: apps, to: .large, at: GridPosition(column: 1, row: 0))
+        #expect(widgets(on: model.selectedPage).first?.size == .large)
+        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 1, row: 0))
+        model.place(kind: .battery, size: .small, at: GridPosition(column: 3, row: 0))
+        model.resize(widget: apps, to: .wide, at: GridPosition(column: 3, row: 0))
+        #expect(model.message == LayoutError.noRoomForSize.message)
+    }
+
+    @Test func newPagesGetUnusedNames() {
+        model.rename(page(named: "Timer").id, to: "Page 5")
+        model.addWidgetPage()
+        #expect(store.layout.pages.last?.name == "Page 6")
+    }
+
+    @Test func shiftPageMovesOnePlace() {
+        let timer = page(named: "Timer").id
+        model.shiftPage(timer, by: -1)
+        #expect(store.layout.pages.map(\.name) == ["Home", "Shelf", "Timer", "Clipboard"])
+        model.shiftPage(store.layout.pages[0].id, by: -1)          // already first
+        #expect(store.layout.pages.map(\.name) == ["Home", "Shelf", "Timer", "Clipboard"])
+    }
+
+    @Test func suggestedAppsAreAddedByReference() throws {
+        model.addWidgetPage()
+        model.place(kind: .appShortcuts, size: .small, at: .origin)
+        let id = try #require(model.selectedWidget)
+        let safari = AppRef(bundleID: "com.apple.Safari", path: "/Applications/Safari.app", name: "Safari")
+        let notes = AppRef(bundleID: "com.apple.Notes", path: "/System/Applications/Notes.app", name: "Notes")
+        #expect(model.addApps(refs: [safari], to: id))
+        #expect(model.holds(safari, in: id))
+        #expect(!model.addApps(refs: [safari], to: id))          // already there
+        #expect(model.addApps(refs: [notes], to: id))
+        // A Small widget holds one: adding the second grew it.
+        #expect(widgets(on: model.selectedPage).first?.size == .wide)
     }
 
     @Test func galleryDropClampsOntoTheGrid() throws {
@@ -339,21 +437,6 @@ final class CustomizeModelTests {
         let battery = try #require(widgets(on: model.selectedPage).first { $0.kind == .battery })
         #expect(battery.position == GridPosition(column: 2, row: 0))
         #expect(model.message == nil)
-    }
-
-    @Test func moveKeepsTheGrabbedCellUnderThePointer() throws {
-        model.addWidgetPage()
-        model.drop(kind: .clock, at: GridPosition(column: 0, row: 0))
-        let clock = try #require(widgets(on: model.selectedPage).first)
-        #expect(clock.size == .wide)
-        // Grabbed by its right half (cell 1), dropped on column 2: origin 1.
-        model.hover(widget: clock.id, offset: GridPosition(column: 1, row: 0))
-        #expect(model.handleDrop("move:\(clock.id.uuidString)", at: GridPosition(column: 2, row: 0)))
-        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 1, row: 0))
-        // Grabbed by its left half: origin is the drop cell.
-        model.hover(widget: clock.id, offset: GridPosition(column: 0, row: 0))
-        #expect(model.handleDrop("move:\(clock.id.uuidString)", at: GridPosition(column: 2, row: 1)))
-        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
     }
 
     @Test func fullWidgetRefusesAppsButKeepsHiddenOnes() throws {
@@ -435,18 +518,19 @@ final class CustomizeModelTests {
 
     @Test func addPageMenuFollowsTheCap() {
         // Standard has a Shelf: 6 pages fit.
-        #expect(model.canAddWidgetPage)
+        #expect(model.canAddPage)
         model.addWidgetPage()
         model.addWidgetPage()
         #expect(store.layout.pages.count == 6)
-        #expect(!model.canAddWidgetPage)
+        #expect(!model.canAddPage)
 
-        // Without a Shelf page only 5 fit (the temporary Shelf makes 6),
-        // but the Shelf itself may come back.
+        // Without a Shelf widget only 5 fit (the temporary Shelf makes 6),
+        // but the Shelf itself may come back on a page with room.
         model.removePage(page(named: "Shelf").id)
         #expect(store.layout.pages.count == 5)
-        #expect(!model.canAddWidgetPage)
-        #expect(model.canAdd(.shelf))
+        #expect(!model.canAddPage)
+        model.selectPage(store.layout.pages[4].id)
+        #expect(model.canAdd(.shelf, size: .full))
         model.addWidgetPage()
         #expect(model.message == LayoutError.tooManyPages.message)
         #expect(store.layout.pages.count == 5)

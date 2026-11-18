@@ -103,6 +103,69 @@ enum WidgetGrid {
         return best?.position
     }
 
+    // MARK: Editing
+
+    /// What dropping `item` with its origin at `position` would do.
+    enum Placement: Equatable, Sendable {
+        /// The spot is free.
+        case move
+        /// The spot is held by exactly one widget that fits where `item` was:
+        /// it goes to `to`.
+        case swap(WidgetItem.ID, to: GridPosition)
+        /// Off the grid, over several widgets, or a swap that doesn't fit.
+        case blocked
+    }
+
+    /// Free → move. Over exactly one widget → swap when that widget fits at
+    /// `item`'s old origin (or, if not, at that origin clamped for its own
+    /// size) without overlapping `item` in its new place or anyone else.
+    /// Anything else is blocked.
+    static func placement(moving item: WidgetItem, to position: GridPosition, among items: [WidgetItem]) -> Placement {
+        guard position.column >= 0, position.row >= 0,
+              position.column <= columns - item.size.columns,
+              position.row <= rows - item.size.rows else { return .blocked }
+        let wanted = cells(size: item.size, at: position)
+        let hit = items.filter { $0.id != item.id && !wanted.isDisjoint(with: cells(of: $0)) }
+        if hit.isEmpty { return .move }
+        guard hit.count == 1, let other = hit.first else { return .blocked }
+        var moved = items.filter { $0.id != other.id }
+        if let i = moved.firstIndex(where: { $0.id == item.id }) { moved[i].position = position }
+        for candidate in [item.position, clampedOrigin(item.position, for: other.size)] {
+            if fits(other.size, at: candidate, among: moved) { return .swap(other.id, to: candidate) }
+        }
+        return .blocked
+    }
+
+    /// The grid origin nearest to a dragged widget's top-leading corner
+    /// `point` (container coordinates), clamped so `size` stays on the grid.
+    static func origin(near point: CGPoint, for size: WidgetSize, in container: CGSize, gap: CGFloat = 8) -> GridPosition {
+        let pitchX = (container.width + gap) / CGFloat(columns)
+        let pitchY = (container.height + gap) / CGFloat(rows)
+        func index(_ v: CGFloat, _ pitch: CGFloat) -> Int {
+            guard pitch > 0, v.isFinite else { return 0 }
+            return Int((v / pitch).rounded())
+        }
+        return clampedOrigin(GridPosition(column: index(point.x, pitchX), row: index(point.y, pitchY)), for: size)
+    }
+
+    /// The size of `kind` closest to a frame `width` x `height` (container
+    /// units) dragged out with the resize grip: by distance in cells, ties
+    /// to the smaller size.
+    static func nearestSize(of kind: WidgetKind, width: CGFloat, height: CGFloat, in container: CGSize, gap: CGFloat = 8) -> WidgetSize {
+        let pitchX = (container.width + gap) / CGFloat(columns)
+        let pitchY = (container.height + gap) / CGFloat(rows)
+        let c = pitchX > 0 ? (width + gap) / pitchX : 1
+        let r = pitchY > 0 ? (height + gap) / pitchY : 1
+        func distance(_ s: WidgetSize) -> CGFloat {
+            let dc = CGFloat(s.columns) - c, dr = CGFloat(s.rows) - r
+            return dc * dc + dr * dr
+        }
+        return kind.sizes.min { a, b in
+            let da = distance(a), db = distance(b)
+            return da == db ? a.area < b.area : da < db
+        } ?? .small
+    }
+
     /// Which of a widget's own cells lies under `point`, given in the
     /// widget's local coordinates (its frame laid out in `container`).
     /// (0, 0) is its top-leading cell.

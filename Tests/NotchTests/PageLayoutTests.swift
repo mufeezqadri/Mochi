@@ -5,28 +5,26 @@ import Testing
 
 @Suite struct PageLayoutTests {
     private func widgets(_ layout: PageLayout, _ id: Page.ID) -> [WidgetItem] {
-        guard let page = layout.pages.first(where: { $0.id == id }),
-              case .widgets(let items) = page.content else { return [] }
-        return items
+        layout.page(id)?.widgets ?? []
     }
 
     /// A layout with a single empty widget page.
     private func emptyPage() -> (PageLayout, Page.ID) {
-        var l = PageLayout(pages: [Page(id: UUID(), name: "A", symbol: "star", content: .widgets([]))])
-        let id = l.pages[0].id
-        l.pages[0].content = .widgets([])
-        return (l, id)
+        let l = PageLayout(pages: [Page(name: "A", symbol: "star")])
+        return (l, l.pages[0].id)
     }
 
     @Test func standardLayoutMatchesToday() {
         let l = PageLayout.standard
         #expect(l.pages.map(\.name) == ["Home", "Shelf", "Clipboard", "Timer"])
         #expect(l.pages.map(\.symbol) == ["sparkles", "tray.full.fill", "doc.on.clipboard.fill", "timer"])
-        guard case .widgets(let w) = l.pages[0].content else { Issue.record("Home must be widgets"); return }
+        let w = l.pages[0].widgets
         #expect(w.map(\.kind) == [.nowPlaying, .glance])
         #expect(w.map(\.size) == [.extraLarge, .tall])
         #expect(w.map(\.position) == [GridPosition(column: 0, row: 0), GridPosition(column: 3, row: 0)])
-        #expect(l.pages[1...].map(\.content) == [.feature(.shelf), .feature(.clipboard), .feature(.timer)])
+        // The old feature pages are now one Full widget each.
+        #expect(l.pages[1...].map { $0.widgets.map(\.kind) } == [[.shelf], [.clipboard], [.timer]])
+        #expect(l.pages[1...].allSatisfy { $0.widgets.map(\.size) == [.full] && $0.widgets[0].position == .origin })
     }
 
     @Test func standardIsStable() {
@@ -34,7 +32,7 @@ import Testing
     }
 
     @Test func sizesSpanCells() {
-        #expect(WidgetSize.allCases.map { [$0.columns, $0.rows] } == [[1, 1], [1, 2], [2, 1], [2, 2], [3, 2]])
+        #expect(WidgetSize.allCases.map { [$0.columns, $0.rows] } == [[1, 1], [1, 2], [2, 1], [2, 2], [3, 2], [4, 2]])
     }
 
     @Test func frameDividesContainer() {
@@ -63,13 +61,17 @@ import Testing
         #expect(LayoutError.pageFull.message == "This page is full. Remove or shrink a widget, or add a page.")
     }
 
-    @Test func rejectsMoveIntoNeighbour() throws {
+    @Test func moveIntoNeighbourSwapsOrIsRejected() throws {
         var (l, id) = emptyPage()
         let np = try l.addWidget(.nowPlaying, size: .large, at: GridPosition(column: 0, row: 0), to: id)
         let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
+        // Onto the Large widget: it fits where the clock was (pulled back
+        // onto the grid), so the two swap.
+        try l.moveWidget(clock, to: GridPosition(column: 1, row: 1))
+        #expect(widgets(l, id).first { $0.id == np }?.position == GridPosition(column: 2, row: 0))
+        try l.moveWidget(clock, to: GridPosition(column: 3, row: 0))
+        try l.moveWidget(np, to: .origin)
         let before = l
-        #expect(throws: LayoutError.doesNotFit) { try l.moveWidget(clock, to: GridPosition(column: 1, row: 1)) }
-        _ = np
         let wide = try l.addWidget(.nextEvent, size: .wide, at: GridPosition(column: 2, row: 1), to: id)
         #expect(throws: LayoutError.doesNotFit) { try l.moveWidget(wide, to: GridPosition(column: 3, row: 1)) }
         #expect(l != before)
@@ -192,16 +194,20 @@ import Testing
         #expect(WidgetGrid.origin(resizing: wide, to: .small, among: [wide]) == GridPosition(column: 2, row: 1))
     }
 
-    @Test func featureAtMostOnce() throws {
+    @Test func shelfAndClipboardAtMostOnce() throws {
         var l = PageLayout.standard
-        #expect(!l.canAdd(.shelf))
-        #expect(throws: LayoutError.featureAlreadyPresent) {
-            try l.addPage(name: "S", symbol: "tray", content: .feature(.shelf))
+        let home = try l.addPage(name: "X", symbol: "star")
+        for kind in [WidgetKind.shelf, .clipboard] {
+            #expect(!l.canAdd(kind))
+            #expect(throws: LayoutError.onlyOne(kind)) { try l.addWidget(kind, size: .large, to: home) }
         }
-        let shelf = try #require(l.pages.first { $0.content == .feature(.shelf) })
+        // Timers may repeat.
+        #expect(l.canAdd(.timer))
+        let shelf = try #require(l.page(containing: .shelf))
         try l.removePage(shelf.id)
         #expect(l.canAdd(.shelf))
-        _ = try l.addPage(name: "S", symbol: "tray", content: .feature(.shelf))
+        _ = try l.addWidget(.shelf, size: .large, to: home)
+        #expect(LayoutError.onlyOne(.shelf).message == "You already have a Shelf widget. Move that one instead.")
     }
 
     @Test func cannotRemoveLastPage() throws {
@@ -213,53 +219,52 @@ import Testing
 
     @Test func pageLimit() throws {
         var l = PageLayout.standard
-        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
-        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
+        _ = try l.addPage(name: "A", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B", symbol: "star", widgets: [])
         #expect(l.pages.count == PageLayout.maxPages)
         #expect(throws: LayoutError.tooManyPages) {
-            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+            try l.addPage(name: "C", symbol: "star", widgets: [])
         }
     }
 
-    /// The header has room for 6 tabs; without a Shelf page the temporary
-    /// Shelf may need one, so only 5 pages are allowed then.
+    /// The header has room for 6 tabs; without a Shelf widget the temporary
+    /// Shelf may need one, so only 5 pages may be added then.
     @Test func pageLimitLeavesRoomForTemporaryShelf() throws {
         var l = PageLayout.standard
         try l.removePage(l.pages[1].id)                       // Shelf
         #expect(l.pageLimit == PageLayout.maxPages - 1)
-        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
-        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
+        _ = try l.addPage(name: "A", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B", symbol: "star", widgets: [])
         #expect(l.pages.count == 5)
-        #expect(!l.canAddPage(.widgets([])))
+        #expect(!l.canAddPage)
         #expect(throws: LayoutError.tooManyPages) {
-            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+            try l.addPage(name: "C", symbol: "star", widgets: [])
         }
-        // The Shelf itself still fits: it makes 6 and there's no temporary one.
-        #expect(l.canAddPage(.feature(.shelf)))
-        _ = try l.addPage(name: "Shelf", symbol: "tray.full.fill", content: .feature(.shelf))
-        #expect(l.pages.count == PageLayout.maxPages)
+        // A Shelf widget on any page lifts the limit back to 6.
+        _ = try l.addWidget(.shelf, size: .full, to: l.pages[4].id)
         #expect(l.pageLimit == PageLayout.maxPages)
-        #expect(!l.canAddPage(.widgets([])))
+        _ = try l.addPage(name: "C", symbol: "star")
+        #expect(!l.canAddPage)
     }
 
     @Test func removingShelfFromFullLayoutIsAllowed() throws {
         var l = PageLayout.standard
-        _ = try l.addPage(name: "A", symbol: "star", content: .widgets([]))
-        _ = try l.addPage(name: "B", symbol: "star", content: .widgets([]))
-        let shelf = try #require(l.pages.first { $0.content == .feature(.shelf) })
+        _ = try l.addPage(name: "A", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B", symbol: "star", widgets: [])
+        let shelf = try #require(l.page(containing: .shelf))
         try l.removePage(shelf.id)
         #expect(l.pages.count == PageLayout.maxPages - 1)
         #expect(throws: LayoutError.tooManyPages) {
-            try l.addPage(name: "C", symbol: "star", content: .widgets([]))
+            try l.addPage(name: "C", symbol: "star", widgets: [])
         }
     }
 
-    @Test func normalizedCapsPagesWithoutShelf() {
-        let pages = (0..<7).map { Page(id: UUID(), name: "P\($0)", symbol: "star", content: .widgets([])) }
-        #expect(PageLayout(pages: pages).normalized().pages.count == PageLayout.maxPages - 1)
-        let withShelf = pages + [Page(id: UUID(), name: "S", symbol: "tray", content: .feature(.shelf))]
-        let n = PageLayout(pages: Array(withShelf.suffix(6))).normalized()
-        #expect(n.pages.count == PageLayout.maxPages)
+    /// Removing the Shelf widget from a six-page layout must not cost a
+    /// page on the next launch: the limit only applies to adding pages.
+    @Test func normalizedCapsPagesAtTheMaximumOnly() {
+        let pages = (0..<7).map { Page(name: "P\($0)", symbol: "star") }
+        #expect(PageLayout(pages: pages).normalized().pages.count == PageLayout.maxPages)
+        #expect(PageLayout(pages: Array(pages.prefix(6))).normalized().pages.count == PageLayout.maxPages)
     }
 
     @Test func cellAtPoint() {
@@ -322,9 +327,7 @@ import Testing
         try l.resizeWidget(w, to: .small)
         #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
         // Hand-edited: more than any size holds is cut to the largest limit.
-        guard case .widgets(var items) = l.pages[0].content else { Issue.record("widgets"); return }
-        items[0].apps = apps
-        l.pages[0].content = .widgets(items)
+        l.pages[0].widgets[0].apps = apps
         #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
     }
 
@@ -334,7 +337,7 @@ import Testing
         json["version"] = nil
         let decoded = try JSONDecoder().decode(PageLayout.self, from: JSONSerialization.data(withJSONObject: json))
         #expect(decoded.version == 1)
-        #expect(decoded == .standard)
+        #expect(decoded.pages == PageLayout.standard.pages)
     }
 
     @Test func normalizedRepairs() {
@@ -344,16 +347,20 @@ import Testing
         let keep = item(.nowPlaying, .large, 0, 0)
         let ai = item(.askAI, .small, 3, 0)
         let layout = PageLayout(pages: [
-            Page(id: UUID(), name: "W", symbol: "star", content: .widgets([
+            Page(name: "W", symbol: "star", widgets: [
                 keep, item(.clock, .small, 1, 1), item(.battery, .small, 4, 0), item(.battery, .small, Int.max, Int.max), item(.clock, .small, -1, 0), item(.nextEvent, .wide, 3, 1), ai,
-            ])),
-            Page(id: UUID(), name: "S1", symbol: "tray", content: .feature(.shelf)),
-            Page(id: UUID(), name: "S2", symbol: "tray", content: .feature(.shelf)),
+            ]),
+            Page.fullPage(id: UUID(), kind: .shelf, name: "S1"),
+            Page.fullPage(id: UUID(), kind: .shelf, name: "S2"),
+            Page(name: "W2", symbol: "star", widgets: [item(.clock, .full, 0, 0)]),
         ])
         let n = layout.normalized()
-        #expect(n.pages.map(\.name) == ["W", "S1"])
-        guard case .widgets(let w) = n.pages[0].content else { Issue.record("widgets"); return }
-        #expect(w == [keep, ai])
+        // A second Shelf is dropped (its page stays); an unsupported size too.
+        #expect(n.pages.map(\.name) == ["W", "S1", "S2", "W2"])
+        #expect(n.pages[0].widgets == [keep, ai])
+        #expect(n.pages[1].widgets.map(\.kind) == [.shelf])
+        #expect(n.pages[2].widgets.isEmpty)
+        #expect(n.pages[3].widgets.isEmpty)
         #expect(PageLayout(pages: []).normalized().pages.map(\.name) == PageLayout.standard.pages.map(\.name))
     }
 
@@ -363,8 +370,8 @@ import Testing
             WidgetItem(id: shared, kind: k, size: .small, position: GridPosition(column: 0, row: 0), apps: [])
         }
         let l = PageLayout(pages: [
-            Page(id: shared, name: "A", symbol: "star", content: .widgets([w(.clock)])),
-            Page(id: shared, name: "B", symbol: "star", content: .widgets([w(.battery)])),
+            Page(id: shared, name: "A", symbol: "star", widgets: [w(.clock)]),
+            Page(id: shared, name: "B", symbol: "star", widgets: [w(.battery)]),
         ]).normalized()
         #expect(l.pages.count == 2)
         #expect(l.pages[0].id == shared)
@@ -388,8 +395,7 @@ import Testing
         {"id":"00000000-0000-0000-0000-000000000003","kind":"clock","size":"small","position":{"column":1,"row":0},"apps":[]}]}}]}
         """
         let l = try JSONDecoder().decode(PageLayout.self, from: Data(json.utf8))
-        guard case .widgets(let w) = l.pages[0].content else { Issue.record("widgets"); return }
-        #expect(w.map(\.kind) == [.clock])
+        #expect(l.pages[0].widgets.map(\.kind) == [.clock])
         let standard = PageLayout.standard
         let round = try JSONDecoder().decode(PageLayout.self, from: JSONEncoder().encode(standard))
         #expect(round == standard)
@@ -398,11 +404,14 @@ import Testing
     @Test func temporaryShelfPage() {
         let p = Page.temporaryShelf()
         #expect(p.id == Page.temporaryShelfID)
-        #expect(p.name == "Shelf" && p.symbol == "tray.full.fill" && p.content == .feature(.shelf))
+        #expect(p.name == "Shelf" && p.symbol == "tray.full.fill")
+        #expect(p.widgets.map(\.kind) == [.shelf])
+        #expect(p.widgets.map(\.size) == [.full])
+        #expect(Page.temporaryShelf() == p)
     }
 
     @Test func standardHomeFrames() {
-        guard case .widgets(let w) = PageLayout.standard.pages[0].content else { return }
+        let w = PageLayout.standard.pages[0].widgets
         let c = CGSize(width: 588, height: 128)
         #expect(WidgetGrid.frame(for: w[0].size, at: w[0].position, in: c) == CGRect(x: 0, y: 0, width: 439, height: 128))
         #expect(WidgetGrid.frame(for: w[1].size, at: w[1].position, in: c) == CGRect(x: 447, y: 0, width: 141, height: 128))

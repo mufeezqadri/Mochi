@@ -186,8 +186,8 @@ final class NotchViewModel {
         bluetoothPeeks = defaults.bool(forKey: Keys.bluetooth)
         downloadPeeks = defaults.bool(forKey: Keys.downloads)
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
-        // Customize edits pages while the panel is closed: the next open
-        // starts on the first page instead of wherever a reorder left it.
+        // An edit while the panel is closed: the next open starts on the
+        // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in
             guard let self, !isExpanded else { return }
             resetToFirstPage()
@@ -305,8 +305,9 @@ final class NotchViewModel {
         return CGSize(width: notchSize.width + wings + 8 * 2, height: notchSize.height)
     }
 
+    /// The open panel. Edit mode adds the tray (gallery or inspector) below the page.
     var expandedSize: CGSize {
-        CGSize(width: 660, height: notchSize.height + 152)
+        CGSize(width: 660, height: notchSize.height + 152 + (isEditing ? NotchLayout.trayHeight : 0))
     }
 
     var currentSize: CGSize { isExpanded ? expandedSize : collapsedSize }
@@ -321,7 +322,7 @@ final class NotchViewModel {
         let pageTop = notchSize.height + NotchLayout.headerGap
         return CGSize(
             width: expandedSize.width - 2 * (expandedContentInset + NotchLayout.pageInset),
-            height: expandedSize.height - pageTop - NotchLayout.bottomInset
+            height: notchSize.height + 152 - pageTop - NotchLayout.bottomInset
         )
     }
 
@@ -357,34 +358,37 @@ final class NotchViewModel {
     // MARK: Pages
 
     /// The pages in the header: the layout's, plus a temporary Shelf while
-    /// the Shelf has no page of its own but holds files (or a drag summoned it).
+    /// no page holds a Shelf widget but the Shelf holds files (or a drag
+    /// summoned it). Edit mode shows only the layout's own pages.
     var visiblePages: [Page] {
         let pages = layout.layout.pages
-        let hasShelf = pages.contains { $0.content == .feature(.shelf) }
-        guard !hasShelf, !shelf.items.isEmpty || shelfSummoned else { return pages }
+        guard editor == nil, !layout.layout.contains(.shelf), !shelf.items.isEmpty || shelfSummoned else { return pages }
         return pages + [Page.temporaryShelf()]
     }
 
     /// Where the Now Playing artwork rests in the open panel: the first
     /// visible page's first Now Playing widget, if it has one. Elsewhere a
-    /// Now Playing widget keeps an empty artwork slot. The notch and the
-    /// Customize preview both follow this rule.
+    /// Now Playing widget keeps an empty artwork slot.
     var artworkWidget: (page: Page.ID, widget: WidgetItem)? {
         guard let first = visiblePages.first,
-              case .widgets(let items) = first.content,
-              let widget = items.first(where: { $0.kind == .nowPlaying }) else { return nil }
+              let widget = first.widgets.first(where: { $0.kind == .nowPlaying }) else { return nil }
         return (first.id, widget)
     }
 
     /// The page on screen: the selected one, or the first if it is gone.
     var currentPage: Page {
         let pages = visiblePages
-        return pages.first { $0.id == pageID } ?? pages[0]
+        let id = editor?.page?.id ?? pageID
+        return pages.first { $0.id == id } ?? pages[0]
     }
 
     /// Compares against `pageID`, not `currentPage`, so selecting the page
     /// shown as a fallback repairs a dangling `pageID`.
     func select(_ id: Page.ID) {
+        if let editor {
+            Theme.Motion.animate(Theme.Motion.gentle) { editor.selectPage(id) }
+            return
+        }
         guard id != pageID, visiblePages.contains(where: { $0.id == id }) else { return }
         Theme.Motion.animate(Theme.Motion.gentle) { pageID = id }
     }
@@ -402,7 +406,7 @@ final class NotchViewModel {
     /// one when the Shelf has no page.
     func selectShelf() {
         shelfSummoned = true
-        guard let shelfPage = visiblePages.first(where: { $0.content == .feature(.shelf) }) else { return }
+        guard let shelfPage = visiblePages.first(where: { $0.contains(.shelf) }) else { return }
         select(shelfPage.id)
     }
 
@@ -410,5 +414,51 @@ final class NotchViewModel {
     func resetToFirstPage() {
         shelfSummoned = false
         pageID = visiblePages[0].id
+    }
+
+    // MARK: Edit mode
+
+    /// Non-nil while widgets are being edited in the notch.
+    private(set) var editor: CustomizeModel?
+    var isEditing: Bool { editor != nil }
+    /// Called when edit mode starts or ends (the controller resizes the
+    /// window and keeps the panel open).
+    @ObservationIgnored var onEditingChange: ((Bool) -> Void)?
+    /// Set by the controller: lets the panel take the keyboard (renaming a page).
+    @ObservationIgnored var requestKeyboard: (() -> Void)?
+    /// Set by the controller: runs a modal panel (Choose… apps) above the
+    /// notch without edit mode ending when the click lands outside it.
+    @ObservationIgnored var presentModal: ((() -> Void) -> Void)?
+
+    /// Runs `body` (which shows a modal panel) through `presentModal`.
+    func runModal(_ body: () -> Void) {
+        if let presentModal { presentModal(body) } else { body() }
+    }
+
+    /// Starts edit mode on the page on screen (or the page holding `widget`,
+    /// selected). The temporary Shelf isn't part of the layout, so editing
+    /// from it starts on the first page.
+    func beginEditing(selecting widget: WidgetItem.ID? = nil) {
+        if let editor {
+            if let widget, let owner = layout.layout.page(of: widget) {
+                editor.selectPage(owner.id)
+                editor.select(widget: widget)
+            }
+            return
+        }
+        let session = CustomizeModel(store: layout, page: currentPage.id, widget: widget)
+        Theme.Motion.animate(Theme.Motion.flow) { editor = session }
+        onEditingChange?(true)
+    }
+
+    /// Ends edit mode, staying on the page that was being edited.
+    func endEditing() {
+        guard let editor else { return }
+        let page = editor.page?.id ?? pageID
+        Theme.Motion.animate(Theme.Motion.settle) {
+            self.editor = nil
+            pageID = page
+        }
+        onEditingChange?(false)
     }
 }

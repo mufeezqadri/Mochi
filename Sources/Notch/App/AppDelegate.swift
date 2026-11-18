@@ -9,7 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
-    private var customizeWindow: CustomizeWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Bind controller state into the model before the first reposition.
@@ -51,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let customizeItem = NSMenuItem(title: "Customize Notch…", action: #selector(showCustomize), keyEquivalent: ",")
+        let customizeItem = NSMenuItem(title: "Edit Widgets…", action: #selector(showCustomize), keyEquivalent: ",")
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
@@ -159,10 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Opens the notch in edit mode.
     @objc private func showCustomize() {
-        let window = customizeWindow ?? CustomizeWindowController(model: controller.model)
-        customizeWindow = window
-        window.show()
+        controller.edit()
     }
 
     @objc private func togglePanel() {

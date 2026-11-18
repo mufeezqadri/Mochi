@@ -3,6 +3,8 @@ import SwiftUI
 struct ClipboardView: View {
     let store: ClipboardStore
     let accent: Accent
+    /// The latest-transcript card takes 232 pt, so only the Full widget shows it.
+    var showsHero = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filter: ClipFilter = .all
 
@@ -44,7 +46,7 @@ struct ClipboardView: View {
 
     /// The newest transcript of the last day, unless an app filter hides its app.
     private var heroItem: ClipboardStore.Item? {
-        guard let latest = store.latestTranscript() else { return nil }
+        guard showsHero, let latest = store.latestTranscript() else { return nil }
         if case .app(let key) = filter, latest.source?.key != key { return nil }
         return latest
     }
