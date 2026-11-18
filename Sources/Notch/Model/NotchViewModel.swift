@@ -15,6 +15,8 @@ final class NotchViewModel {
         // Ongoing
         case media
         case timer
+        /// A screen recording is running, paused or saving.
+        case recording
         // Peeks
         case trackChange(String)
         case charging(Int)
@@ -36,6 +38,7 @@ final class NotchViewModel {
             case .download: 50
             case .trackChange: 40
             case .volume: 30
+            case .recording: 25
             case .timer: 20
             case .media: 10
             }
@@ -64,7 +67,7 @@ final class NotchViewModel {
         /// Same kind, ignoring payload (a volume peek may replace a volume peek).
         func isSameKind(as other: Activity) -> Bool {
             switch (self, other) {
-            case (.media, .media), (.timer, .timer), (.trackChange, .trackChange),
+            case (.media, .media), (.timer, .timer), (.recording, .recording), (.trackChange, .trackChange),
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
                  (.volume, .volume), (.device, .device), (.download, .download),
                  (.transcript, .transcript):
@@ -80,6 +83,7 @@ final class NotchViewModel {
             switch self {
             case .media: "media"
             case .timer: "timer"
+            case .recording: "recording"
             case .trackChange: "track"
             case .charging: "charging"
             case .lowBattery: "low"
@@ -128,6 +132,8 @@ final class NotchViewModel {
     let volume = VolumeService()
     let bluetooth = BluetoothService()
     let downloads = DownloadsWatcher()
+    /// Screen recording (setup, capture, the finished movie).
+    let recorder: RecorderModel
     /// The user's pages, in header order.
     let layout: LayoutStore
     /// Running dictation apps (launch/terminate notifications, no polling).
@@ -174,8 +180,10 @@ final class NotchViewModel {
     /// `defaults`, `pasteboard` and `calendarAccess` are injectable so tests
     /// never touch the user's settings, clipboard or calendar.
     init(defaults: UserDefaults = .standard, pasteboard: NSPasteboard = .general,
-         calendarAccess: CalendarService.Access? = nil) {
+         calendarAccess: CalendarService.Access? = nil, recorder: RecorderModel? = nil) {
         self.defaults = defaults
+        // Inert until a recording is set up: no permission is asked here.
+        self.recorder = recorder ?? Self.makeRecorder(defaults: defaults)
         let layout = LayoutStore(defaults: defaults)
         self.layout = layout
         pageID = layout.layout.pages[0].id
@@ -198,6 +206,17 @@ final class NotchViewModel {
         }
     }
     @ObservationIgnored private var pulseTask: Task<Void, Never>?
+
+    private static func makeRecorder(defaults: UserDefaults) -> RecorderModel {
+        #if DEBUG
+        if RecorderDebug.isDemo { return RecorderDebug.demoRecorder(defaults: defaults) }
+        #endif
+        return RecorderModel(
+            settings: RecorderSettings(defaults: defaults),
+            engine: ScreenCaptureEngine(),
+            permissions: LiveRecorderPermissions(defaults: defaults)
+        )
+    }
 
     func start() {
         nowPlaying.start()
@@ -265,8 +284,9 @@ final class NotchViewModel {
 
     // MARK: Derived state
 
-    /// The ongoing activity, if any: a timer outranks music.
+    /// The ongoing activity, if any: a recording outranks a timer, which outranks music.
     var ongoingActivity: Activity? {
+        if recorder.phase.isLive { return .recording }
         if timers.isActive { return .timer }
         if nowPlaying.isPlaying { return .media }
         return nil
@@ -299,6 +319,7 @@ final class NotchViewModel {
         case .media, .charging, .lowBattery: wingWidth
         case .volume: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
+        case .recording: max(wingWidth, 62)
         case .trackChange, .device, .download: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }

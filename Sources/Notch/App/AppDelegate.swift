@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let askGesture = ShortcutGesture()
     private let askItem = NSMenuItem(title: "Ask AI", action: #selector(askAI), keyEquivalent: "")
 
+    // Screen recording.
+    private lazy var recorder = RecorderController(notch: controller)
+    private let recordItem = NSMenuItem(title: "Record Screen…", action: #selector(recordScreen), keyEquivalent: "")
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Bind controller state into the model before the first reposition.
         let model = controller.model
@@ -37,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setUpAskAI(registerShortcut: !pillOnly)
         if !pillOnly {
             controller.show()
+            setUpRecorder()
             setUpStatusItem()
             hotKey.onPress = { [weak self] in self?.controller.toggle() }
             hotKey.register()
@@ -44,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
         if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
         if PillDebug.renderBall(model: pill.model) { NSApp.terminate(nil) }
+        _ = RecorderDebug.render(model: model)
         PillDebug.run(pill)
         #endif
 
@@ -58,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func screensChanged() {
         controller.reposition()
         pill.screensChanged()
+        recorder.screensChanged()
     }
 
     private func setUpStatusItem() {
@@ -77,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customizeItem.target = self
         menu.addItem(customizeItem)
         menu.addItem(.separator())
+
+        recordItem.target = self
+        updateRecordItem()
+        menu.addItem(recordItem)
 
         askItem.target = self
         updateAskItem()
@@ -111,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildPeeksMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            updateRecordItem()
         }
     }
 
@@ -209,6 +221,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pill.applyShortcut = { [weak self] new in
             guard let self else { return nil }
+            if new.sameKeys(as: recorder.recorder.settings.shortcut) {
+                return "\(new.display) starts a screen recording. Pick another."
+            }
             guard askHotKey.change(keyCode: new.keyCode, modifiers: new.modifiers) else {
                 return "\(new.display) is taken by macOS or another app. Try another."
             }
@@ -230,6 +245,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = shortcut.keyName
         askItem.keyEquivalent = name == "Space" ? " " : (name.count == 1 ? name.lowercased() : "")
         askItem.keyEquivalentModifierMask = HotKey.modifierFlags(shortcut.modifiers)
+    }
+
+    // MARK: Screen recording
+
+    private func setUpRecorder() {
+        recorder.pillShortcut = { [weak self] in self?.pillSettings.shortcut ?? .askAI }
+        recorder.onShortcutChange = { [weak self] in self?.updateRecordItem() }
+        recorder.install()
+    }
+
+    /// "Record Screen…", or "Stop Recording" while one runs, with the shortcut.
+    private func updateRecordItem() {
+        let model = recorder.recorder
+        recordItem.title = model.phase.isCapturing ? "Stop Recording" : "Record Screen…"
+        let shortcut = model.settings.shortcut
+        let name = shortcut.keyName
+        recordItem.keyEquivalent = name == "Space" ? " " : (name.count == 1 ? name.lowercased() : "")
+        recordItem.keyEquivalentModifierMask = HotKey.modifierFlags(shortcut.modifiers)
+    }
+
+    @objc private func recordScreen() {
+        recorder.menuChosen()
     }
 
     @objc private func askAI() {

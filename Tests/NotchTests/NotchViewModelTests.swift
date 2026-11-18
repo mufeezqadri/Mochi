@@ -9,7 +9,7 @@ struct ActivityTests {
     static let all: [Activity] = [
         .media, .timer, .trackChange("id"), .charging(80), .lowBattery(10), .timerDone,
         .volume(level: 0.5, muted: false), .device(name: "AirPods", symbol: "airpods", connected: true),
-        .download(URL(fileURLWithPath: "/tmp/x.zip")),
+        .download(URL(fileURLWithPath: "/tmp/x.zip")), .recording,
     ]
 
     @Test("Priority order: low battery > timer done > charging > device > download > track > volume > timer > media")

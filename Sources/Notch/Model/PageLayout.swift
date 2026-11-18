@@ -29,7 +29,7 @@ enum WidgetSize: String, CaseIterable, Codable, Hashable, Sendable {
 /// the gallery's order: Shelf & Clipboard leads the feature widgets so it
 /// reads as the obvious choice. Stored by raw value, so reordering is safe.
 enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
-    case nowPlaying, glance, clock, nextEvent, shelfAndClipboard, shelf, clipboard, timer, battery, appShortcuts, askAI
+    case nowPlaying, glance, clock, nextEvent, shelfAndClipboard, shelf, clipboard, timer, record, battery, appShortcuts, askAI
 
     var title: String {
         switch self {
@@ -38,6 +38,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .clock: "Clock"
         case .nextEvent: "Next Event"
         case .timer: "Timer"
+        case .record: "Record"
         case .battery: "Battery"
         case .appShortcuts: "App Shortcuts"
         case .shelf: "Shelf"
@@ -54,6 +55,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .clock: "clock.fill"
         case .nextEvent: "calendar"
         case .timer: "timer"
+        case .record: "record.circle"
         case .battery: "battery.100"
         case .appShortcuts: "square.grid.2x2.fill"
         case .shelf: "tray.full.fill"
@@ -71,6 +73,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .clock: "The time and day"
         case .nextEvent: "Your next event"
         case .timer: "Countdowns"
+        case .record: "Record your screen"
         case .battery: "Charge level"
         case .appShortcuts: "Open your apps"
         case .shelf: "Park files here"
@@ -88,6 +91,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .clock: [.small, .wide]
         case .nextEvent: [.wide]
         case .timer: [.small, .wide, .full]
+        case .record: [.small, .wide]
         case .battery: [.small]
         case .appShortcuts: [.small, .wide, .large]
         case .shelf: [.large, .extraLarge, .full]

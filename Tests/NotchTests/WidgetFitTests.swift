@@ -86,6 +86,19 @@ final class WidgetFitTests {
         }
     }
 
+    /// The Record widget in every state, with the longest time and shortcut.
+    @Test(arguments: [
+        RecordFaceState.ready(preparing: false), .ready(preparing: true),
+        .live(elapsed: 36_000, paused: false), .live(elapsed: 3_599, paused: true), .saving,
+    ])
+    func recordFacesFit(state: RecordFaceState) {
+        for size in WidgetKind.record.sizes {
+            let face = RecordWidgetFace(state: state, size: size, accent: model.accent, shortcut: "⌃⌥⇧⌘F12",
+                                        microphone: false, systemAudio: true, camera: true)
+            expectFits(face, in: size, "record \(state) \(size)")
+        }
+    }
+
     @Test func fullSizeIsTheWholePage() {
         #expect(cell(.full) == model.pageSize)
     }

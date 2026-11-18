@@ -429,6 +429,12 @@ struct CollapsedView: View {
                 )
             }
             .frame(width: 15, height: 15)
+        case .recording:
+            if model.recorder.phase == .finishing {
+                ProgressView().controlSize(.mini)
+            } else {
+                RecordingDot(paused: model.recorder.phase.isPaused, size: 8)
+            }
         case .timerDone:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 14, weight: .semibold))
@@ -465,6 +471,14 @@ struct CollapsedView: View {
             TrackPeekTitle(track: model.nowPlaying.track, accent: model.accent)
         case .timer:
             TimerWingDigits(service: model.timers, accent: model.accent)
+        case .recording:
+            if model.recorder.phase == .finishing {
+                Text("Saving")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                RecordingTimeText(recorder: model.recorder, font: Theme.wing)
+            }
         case .timerDone:
             Text("Done")
                 .font(Theme.wing)
@@ -702,10 +716,11 @@ enum HeaderMetrics {
 
     /// Width the tab group may take: beside the notch (it is centred in the
     /// panel), or on the island the whole row less the battery.
-    static func available(panelWidth: CGFloat, notchWidth: CGFloat, contentInset: CGFloat, island: Bool) -> CGFloat {
+    static func available(panelWidth: CGFloat, notchWidth: CGFloat, contentInset: CGFloat, island: Bool,
+                          reserve: CGFloat = batteryReserve) -> CGFloat {
         let leading = contentInset + NotchLayout.pageInset + headerPadding
         if island {
-            return panelWidth - 2 * leading - islandGap - batteryReserve
+            return panelWidth - 2 * leading - islandGap - reserve
         }
         return (panelWidth - notchWidth) / 2 - leading - notchGap
     }
@@ -734,7 +749,8 @@ private struct NotchHeader: View {
                 panelWidth: model.expandedSize.width,
                 notchWidth: model.notchSize.width,
                 contentInset: model.expandedContentInset,
-                island: model.isFloatingIsland
+                island: model.isFloatingIsland,
+                reserve: model.recorder.phase.isLive ? RecordingControls.reserve : HeaderMetrics.batteryReserve
             )
         )
     }
@@ -760,11 +776,18 @@ private struct NotchHeader: View {
                 }
             }
             Spacer(minLength: model.isFloatingIsland ? HeaderMetrics.islandGap : model.notchSize.width + 12)
-            GlyphButton(systemName: "square.grid.2x2", size: 11, tint: Theme.textTertiary, label: "Edit widgets") {
-                model.beginEditing()
+            if model.recorder.phase.isLive {
+                // While recording the header holds its controls.
+                RecordingControls(recorder: model.recorder, accent: model.accent,
+                                  onStop: { model.onRequestCollapse?() })
+                    .transition(.liquid(blur: 4, scale: 0.94, anchor: .trailing, offsetY: 0))
+            } else {
+                GlyphButton(systemName: "square.grid.2x2", size: 11, tint: Theme.textTertiary, label: "Edit widgets") {
+                    model.beginEditing()
+                }
+                .help("Edit widgets")
+                BatteryBadge(battery: model.battery)
             }
-            .help("Edit widgets")
-            BatteryBadge(battery: model.battery)
         }
         .padding(.horizontal, HeaderMetrics.headerPadding)
     }

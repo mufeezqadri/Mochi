@@ -46,6 +46,8 @@ final class KeyCatcher {
 struct ShortcutRecorder: View {
     let shortcut: Shortcut
     var accent: Accent
+    /// What Reset goes back to.
+    var defaultShortcut: Shortcut = .askAI
     /// Applies a new shortcut; returns a problem to show, or nil when it took.
     var apply: (Shortcut) -> String?
     /// Recording started or stopped (the global shortcut pauses meanwhile).
@@ -67,8 +69,8 @@ struct ShortcutRecorder: View {
                         .frame(minWidth: 96)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: recording))
-                if shortcut != .askAI, !recording {
-                    Button("Reset") { set(.askAI) }
+                if shortcut != defaultShortcut, !recording {
+                    Button("Reset") { set(defaultShortcut) }
                         .font(Theme.caption)
                         .foregroundStyle(Theme.textSecondary)
                         .buttonStyle(SurfaceButtonStyle(accent: accent))

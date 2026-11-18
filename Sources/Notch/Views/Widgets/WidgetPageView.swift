@@ -100,6 +100,9 @@ struct WidgetView: View {
             } else {
                 TimerWidget(service: model.timers, size: item.size, accent: model.accent)
             }
+        case .record:
+            RecordWidget(recorder: model.recorder, size: item.size, accent: model.accent,
+                         editing: model.isEditing, onOpen: { model.onRequestCollapse?() })
         case .battery: BatteryWidget(battery: model.battery, accent: model.accent)
         case .appShortcuts:
             AppShortcutsWidget(

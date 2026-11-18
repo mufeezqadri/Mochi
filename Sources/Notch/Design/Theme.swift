@@ -60,6 +60,8 @@ enum Theme {
     static let charging = Color(hex: 0x86D9B6)
     static let low = Color(hex: 0xEE8E82)
     static let warning = Color(hex: 0xE6C891)
+    /// Screen recording: a warm, calm red (the record button, the live dot).
+    static let record = Color(hex: 0xEE6A5E)
 
     // MARK: Type
 
