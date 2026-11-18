@@ -191,6 +191,20 @@ final class ScreenCaptureEngine: ScreenRecorderEngine {
             guard let window = content.windows.first(where: { $0.windowID == id }) else {
                 throw RecordingFailure.sourceUnavailable
             }
+            let kept = content.windows.filter { request.keepWindowIDs.contains($0.windowID) }
+            // With the camera on, a window-only filter can't show the bubble
+            // (another window), so record that window plus the bubble from
+            // its display, cropped to the window.
+            if !kept.isEmpty, let display = content.displays.first(where: { $0.frame.contains(CGPoint(x: window.frame.midX, y: window.frame.midY)) })
+                ?? content.displays.first(where: { $0.frame.intersects(window.frame) }) {
+                let filter = SCContentFilter(display: display, including: [window] + kept)
+                let scale = CGFloat(filter.pointPixelScale)
+                let bounds = CGRect(x: 0, y: 0, width: display.width, height: display.height)
+                let rect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+                    .intersection(bounds).integral
+                guard rect.width >= 16, rect.height >= 16 else { throw RecordingFailure.sourceUnavailable }
+                return (filter, CGSize(width: rect.width * scale, height: rect.height * scale), rect)
+            }
             let filter = SCContentFilter(desktopIndependentWindow: window)
             let scale = CGFloat(filter.pointPixelScale)
             return (filter, CGSize(width: filter.contentRect.width * scale, height: filter.contentRect.height * scale), nil)

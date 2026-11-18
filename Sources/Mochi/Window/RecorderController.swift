@@ -44,7 +44,11 @@ final class RecorderController {
         recorder.onChange = { [weak self] in self?.sync() }
         recorder.defaultDisplay = { Self.screenUnderPointer()?.displayID ?? CGMainDisplayID() }
         recorder.chooseArea = { [weak self] id in await self?.pickArea(on: id) }
-        recorder.keptWindows = { [weak self] in self?.bubble.windowID.map { [$0] } ?? [] }
+        recorder.keptWindows = { [weak self] in
+            guard let self else { return [] }
+            if case .window(let id)? = recorder.target { bubble.moveInside(windowID: id) }
+            return bubble.windowID.map { [$0] } ?? []
+        }
         recorder.onFinished = { [weak model = notch.model] result in
             model?.shelf.add([result.url])
         }
@@ -92,7 +96,11 @@ final class RecorderController {
     private func sync() {
         let phase = recorder.phase
         if phase == .setup && !recorder.isChoosingArea { showSetup() } else { close(&setupPanel) }
-        if case .countdown = phase { showCountdown() } else { close(&countdownPanel) }
+        if case .countdown = phase {
+            showCountdown()
+            // Window recordings: bring the face into the window before it starts.
+            if recorder.showsCamera, case .window(let id)? = recorder.target { bubble.moveInside(windowID: id) }
+        } else { close(&countdownPanel) }
         switch phase {
         case .done, .failed: showResult()
         default:

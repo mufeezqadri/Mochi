@@ -36,6 +36,23 @@ final class CameraBubble {
         panel?.orderFrontRegardless()
     }
 
+    /// Moves the bubble into the bottom-left corner of window `id` unless it
+    /// already overlaps it, so a window recording shows the face.
+    func moveInside(windowID id: CGWindowID) {
+        guard let panel,
+              let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              let dict = info[kCGWindowBounds as String] as? NSDictionary,
+              let cg = CGRect(dictionaryRepresentation: dict as CFDictionary),
+              let primary = NSScreen.screens.first else { return }
+        // Window-server bounds are top-left based; AppKit's are bottom-left.
+        let window = CGRect(x: cg.minX, y: primary.frame.maxY - cg.maxY, width: cg.width, height: cg.height)
+        let bubble = panel.frame
+        guard !window.contains(bubble) else { return }
+        let inset = min(Self.margin / 2, max(0, (window.width - bubble.width) / 2))
+        let origin = CGPoint(x: window.minX + inset, y: window.minY + inset)
+        panel.setFrameOrigin(origin)
+    }
+
     func hide() {
         panel?.orderOut(nil)
         stopSession()
