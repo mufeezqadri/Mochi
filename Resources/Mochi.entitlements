@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <!-- Hardened runtime blocks Apple Events unless this is declared. Needed for
-         the AppleScript fallback that controls Music and Spotify. Only applied
-         when signing with a Developer ID (scripts/make_dmg.sh). -->
+         the AppleScript fallback that controls Music and Spotify. Applied to
+         every certificate-signed build (scripts/bundle.sh), never ad-hoc. -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
     <!-- Hardened runtime blocks the microphone unless this is declared.

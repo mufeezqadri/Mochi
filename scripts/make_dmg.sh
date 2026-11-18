@@ -38,17 +38,8 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/
 DMG="build/Mochi-$VERSION.dmg"
 VOLNAME="Mochi"
 
-# --- Sign ---------------------------------------------------------------------
-# Re-sign inside-out (framework first, then the app) with the chosen identity.
-# Hardened runtime + a secure timestamp are what notarization requires.
-if [[ "$IDENTITY" != "-" ]]; then
-    if [[ -d "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" ]]; then
-        codesign --force --options runtime --timestamp --sign "$IDENTITY" \
-            "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
-    fi
-    codesign --force --options runtime --timestamp \
-        --entitlements Resources/Mochi.entitlements --sign "$IDENTITY" "$APP"
-fi
+# bundle.sh has signed everything inside out (Sparkle's helpers, the frameworks,
+# then the app) with MOCHI_SIGN_IDENTITY, hardened runtime and a timestamp.
 codesign --verify --deep --strict "$APP"
 
 # --- Stage --------------------------------------------------------------------

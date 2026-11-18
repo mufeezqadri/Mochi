@@ -40,5 +40,13 @@
     <string>Mochi turns what you say into text on this Mac while you hold the AI shortcut.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>SUFeedURL</key>
+    <string>https://github.com/mufeezqadri/mochi/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>Tu1N3TttJCL6rvb4+v/zXchnVj1umnu+6HnfSdeiJLU=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
 </dict>
 </plist>

@@ -18,12 +18,27 @@
 #                             so macOS treats each build as a new app and asks
 #                             again for the Keychain (Gemini key) and other
 #                             permissions; a real certificate keeps "Always Allow".
+#   MOCHI_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)"  distribution
+#                             signing (adds a secure timestamp, as notarization
+#                             needs). Wins over MOCHI_LOCAL_SIGN_IDENTITY. Set by
+#                             scripts/make_dmg.sh.
+# Certificate-signed builds use the hardened runtime and Resources/Mochi.entitlements,
+# as notarization requires (ad-hoc builds can't: see SIGN_FLAGS below).
 # The app was called Notch before; each NOTCH_* name still works as a fallback.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
-SIGN_ID="${MOCHI_LOCAL_SIGN_IDENTITY:-${NOTCH_LOCAL_SIGN_IDENTITY:--}}"
+DIST_ID="${MOCHI_SIGN_IDENTITY:-${NOTCH_SIGN_IDENTITY:-}}"
+[[ "$DIST_ID" == "-" ]] && DIST_ID=""
+SIGN_ID="${DIST_ID:-${MOCHI_LOCAL_SIGN_IDENTITY:-${NOTCH_LOCAL_SIGN_IDENTITY:--}}}"
+SIGN_FLAGS=(--force)
+# The hardened runtime only with a real certificate: it lets the app load only
+# frameworks from its own team, and an ad-hoc signature has no team, so an
+# ad-hoc build with it can't load Sparkle and quits at launch.
+[[ "$SIGN_ID" != "-" ]] && SIGN_FLAGS+=(--options runtime)
+[[ -n "$DIST_ID" ]] && SIGN_FLAGS+=(--timestamp)
+ENTITLEMENTS="Resources/Mochi.entitlements"
 SCRATCH="${MOCHI_SCRATCH_PATH:-${NOTCH_SCRATCH_PATH:-.build}}"
 SKIP_ADAPTER="${MOCHI_SKIP_ADAPTER:-${NOTCH_SKIP_ADAPTER:-0}}"
 if [[ "$CONFIG" == "release" ]]; then
@@ -60,11 +75,28 @@ if [[ "$SKIP_ADAPTER" != "1" ]] && "$ADAPTER_SRC/build.sh" "$ADAPTER_OUT"; then
     cp -R "$ADAPTER_OUT/MediaRemoteAdapter.framework" "$APP/Contents/Frameworks/"
     cp "$ADAPTER_SRC/bin/mediaremote-adapter.pl" "$ADAPTER_SRC/LICENSE" "$ADAPTER_SRC/VERSION" \
         "$APP/Contents/Resources/mediaremote-adapter/"
-    codesign --force --sign "$SIGN_ID" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" >/dev/null
+    codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" >/dev/null
 else
     echo "warning: MediaRemote adapter not bundled; now playing is limited to Music and Spotify" >&2
 fi
 
-codesign --force --sign "$SIGN_ID" "$APP" >/dev/null
+# Sparkle (automatic updates): SwiftPM puts the framework next to the binary.
+SPARKLE="$BIN_DIR/Sparkle.framework"
+if [[ ! -d "$SPARKLE" ]]; then
+    echo "error: $SPARKLE missing (run: swift package resolve)" >&2
+    exit 1
+fi
+mkdir -p "$APP/Contents/Frameworks"
+cp -R "$SPARKLE" "$APP/Contents/Frameworks/"
+# Inside out, as Sparkle's documentation sets out for re-signing.
+SP="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$SP/XPCServices/Installer.xpc" >/dev/null
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" --preserve-metadata=entitlements "$SP/XPCServices/Downloader.xpc" >/dev/null
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$SP/Autoupdate" >/dev/null
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$SP/Updater.app" >/dev/null
+codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework" >/dev/null
+
+codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "$SIGN_ID" "$APP" >/dev/null
+codesign --verify --deep --strict "$APP"
 
 echo "Built $APP ($CONFIG, $(lipo -archs "$APP/Contents/MacOS/Mochi"))"

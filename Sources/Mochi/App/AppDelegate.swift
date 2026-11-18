@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var recorder = RecorderController(notch: controller)
     private let recordItem = NSMenuItem(title: "Record Screen…", action: #selector(recordScreen), keyEquivalent: "")
 
+    // Updates.
+    private let updater = Updater()
+
     func applicationWillTerminate(_ notification: Notification) {
         // The last changes, in case macOS's preferences service didn't keep them.
         settingsBackup.flush()
@@ -51,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setUpStatusItem()
             hotKey.onPress = { [weak self] in self?.controller.toggle() }
             hotKey.register()
+            updater.start()
         }
         #if DEBUG
         if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
@@ -116,6 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
+        if updater.isAvailable {
+            let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(Updater.checkForUpdates(_:)), keyEquivalent: "")
+            updateItem.target = updater
+            menu.addItem(updateItem)
+        }
         let aboutItem = NSMenuItem(title: "About Mochi", action: #selector(showAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
