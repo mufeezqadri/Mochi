@@ -7,7 +7,7 @@ release:
 	./scripts/bundle.sh release
 
 run: build stop
-	open build/Notch.app
+	open build/Mochi.app
 
 test:
 	swift test
@@ -20,7 +20,7 @@ version:
 	./scripts/set_version.sh $(V)
 
 stop:
-	-pkill -x Notch
+	-pkill -x Mochi
 
 clean:
 	rm -rf .build build

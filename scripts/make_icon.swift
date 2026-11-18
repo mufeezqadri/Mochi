@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Renders the Notch app icon and packs it into an .icns.
+// Renders the Mochi app icon and packs it into an .icns.
 //
 //   swift scripts/make_icon.swift Resources
 //

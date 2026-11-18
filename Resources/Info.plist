@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Notch</string>
+    <string>Mochi</string>
     <key>CFBundleDisplayName</key>
-    <string>Notch</string>
+    <string>Mochi</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.mufeezqadri.notch</string>
+    <string>io.github.mufeezqadri.mochi</string>
     <key>CFBundleExecutable</key>
-    <string>Notch</string>
+    <string>Mochi</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -25,19 +25,19 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Notch uses this to show and control Music and Spotify when system-wide now playing is unavailable.</string>
+    <string>Mochi uses this to show and control Music and Spotify when system-wide now playing is unavailable.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Notch shows a brief peek when your headphones or AirPods connect.</string>
+    <string>Mochi shows a brief peek when your headphones or AirPods connect.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Notch shows a brief peek when a download finishes.</string>
+    <string>Mochi shows a brief peek when a download finishes.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Notch shows your next calendar event.</string>
+    <string>Mochi shows your next calendar event.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Notch listens while you hold the AI shortcut, so you can ask a question by voice, and records your voice in screen recordings when you turn the microphone on.</string>
+    <string>Mochi listens while you hold the AI shortcut, so you can ask a question by voice, and records your voice in screen recordings when you turn the microphone on.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Notch shows your camera in a round bubble on screen, so it appears in your screen recordings, when you turn the camera bubble on.</string>
+    <string>Mochi shows your camera in a round bubble on screen, so it appears in your screen recordings, when you turn the camera bubble on.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Notch turns what you say into text on this Mac while you hold the AI shortcut.</string>
+    <string>Mochi turns what you say into text on this Mac while you hold the AI shortcut.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

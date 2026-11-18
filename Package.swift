@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "Notch",
+    name: "Mochi",
     platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
-            name: "Notch",
-            path: "Sources/Notch"
+            name: "Mochi",
+            path: "Sources/Mochi"
         ),
         .testTarget(
-            name: "NotchTests",
-            dependencies: ["Notch"],
-            path: "Tests/NotchTests"
+            name: "MochiTests",
+            dependencies: ["Mochi"],
+            path: "Tests/MochiTests"
         ),
     ]
 )

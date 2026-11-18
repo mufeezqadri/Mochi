@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Swift package and wraps the binary in build/Notch.app, together
+# Builds the Swift package and wraps the binary in build/Mochi.app, together
 # with the MediaRemote adapter (universal now playing):
 #
 #   Contents/Frameworks/MediaRemoteAdapter.framework        loaded by /usr/bin/perl, never linked
@@ -7,27 +7,29 @@
 #   Contents/Resources/mediaremote-adapter/LICENSE, VERSION (BSD-3-Clause notice)
 #
 # Usage: scripts/bundle.sh [debug|release]
-#   NOTCH_SCRATCH_PATH=<dir>  use a different SwiftPM scratch path (default .build)
-#   NOTCH_SKIP_ADAPTER=1      leave the adapter out (Notch falls back to AppleScript)
-#   NOTCH_ARCHS="arm64 x86_64"  architectures to build. Release defaults to both
+#   MOCHI_SCRATCH_PATH=<dir>  use a different SwiftPM scratch path (default .build)
+#   MOCHI_SKIP_ADAPTER=1      leave the adapter out (Mochi falls back to AppleScript)
+#   MOCHI_ARCHS="arm64 x86_64"  architectures to build. Release defaults to both
 #                             (a universal binary for Apple silicon and Intel);
 #                             debug defaults to this Mac's own, which is faster.
-#   NOTCH_LOCAL_SIGN_IDENTITY=<identity or SHA-1>  sign with this certificate
+#   MOCHI_LOCAL_SIGN_IDENTITY=<identity or SHA-1>  sign with this certificate
 #                             instead of ad-hoc (e.g. a free "Apple Development"
 #                             one). An ad-hoc signature changes with every build,
 #                             so macOS treats each build as a new app and asks
 #                             again for the Keychain (Gemini key) and other
 #                             permissions; a real certificate keeps "Always Allow".
+# The app was called Notch before; each NOTCH_* name still works as a fallback.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
-SIGN_ID="${NOTCH_LOCAL_SIGN_IDENTITY:--}"
-SCRATCH="${NOTCH_SCRATCH_PATH:-.build}"
+SIGN_ID="${MOCHI_LOCAL_SIGN_IDENTITY:-${NOTCH_LOCAL_SIGN_IDENTITY:--}}"
+SCRATCH="${MOCHI_SCRATCH_PATH:-${NOTCH_SCRATCH_PATH:-.build}}"
+SKIP_ADAPTER="${MOCHI_SKIP_ADAPTER:-${NOTCH_SKIP_ADAPTER:-0}}"
 if [[ "$CONFIG" == "release" ]]; then
-    ARCHS="${NOTCH_ARCHS:-arm64 x86_64}"
+    ARCHS="${MOCHI_ARCHS:-${NOTCH_ARCHS:-arm64 x86_64}}"
 else
-    ARCHS="${NOTCH_ARCHS:-}"
+    ARCHS="${MOCHI_ARCHS:-${NOTCH_ARCHS:-}}"
 fi
 ARCH_FLAGS=()
 for arch in $ARCHS; do ARCH_FLAGS+=(--arch "$arch"); done
@@ -36,10 +38,10 @@ for arch in $ARCHS; do ARCH_FLAGS+=(--arch "$arch"); done
 swift build -c "$CONFIG" --scratch-path "$SCRATCH" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
 BIN_DIR="$(swift build -c "$CONFIG" --scratch-path "$SCRATCH" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
-APP="build/Notch.app"
+APP="build/Mochi.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/Notch" "$APP/Contents/MacOS/Notch"
+cp "$BIN_DIR/Mochi" "$APP/Contents/MacOS/Mochi"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # App icon (regenerate with: swift scripts/make_icon.swift Resources).
 if [[ -f Resources/AppIcon.icns ]]; then
@@ -49,10 +51,10 @@ else
 fi
 
 # MediaRemote adapter. A failure here must not break the app build: without
-# the adapter Notch still works through AppleScript (Music and Spotify).
+# the adapter Mochi still works through AppleScript (Music and Spotify).
 ADAPTER_SRC="Vendor/mediaremote-adapter"
 ADAPTER_OUT="$SCRATCH/mediaremote-adapter"
-if [[ "${NOTCH_SKIP_ADAPTER:-0}" != "1" ]] && "$ADAPTER_SRC/build.sh" "$ADAPTER_OUT"; then
+if [[ "$SKIP_ADAPTER" != "1" ]] && "$ADAPTER_SRC/build.sh" "$ADAPTER_OUT"; then
     mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources/mediaremote-adapter"
     # -R keeps the framework's symlinks (Versions/Current) intact.
     cp -R "$ADAPTER_OUT/MediaRemoteAdapter.framework" "$APP/Contents/Frameworks/"
@@ -65,4 +67,4 @@ fi
 
 codesign --force --sign "$SIGN_ID" "$APP" >/dev/null
 
-echo "Built $APP ($CONFIG, $(lipo -archs "$APP/Contents/MacOS/Notch"))"
+echo "Built $APP ($CONFIG, $(lipo -archs "$APP/Contents/MacOS/Mochi"))"

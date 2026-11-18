@@ -1,0 +1,314 @@
+import AppKit
+import ServiceManagement
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let controller = NotchController()
+    private let hotKey = HotKey.toggleNotch()
+    private var statusItem: NSStatusItem?
+    private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    private let displayMenu = NSMenu(title: "Display")
+    private let peeksMenu = NSMenu(title: "Peeks")
+
+    // The AI pill.
+    private let pillSettings = PillSettings()
+    private lazy var pill = PillController(model: PillModel(settings: pillSettings, listener: LiveSpeechListener()))
+    private lazy var askHotKey = HotKey(keyCode: pillSettings.shortcut.keyCode, modifiers: pillSettings.shortcut.modifiers)
+    private let askGesture = ShortcutGesture()
+    private let askItem = NSMenuItem(title: "Ask AI", action: #selector(askAI), keyEquivalent: "")
+
+    // Screen recording.
+    private lazy var recorder = RecorderController(notch: controller)
+    private let recordItem = NSMenuItem(title: "Record Screen…", action: #selector(recordScreen), keyEquivalent: "")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Bind controller state into the model before the first reposition.
+        let model = controller.model
+        controller.onTabSwipe = { [weak model] in model?.switchPage(by: $0) }
+        controller.onGeometryChange = { [weak model] geometry in
+            guard let model, model.isFloatingIsland != geometry.isFloatingIsland else { return }
+            Theme.Motion.animate(Theme.Motion.settle) { model.isFloatingIsland = geometry.isFloatingIsland }
+        }
+        controller.onSuppressionChange = { [weak model] in model?.isSuppressed = $0 }
+        MainMenu.install()
+        #if DEBUG
+        // Debug: `NOTCH_NO_ISLAND=1` runs only the AI pill (no island, status
+        // item or hot keys), so it can't get in the way of another Mochi.
+        let pillOnly = ProcessInfo.processInfo.environment["NOTCH_NO_ISLAND"] == "1"
+        #else
+        let pillOnly = false
+        #endif
+        setUpAskAI(registerShortcut: !pillOnly)
+        if !pillOnly {
+            controller.show()
+            setUpRecorder()
+            setUpStatusItem()
+            hotKey.onPress = { [weak self] in self?.controller.toggle() }
+            hotKey.register()
+        }
+        #if DEBUG
+        if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
+        if PillDebug.renderBall(model: pill.model) { NSApp.terminate(nil) }
+        _ = RecorderDebug.render(model: model)
+        PillDebug.run(pill)
+        #endif
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+    }
+
+    @objc private func screensChanged() {
+        controller.reposition()
+        pill.screensChanged()
+        recorder.screensChanged()
+    }
+
+    private func setUpStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Mochi")
+
+        let menu = NSMenu()
+        menu.delegate = self
+
+        let toggleItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: hotKey.keyEquivalent)
+        toggleItem.keyEquivalentModifierMask = hotKey.keyEquivalentModifierMask
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        let customizeItem = NSMenuItem(title: "Edit Widgets…", action: #selector(editWidgets), keyEquivalent: ",")
+        customizeItem.keyEquivalentModifierMask = .command
+        customizeItem.target = self
+        menu.addItem(customizeItem)
+        menu.addItem(.separator())
+
+        recordItem.target = self
+        updateRecordItem()
+        menu.addItem(recordItem)
+
+        askItem.target = self
+        updateAskItem()
+        menu.addItem(askItem)
+        let aiSettingsItem = NSMenuItem(title: "AI Settings…", action: #selector(openAISettings), keyEquivalent: "")
+        aiSettingsItem.target = self
+        menu.addItem(aiSettingsItem)
+        menu.addItem(.separator())
+
+        let displayItem = NSMenuItem(title: "Display", action: nil, keyEquivalent: "")
+        displayMenu.delegate = self
+        displayItem.submenu = displayMenu
+        menu.addItem(displayItem)
+
+        let peeksItem = NSMenuItem(title: "Peeks", action: nil, keyEquivalent: "")
+        peeksMenu.delegate = self
+        peeksItem.submenu = peeksMenu
+        menu.addItem(peeksItem)
+
+        loginItem.target = self
+        menu.addItem(loginItem)
+        menu.addItem(.separator())
+        let aboutItem = NSMenuItem(title: "About Mochi", action: #selector(showAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
+        menu.addItem(NSMenuItem(title: "Quit Mochi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === displayMenu {
+            rebuildDisplayMenu()
+        } else if menu === peeksMenu {
+            rebuildPeeksMenu()
+        } else {
+            loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            updateRecordItem()
+        }
+    }
+
+    // MARK: Display picker
+
+    private func rebuildDisplayMenu() {
+        displayMenu.removeAllItems()
+        let current = DisplayPreference.current
+        let screens = NSScreen.screens
+        let chosenIsConnected: Bool = {
+            guard case .display(let id) = current else { return false }
+            return screens.contains { $0.displayUUID == id }
+        }()
+
+        let automatic = NSMenuItem(title: "Automatic", action: #selector(chooseDisplay(_:)), keyEquivalent: "")
+        automatic.target = self
+        automatic.representedObject = nil
+        automatic.state = (current == .automatic || !chosenIsConnected) ? .on : .off
+        automatic.toolTip = "Prefer the built-in display with a notch"
+        displayMenu.addItem(automatic)
+        displayMenu.addItem(.separator())
+
+        for screen in screens {
+            guard let id = screen.displayUUID else { continue }
+            var title = screen.localizedName
+            if screen.safeAreaInsets.top > 0 { title += " (Notch)" }
+            let item = NSMenuItem(title: title, action: #selector(chooseDisplay(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            item.state = current == .display(id) ? .on : .off
+            displayMenu.addItem(item)
+        }
+    }
+
+    @objc private func chooseDisplay(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String {
+            DisplayPreference.current = .display(id)
+        } else {
+            DisplayPreference.current = .automatic
+        }
+        controller.reposition()
+    }
+
+    // MARK: Peeks
+
+    private enum Peek: Int {
+        case volume, bluetooth, downloads
+    }
+
+    private func rebuildPeeksMenu() {
+        peeksMenu.removeAllItems()
+        let model = controller.model
+        let rows: [(Peek, String, Bool, String)] = [
+            (.volume, "Volume", model.volumePeeks, "A brief level bar when the volume changes"),
+            (.bluetooth, "Headphones Connected", model.bluetoothPeeks, "Asks for Bluetooth access the first time"),
+            (.downloads, "Download Finished", model.downloadPeeks, "Asks for access to Downloads the first time"),
+        ]
+        for (peek, title, on, tip) in rows {
+            let item = NSMenuItem(title: title, action: #selector(togglePeek(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = peek.rawValue
+            item.state = on ? .on : .off
+            item.toolTip = tip
+            peeksMenu.addItem(item)
+        }
+    }
+
+    @objc private func togglePeek(_ sender: NSMenuItem) {
+        let model = controller.model
+        switch Peek(rawValue: sender.tag) {
+        case .volume: model.volumePeeks.toggle()
+        case .bluetooth: model.bluetoothPeeks.toggle()
+        case .downloads: model.downloadPeeks.toggle()
+        case nil: break
+        }
+    }
+
+    // MARK: AI pill
+
+    /// The pill's shortcut (tap to type, hold to talk), the Ask AI widget and
+    /// the settings' shortcut recorder.
+    private func setUpAskAI(registerShortcut: Bool) {
+        let model = controller.model
+        model.askAIShortcut = pillSettings.shortcut.display
+        model.onAskAI = { [weak self] in
+            self?.controller.model.onRequestCollapse?()
+            self?.pill.present(focus: true)
+        }
+        askGesture.onTap = { [weak self] in self?.pill.tap() }
+        askGesture.onHoldBegan = { [weak self] in self?.pill.holdBegan() }
+        askGesture.onHoldEnded = { [weak self] in self?.pill.holdEnded() }
+        askHotKey.onPress = { [weak self] in self?.askGesture.pressed() }
+        askHotKey.onRelease = { [weak self] in self?.askGesture.released() }
+        if registerShortcut, !askHotKey.register() {
+            pill.shortcutProblem = "\(pillSettings.shortcut.display) is already used by another app. Pick another shortcut."
+        }
+        pill.applyShortcut = { [weak self] new in
+            guard let self else { return nil }
+            if new.sameKeys(as: recorder.recorder.settings.shortcut) {
+                return "\(new.display) starts a screen recording. Pick another."
+            }
+            guard askHotKey.change(keyCode: new.keyCode, modifiers: new.modifiers) else {
+                return "\(new.display) is taken by macOS or another app. Try another."
+            }
+            pillSettings.shortcut = new
+            controller.model.askAIShortcut = new.display
+            pill.shortcutProblem = nil
+            updateAskItem()
+            return nil
+        }
+        pill.pauseShortcut = { [weak self] paused in
+            guard let self else { return }
+            if paused { askHotKey.unregister() } else { askHotKey.register() }
+        }
+    }
+
+    /// Shows the shortcut beside Ask AI in the status menu.
+    private func updateAskItem() {
+        let shortcut = pillSettings.shortcut
+        let name = shortcut.keyName
+        askItem.keyEquivalent = name == "Space" ? " " : (name.count == 1 ? name.lowercased() : "")
+        askItem.keyEquivalentModifierMask = HotKey.modifierFlags(shortcut.modifiers)
+    }
+
+    // MARK: Screen recording
+
+    private func setUpRecorder() {
+        recorder.pillShortcut = { [weak self] in self?.pillSettings.shortcut ?? .askAI }
+        recorder.onShortcutChange = { [weak self] in self?.updateRecordItem() }
+        recorder.install()
+    }
+
+    /// "Record Screen…", or "Stop Recording" while one runs, with the shortcut.
+    private func updateRecordItem() {
+        let model = recorder.recorder
+        recordItem.title = model.phase.isCapturing ? "Stop Recording" : "Record Screen…"
+        let shortcut = model.settings.shortcut
+        let name = shortcut.keyName
+        recordItem.keyEquivalent = name == "Space" ? " " : (name.count == 1 ? name.lowercased() : "")
+        recordItem.keyEquivalentModifierMask = HotKey.modifierFlags(shortcut.modifiers)
+    }
+
+    @objc private func recordScreen() {
+        recorder.menuChosen()
+    }
+
+    @objc private func askAI() {
+        pill.present(focus: true)
+    }
+
+    @objc private func openAISettings() {
+        pill.openSettings()
+    }
+
+    /// Opens the notch in edit mode.
+    @objc private func editWidgets() {
+        controller.edit()
+    }
+
+    /// The standard About box (name, version and icon from Info.plist). The app
+    /// is an accessory, so it is brought forward first.
+    @objc private func showAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
+    @objc private func togglePanel() {
+        controller.toggle()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+}

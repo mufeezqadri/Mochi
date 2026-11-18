@@ -1,38 +1,42 @@
 #!/usr/bin/env bash
-# Builds a universal release Notch.app and packages it as build/Notch-<version>.dmg:
+# Builds a universal release Mochi.app and packages it as build/Mochi-<version>.dmg:
 # a styled drag-to-Applications window (background, icon layout, volume icon).
 #
 #   scripts/make_dmg.sh                       # ad-hoc signed (free, no Apple account)
 #
-#   NOTCH_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
-#   NOTCH_NOTARY_PROFILE=notch \
+#   MOCHI_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+#   MOCHI_NOTARY_PROFILE=mochi \
 #   scripts/make_dmg.sh                       # signed + notarized (paid Developer Program)
 #
-# NOTCH_SIGN_IDENTITY   codesign identity. Unset means ad-hoc ("-"): the app runs, but
+# MOCHI_SIGN_IDENTITY   codesign identity. Unset means ad-hoc ("-"): the app runs, but
 #                       on other Macs Gatekeeper blocks the first launch until the user
 #                       clicks Open Anyway in System Settings › Privacy & Security.
-# NOTCH_NOTARY_PROFILE  notarytool keychain profile, created once with
+# MOCHI_NOTARY_PROFILE  notarytool keychain profile, created once with
 #                       `xcrun notarytool store-credentials <name>`. Requires a
 #                       Developer ID identity. When set, the DMG is notarized and stapled.
-# NOTCH_DMG_PLAIN=1     skip the Finder window styling (it needs Finder automation
+# MOCHI_DMG_PLAIN=1     skip the Finder window styling (it needs Finder automation
 #                       permission for your terminal; the build falls back to plain
 #                       automatically if Finder can't be scripted).
+# The app bundle itself is built (and locally signed) by scripts/bundle.sh, so its
+# MOCHI_LOCAL_SIGN_IDENTITY etc. apply too. Every NOTCH_* name from when the app was
+# called Notch still works as a fallback.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-IDENTITY="${NOTCH_SIGN_IDENTITY:--}"
-NOTARY_PROFILE="${NOTCH_NOTARY_PROFILE:-}"
+IDENTITY="${MOCHI_SIGN_IDENTITY:-${NOTCH_SIGN_IDENTITY:--}}"
+NOTARY_PROFILE="${MOCHI_NOTARY_PROFILE:-${NOTCH_NOTARY_PROFILE:-}}"
+DMG_PLAIN="${MOCHI_DMG_PLAIN:-${NOTCH_DMG_PLAIN:-0}}"
 if [[ -n "$NOTARY_PROFILE" && "$IDENTITY" == "-" ]]; then
-    echo "error: NOTCH_NOTARY_PROFILE needs NOTCH_SIGN_IDENTITY set to a Developer ID Application identity" >&2
+    echo "error: MOCHI_NOTARY_PROFILE needs MOCHI_SIGN_IDENTITY set to a Developer ID Application identity" >&2
     exit 1
 fi
 
 ./scripts/bundle.sh release
 
-APP="build/Notch.app"
+APP="build/Mochi.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
-DMG="build/Notch-$VERSION.dmg"
-VOLNAME="Notch"
+DMG="build/Mochi-$VERSION.dmg"
+VOLNAME="Mochi"
 
 # --- Sign ---------------------------------------------------------------------
 # Re-sign inside-out (framework first, then the app) with the chosen identity.
@@ -43,7 +47,7 @@ if [[ "$IDENTITY" != "-" ]]; then
             "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
     fi
     codesign --force --options runtime --timestamp \
-        --entitlements Resources/Notch.entitlements --sign "$IDENTITY" "$APP"
+        --entitlements Resources/Mochi.entitlements --sign "$IDENTITY" "$APP"
 fi
 codesign --verify --deep --strict "$APP"
 
@@ -79,7 +83,7 @@ fi
 
 # Window layout. Coordinates match scripts/make_dmg_background.swift. The bounds
 # are 28pt taller than the 640x420 background to make room for the title bar.
-# Finder is addressed by the mount path, so another mounted "Notch" volume
+# Finder is addressed by the mount path, so another mounted "Mochi" volume
 # (an older DMG, say) can't be styled by mistake.
 style_window() {
     osascript <<EOF
@@ -96,7 +100,7 @@ tell application "Finder"
     set icon size of opts to 112
     set text size of opts to 13
     set background picture of opts to (POSIX file "$MOUNT/.background/background.tiff" as alias)
-    set position of item "Notch.app" of dmgFolder to {170, 200}
+    set position of item "Mochi.app" of dmgFolder to {170, 200}
     set position of item "Applications" of dmgFolder to {470, 200}
     update dmgFolder without registering applications
     delay 1
@@ -104,8 +108,8 @@ tell application "Finder"
 end tell
 EOF
 }
-if [[ "${NOTCH_DMG_PLAIN:-0}" == "1" ]]; then
-    echo "note: NOTCH_DMG_PLAIN=1, skipping window styling"
+if [[ "$DMG_PLAIN" == "1" ]]; then
+    echo "note: MOCHI_DMG_PLAIN=1, skipping window styling"
 elif ! style_window >/dev/null 2>"$WORK/finder.err"; then
     echo "warning: Finder could not style the DMG window, so it will open as a plain folder." >&2
     echo "         Allow your terminal to control Finder in System Settings › Privacy & Security ›" >&2
@@ -146,4 +150,4 @@ if [[ -n "$NOTARY_PROFILE" ]]; then
 elif [[ "$IDENTITY" != "-" ]]; then
     STATUS="signed with $IDENTITY, not notarized"
 fi
-echo "Built $DMG ($(du -h "$DMG" | cut -f1 | xargs); $(lipo -archs "$APP/Contents/MacOS/Notch"); $STATUS)"
+echo "Built $DMG ($(du -h "$DMG" | cut -f1 | xargs); $(lipo -archs "$APP/Contents/MacOS/Mochi"); $STATUS)"

@@ -87,10 +87,10 @@ func render(scale: CGFloat) -> Data {
     head.lineJoinStyle = .round
     head.stroke()
 
-    drawCentered("Drag Notch into Applications", font: rounded(19, .semibold),
+    drawCentered("Drag Mochi into Applications", font: rounded(19, .semibold),
                  color: color(0x2B2935), y: 46)
 
-    drawCentered("Opening it for the first time? If macOS says it can’t check Notch,",
+    drawCentered("Opening it for the first time? If macOS says it can’t check Mochi,",
                  font: rounded(11.5, .regular), color: color(0x6B6878), y: 352)
     drawCentered("open System Settings › Privacy & Security and click Open Anyway.",
                  font: rounded(11.5, .regular), color: color(0x6B6878), y: 370)
