@@ -43,11 +43,13 @@ struct NotchGeometryTests {
     }
 
     @Test("No notch (or no auxiliary areas): a slim floating pill", arguments: [
-        (CGFloat(24), CGFloat(22)), (25, 23), (30, 28), (44, 28),
+        (CGFloat(24), CGFloat(18)), (25, 19), (30, 24), (44, 24),
     ])
     func floatingPill(menuBar: CGFloat, height: CGFloat) {
         let none = NotchGeometry.notchSize(screenWidth: 1920, safeAreaTop: 0, auxiliaryLeft: nil, auxiliaryRight: nil, menuBarHeight: menuBar)
         #expect(none == CGSize(width: 156, height: height))
+        // It stays inside the menu bar.
+        #expect(NotchGeometry.floatingInset + none.height <= menuBar)
         // safe area without auxiliary areas also falls back
         let partial = NotchGeometry.notchSize(screenWidth: 1920, safeAreaTop: 32, auxiliaryLeft: nil, auxiliaryRight: nil, menuBarHeight: menuBar)
         #expect(partial.width == 156)

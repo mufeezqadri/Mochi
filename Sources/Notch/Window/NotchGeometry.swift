@@ -10,7 +10,7 @@ struct NotchGeometry {
     let screen: NSScreen
 
     /// Gap between the screen's top edge and a floating island.
-    static let floatingInset: CGFloat = 5
+    static let floatingInset: CGFloat = 3
 
     /// The screen the user picked in the Display menu, or (Automatic) the
     /// built-in display with a notch, falling back to the main screen.
@@ -68,7 +68,9 @@ struct NotchGeometry {
         if safeAreaTop > 0, let left = auxiliaryLeft, let right = auxiliaryRight {
             return CGSize(width: screenWidth - left.width - right.width, height: safeAreaTop)
         }
-        let height = min(max(menuBarHeight - 2, 22), 28)
+        // The floating island stays inside the menu bar, with the same small
+        // gap above and below it, so it never pokes out over windows.
+        let height = min(max(menuBarHeight - 2 * floatingInset, 18), 24)
         return CGSize(width: 156, height: height)
     }
 }
