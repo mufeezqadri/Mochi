@@ -226,7 +226,7 @@ final class CustomizeModelTests {
     @Test func appLimitMessagesNameTheReason() {
         #expect(CustomizeModel.appLimitMessage(8, largest: true) == "An App Shortcuts widget holds up to 8 apps.")
         #expect(CustomizeModel.appLimitMessage(1, largest: false)
-            == "This widget holds 1 app at this size, and the page has no room to make it bigger. Move or remove a widget next to it.")
+            == "It holds 1 app at this size and there's no room to make it bigger. Move or remove a widget beside it.")
         #expect(CustomizeModel.appLimitMessage(4, largest: false).contains("4 apps"))
     }
 

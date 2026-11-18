@@ -45,6 +45,11 @@ final class NotchController {
     private var pendingFade: Task<Void, Never>?
     private var pendingResize: Task<Void, Never>?
     private var isPresentingModal = false
+    /// The button went down outside the panel in edit mode (see `.leftMouseUp`).
+    private var editingClickOutside = false
+
+    /// The open panel in edit mode, with a little slack.
+    private var editingRect: CGRect { rect(model.expandedSize).insetBy(dx: -6, dy: -6) }
     private let fullscreen = FullscreenWatcher()
 
     /// Created once; reading `changeCount` per event allocates nothing.
@@ -295,13 +300,11 @@ final class NotchController {
         case .leftMouseDown:
             dragBaseline = dragPasteboard.changeCount
             isDraggingFile = false
-            // A click elsewhere finishes editing (not one in a modal panel
-            // the editor opened).
-            if model.isEditing, model.isExpanded, !isPresentingModal, NSApp.modalWindow == nil,
-               !rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
-                setExpanded(false)
-                return
-            }
+            // A click elsewhere finishes editing, but only once the button
+            // comes up without having dragged a file: dragging an app in
+            // from Finder starts outside the panel too.
+            editingClickOutside = model.isEditing && model.isExpanded && !isPresentingModal
+                && NSApp.modalWindow == nil && !editingRect.contains(NSEvent.mouseLocation)
             if stickyOpen, model.isExpanded,
                !rect(model.expandedSize).insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
                 setExpanded(false)
@@ -314,6 +317,14 @@ final class NotchController {
             }
         case .leftMouseUp:
             isDraggingFile = false
+            if editingClickOutside {
+                editingClickOutside = false
+                if model.isEditing, dragPasteboard.changeCount == dragBaseline,
+                   !editingRect.contains(NSEvent.mouseLocation) {
+                    setExpanded(false)
+                    return
+                }
+            }
         default:
             break
         }

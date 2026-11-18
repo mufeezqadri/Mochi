@@ -61,7 +61,9 @@ struct EditCanvas: View {
 
             ForEach(page.widgets) { item in
                 EditableWidget(model: model, editor: editor, item: item, container: size, drag: drag)
-                    .zIndex(drag.moving == item.id || drag.resizing == item.id ? 3 : 0)
+                    // A carried widget rides above its ghost; a resizing one
+                    // stays under it so the snapped size reads clearly.
+                    .zIndex(drag.moving == item.id ? 3 : (drag.resizing == item.id ? 1 : 0))
             }
 
             DropGhosts(drag: drag, items: page.widgets, container: size, accent: accent)
@@ -118,10 +120,6 @@ private struct DropGhosts: View {
             if let target = drag.target {
                 ghost(size: target.size, origin: target.origin, allowed: target.isAllowed,
                       symbol: target.isAllowed ? (isSwap(target) ? "arrow.left.arrow.right" : nil) : "nosign")
-                if case .swap(let other, let to) = target.placement, let partner = items.first(where: { $0.id == other }) {
-                    ghost(size: partner.size, origin: to, allowed: true, symbol: nil)
-                        .opacity(0.6)
-                }
             }
         }
         .frame(width: container.width, height: container.height, alignment: .topLeading)
@@ -166,7 +164,10 @@ private struct EditableWidget: View {
     @State private var appTargeted = false
 
     var body: some View {
-        let frame = WidgetGrid.frame(for: item.size, at: item.position, in: container, gap: Theme.grid)
+        // While another widget is dragged onto this one, this one already
+        // shows where the swap would send it.
+        let position = swapDestination ?? item.position
+        let frame = WidgetGrid.frame(for: item.size, at: position, in: container, gap: Theme.grid)
         let selected = editor.selectedWidget == item.id
         let lifted = drag.moving == item.id
         let accent = model.accent
@@ -186,6 +187,15 @@ private struct EditableWidget: View {
                     .onTapGesture { Theme.Motion.animate(Theme.Motion.ripple) { editor.select(widget: item.id) } }
                     .gesture(moveGesture)
             }
+            // Apps dragged in from Finder land on an App Shortcuts widget.
+            // (Before `.offset`, which moves the drawing but not the frame.)
+            .dropDestination(for: URL.self) { urls, _ in
+                guard item.kind == .appShortcuts else { return false }
+                let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
+                guard !apps.isEmpty else { return false }
+                editor.select(widget: item.id)
+                return Theme.Motion.animate(Theme.Motion.flow) { editor.addApps(apps, to: item.id) }
+            } isTargeted: { appTargeted = $0 && item.kind == .appShortcuts }
             .overlay(alignment: .topLeading) { removeButton }
             .overlay(alignment: .bottomTrailing) {
                 if selected, item.kind.sizes.count > 1, !lifted {
@@ -198,21 +208,20 @@ private struct EditableWidget: View {
                            seed: item.id.hashValue))
             .scaleEffect(lifted ? 1.03 : 1)
             .shadow(color: .black.opacity(lifted ? 0.5 : 0), radius: lifted ? 16 : 0, y: lifted ? 8 : 0)
-            .opacity(drag.resizing == item.id ? 0.6 : 1)
+            .opacity(drag.resizing == item.id ? 0.6 : (swapDestination != nil ? 0.75 : 1))
             .offset(x: frame.minX + offset.width, y: frame.minY + offset.height)
-            .dropDestination(for: URL.self) { urls, _ in
-                guard item.kind == .appShortcuts else { return false }
-                let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
-                guard !apps.isEmpty else { return false }
-                editor.select(widget: item.id)
-                return Theme.Motion.animate(Theme.Motion.flow) { editor.addApps(apps, to: item.id) }
-            } isTargeted: { appTargeted = $0 && item.kind == .appShortcuts }
+            .animation(Theme.Motion.flow, value: swapDestination)
             .liquidAnimation(Theme.Motion.ripple, value: selected)
             .liquidAnimation(Theme.Motion.press, value: lifted)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(item.kind.title), \(item.size.title)")
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
             .accessibilityAction(named: "Remove") { editor.remove(widget: item.id) }
+    }
+
+    private var swapDestination: GridPosition? {
+        guard case .swap(let other, let to)? = drag.target?.placement, other == item.id else { return nil }
+        return to
     }
 
     private var removeButton: some View {
@@ -316,16 +325,14 @@ private struct Sway: ViewModifier {
     let amplitude: Double
     let seed: Int
 
+    /// Always the same structure: switching it off by swapping views would
+    /// tear down a drag in progress on the widget (the resize grip's).
     func body(content: Content) -> some View {
-        if amplitude == 0 {
-            content
-        } else {
-            let duration = 0.15 + Double(abs(seed) % 5) * 0.012
-            content.phaseAnimator([false, true]) { view, phase in
-                view.rotationEffect(.degrees(phase ? amplitude : -amplitude))
-            } animation: { _ in
-                .easeInOut(duration: duration)
-            }
+        let duration = 0.15 + Double(abs(seed) % 5) * 0.012
+        content.phaseAnimator([false, true]) { view, phase in
+            view.rotationEffect(.degrees(phase ? amplitude : -amplitude))
+        } animation: { _ in
+            .easeInOut(duration: duration)
         }
     }
 }

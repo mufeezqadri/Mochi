@@ -10,13 +10,17 @@ import Testing
 @MainActor
 final class WidgetFitTests {
     let scratch = ScratchDefaults()
+    let pasteboard = makePrivatePasteboard()
     let model: NotchViewModel
 
     init() {
-        model = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
+        model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
     }
 
-    isolated deinit { scratch.tearDown() }
+    isolated deinit {
+        pasteboard.releaseGlobally()
+        scratch.tearDown()
+    }
 
     private func cell(_ size: WidgetSize) -> CGSize {
         WidgetGrid.frame(for: size, at: GridPosition(column: 0, row: 0), in: model.pageSize, gap: Theme.grid).size
@@ -79,6 +83,43 @@ final class WidgetFitTests {
         defer { model.timers.cancelAll() }
         for size in WidgetKind.timer.sizes {
             expectFits(widget(.timer, size), in: size, "running timer \(size)")
+        }
+    }
+
+    @Test func fullSizeIsTheWholePage() {
+        #expect(cell(.full) == model.pageSize)
+    }
+
+    /// The Shelf and the Clipboard measured holding things, not only empty.
+    @Test func filledShelfAndClipboardFit() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        let files = try (0..<4).map { n -> URL in
+            let url = dir.appendingPathComponent("A file with a long name \(n).txt")
+            try "x".write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        model.shelf.add(files)
+        for size in WidgetKind.shelf.sizes {
+            expectFits(widget(.shelf, size), in: size, "filled shelf \(size)")
+        }
+        for text in ["First clip", "https://example.com/a/long/link", "A third clip that runs on for a while"] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            model.clipboard.poll()
+        }
+        #expect(model.clipboard.items.count == 3)
+        for size in WidgetKind.clipboard.sizes {
+            expectFits(widget(.clipboard, size), in: size, "filled clipboard \(size)")
+        }
+    }
+
+    /// The gallery shows each kind at each size, App Shortcuts with sample apps.
+    @Test(arguments: WidgetKind.allCases.filter(\.isAvailable))
+    func galleryMiniaturesFit(kind: WidgetKind) {
+        for size in kind.sizes {
+            let view = WidgetView(model: model, item: Miniature.sample(kind, size), standIn: true)
+            expectFits(view, in: size, "gallery \(kind) \(size)")
         }
     }
 }

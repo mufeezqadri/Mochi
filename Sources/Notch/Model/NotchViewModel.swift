@@ -316,8 +316,9 @@ final class NotchViewModel {
     var expandedContentInset: CGFloat { isFloatingIsland ? 12 : Self.expandedTopRadius }
 
     /// The open panel's page area (design units), whether or not it is open:
-    /// the panel inside the corner and page insets, below the header. The
-    /// Customize preview uses it so it can't disagree with the notch.
+    /// the panel inside the corner and page insets, below the header. Edit
+    /// mode and the gallery lay widgets out on it too; the tray below
+    /// doesn't change it.
     var pageSize: CGSize {
         let pageTop = notchSize.height + NotchLayout.headerGap
         return CGSize(

@@ -35,6 +35,7 @@ struct EditTray: View {
             Label(message, systemImage: "exclamationmark.circle.fill")
                 .foregroundStyle(Theme.warning)
                 .modifier(StatusText())
+                .help(message)
                 .accessibilityAddTraits(.updatesFrequently)
         } else if editor.widget == nil, let note = editor.note {
             Label(note, systemImage: "tray")
@@ -125,7 +126,7 @@ private struct GalleryCard: View {
 
 /// A live, scaled-down widget at one size. Not a `Button`: a button tracks
 /// the mouse from down to up, which would swallow the drag.
-private struct Miniature: View {
+struct Miniature: View {
     static let scale: CGFloat = 0.4
     /// One ID for every sample widget (they are never stored).
     static let sampleID = UUID(uuidString: "5A3B1E00-0000-4000-8000-000000000000")!
@@ -148,7 +149,7 @@ private struct Miniature: View {
         let carried = drag.carry?.kind == kind && drag.carry?.size == size
         let s = Self.scale
         VStack(spacing: 3) {
-            WidgetView(model: model, item: WidgetItem(id: Self.sampleID, kind: kind, size: size, position: .origin), standIn: true)
+            WidgetView(model: model, item: Self.sample(kind, size), standIn: true)
                 .frame(width: full.width, height: full.height)
                 .allowsHitTesting(false)
                 .scaleEffect(s, anchor: .topLeading)
@@ -176,6 +177,24 @@ private struct Miniature: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { add() }
     }
+
+    /// The widget shown at `size`. App Shortcuts shows a few of the Mac's
+    /// own apps so its miniature says what it does.
+    static func sample(_ kind: WidgetKind, _ size: WidgetSize) -> WidgetItem {
+        let apps = kind == .appShortcuts ? Array(sampleApps.prefix(kind.appLimit(for: size))) : []
+        return WidgetItem(id: sampleID, kind: kind, size: size, position: .origin, apps: apps)
+    }
+
+    static let sampleApps: [AppRef] = [
+        ("com.apple.finder", "/System/Library/CoreServices/Finder.app", "Finder"),
+        ("com.apple.Safari", "/Applications/Safari.app", "Safari"),
+        ("com.apple.Notes", "/System/Applications/Notes.app", "Notes"),
+        ("com.apple.iCal", "/System/Applications/Calendar.app", "Calendar"),
+        ("com.apple.mail", "/System/Applications/Mail.app", "Mail"),
+        ("com.apple.Music", "/System/Applications/Music.app", "Music"),
+        ("com.apple.Photos", "/System/Applications/Photos.app", "Photos"),
+        ("com.apple.systempreferences", "/System/Applications/System Settings.app", "Settings"),
+    ].map { AppRef(bundleID: $0.0, path: $0.1, name: $0.2) }
 
     /// Why this size can't be added right now.
     private var reason: String {
@@ -238,8 +257,7 @@ struct GalleryDragPreview: View {
     var body: some View {
         if let carry = drag.carry {
             let full = WidgetGrid.frame(for: carry.size, at: .origin, in: model.pageSize, gap: Theme.grid).size
-            WidgetView(model: model, item: WidgetItem(id: UUID(uuidString: "5A3B1E00-0000-4000-8000-000000000001")!,
-                                                      kind: carry.kind, size: carry.size, position: .origin), standIn: true)
+            WidgetView(model: model, item: Miniature.sample(carry.kind, carry.size), standIn: true)
                 .frame(width: full.width, height: full.height)
                 .opacity(0.88)
                 .scaleEffect(drag.target == nil ? 0.92 : 1.0)
@@ -295,7 +313,7 @@ private struct WidgetInspector: View {
                     .help("Back to the widget gallery")
                 }
             }
-            .frame(width: 250, alignment: .leading)
+            .frame(width: 292, alignment: .leading)
 
             Rectangle().fill(accent.hairline).frame(width: 1).padding(.vertical, 2)
 

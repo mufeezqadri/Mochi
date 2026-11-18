@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let customizeItem = NSMenuItem(title: "Edit Widgets…", action: #selector(showCustomize), keyEquivalent: ",")
+        let customizeItem = NSMenuItem(title: "Edit Widgets…", action: #selector(editWidgets), keyEquivalent: ",")
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Opens the notch in edit mode.
-    @objc private func showCustomize() {
+    @objc private func editWidgets() {
         controller.edit()
     }
 

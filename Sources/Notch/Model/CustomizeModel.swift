@@ -225,7 +225,7 @@ final class CustomizeModel {
         let apps = "\(limit) app\(limit == 1 ? "" : "s")"
         return largest
             ? "An App Shortcuts widget holds up to \(apps)."
-            : "This widget holds \(apps) at this size, and the page has no room to make it bigger. Move or remove a widget next to it."
+            : "It holds \(apps) at this size and there's no room to make it bigger. Move or remove a widget beside it."
     }
 
     /// The size `item` takes to show `count` apps: its own when they fit,

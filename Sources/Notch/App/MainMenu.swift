@@ -2,8 +2,8 @@ import AppKit
 
 /// A minimal main menu. The app is an accessory (no menu bar of its own), so
 /// this is never shown, but it routes the standard key equivalents (⌘C/⌘V/⌘X/
-/// ⌘A/⌘Z, ⌘W, ⌘Q) to the first responder while the Customize window is key.
-/// The notch panel is non-activating and never key, so it can't receive them.
+/// ⌘A/⌘Z, ⌘W, ⌘Q) to the first responder while the notch panel is key (in edit
+/// mode, renaming a page).
 @MainActor
 enum MainMenu {
     static func install() {
