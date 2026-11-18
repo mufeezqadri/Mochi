@@ -68,6 +68,8 @@ final class NotchController {
     private var swipeX: CGFloat = 0
     private var swipeY: CGFloat = 0
     private var swipeFired = false
+    /// The current swipe began over a sideways strip (the clipboard).
+    private var swipeOnStrip = false
 
     /// Debug: `NOTCH_PIN_OPEN=1` keeps the panel open (for screenshots and design work).
     private let pinnedOpen = ProcessInfo.processInfo.environment["NOTCH_PIN_OPEN"] == "1"
@@ -281,8 +283,15 @@ final class NotchController {
             let dy = event.scrollingDeltaY
             let phase = event.phase
             let momentum = event.momentumPhase
+            let point = event.locationInWindow
+            let window = event.window
             MainActor.assumeIsolated {
-                self?.handleScroll(dx: dx, dy: dy, phase: phase, momentum: momentum, precise: precise)
+                guard let self else { return }
+                let overStrip = (window as? NotchPanel).map {
+                    $0 === self.panel && $0.sidewaysScrollView(at: point, overflowing: false) != nil
+                } ?? false
+                self.handleScroll(dx: dx, dy: dy, phase: phase, momentum: momentum, precise: precise,
+                                  overStrip: overStrip)
             }
             return event
         }) {
@@ -383,14 +392,19 @@ final class NotchController {
 
     // MARK: Swipe between pages
 
-    private func handleScroll(dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase, precise: Bool) {
+    private func handleScroll(dx: CGFloat, dy: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+                              precise: Bool, overStrip: Bool) {
         // In edit mode sideways scrolls belong to the gallery.
         guard model.isExpanded, !model.isEditing, precise, momentum.isEmpty else { return }
         if phase.contains(.began) || phase.contains(.mayBegin) {
             swipeX = 0
             swipeY = 0
             swipeFired = false
+            // A swipe that starts over a sideways strip (the clipboard)
+            // scrolls that strip, never the pages.
+            swipeOnStrip = overStrip
         }
+        if swipeOnStrip { return }
         swipeX += dx
         swipeY += dy
         if !swipeFired, abs(swipeX) > swipeThreshold, abs(swipeX) > abs(swipeY) * 1.6 {

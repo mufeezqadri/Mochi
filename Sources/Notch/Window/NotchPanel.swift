@@ -50,15 +50,18 @@ final class NotchPanel: NSPanel {
     }
 
     /// The strip under `point` (window coordinates) that scrolls only
-    /// sideways, like the widget gallery, or nil.
-    func sidewaysScrollView(at point: CGPoint) -> NSScrollView? {
+    /// sideways, like the widget gallery, or nil. With `overflowing: false`
+    /// a sideways strip counts even while everything in it fits (the
+    /// clipboard with a few items), so a swipe there still isn't a page swipe.
+    func sidewaysScrollView(at point: CGPoint, overflowing: Bool = true) -> NSScrollView? {
         guard let content = contentView else { return nil }
         let local = content.superview?.convert(point, from: nil) ?? point
         var view = content.hitTest(local)
         while let scroll = view?.enclosingScrollView {
             if let document = scroll.documentView {
                 let visible = scroll.contentView.bounds.size
-                if document.frame.width > visible.width + 1, document.frame.height <= visible.height + 1 {
+                let wide = !overflowing || document.frame.width > visible.width + 1
+                if wide, document.frame.height <= visible.height + 1 {
                     return scroll
                 }
             }

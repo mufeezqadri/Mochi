@@ -342,4 +342,27 @@ struct NotchPanelClickTests {
         // (An NSScrollView won't scroll from synthetic events under the test
         // runner, even sideways ones; the scrolling itself is checked live.)
     }
+
+    @Test("A sideways strip whose items all fit still counts for swipes (the clipboard with a few items)")
+    func shortStripCountsForSwipes() async throws {
+        let root = VStack(spacing: 0) {
+            Color.red.frame(width: 200, height: 50)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack { Color.blue.frame(width: 60, height: 40) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 50)
+        }
+        .frame(width: 200, height: 100)
+        let host = NotchHostingView(rootView: root)
+        let panel = makePanel(allowsKey: true, content: host)
+        defer { panel.orderOut(nil) }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        // Nothing to scroll, so the wheel isn't redirected…
+        #expect(panel.sidewaysScrollView(at: CGPoint(x: 50, y: 25)) == nil)
+        // …but a swipe there is still the strip's, not a page swipe.
+        #expect(panel.sidewaysScrollView(at: CGPoint(x: 50, y: 25), overflowing: false) != nil)
+        #expect(panel.sidewaysScrollView(at: CGPoint(x: 50, y: 75), overflowing: false) == nil)
+    }
 }
