@@ -173,3 +173,61 @@ struct AppSuggestionTests {
         #expect(list.map(\.name) == ["mail", "safari", "calendar"])
     }
 }
+
+@Suite("Gallery arrows")
+struct GalleryPagerTests {
+    /// Cards 150pt wide, 8pt apart, scrolled left by `offset`.
+    private func strip(_ count: Int, width: CGFloat = 150, offset: CGFloat = 0) -> [GalleryPager.Card<Int>] {
+        (0..<count).map { index in
+            let x = CGFloat(index) * (width + 8) - offset
+            return GalleryPager.Card(id: index, span: x...(x + width))
+        }
+    }
+
+    @Test("At the start: no back arrow; forward brings in the first card cut off")
+    func start() {
+        let cards = strip(8)
+        #expect(GalleryPager.back(cards, width: 600) == nil)
+        #expect(GalleryPager.forward(cards, width: 600) == 3)
+    }
+
+    @Test("At the end: no forward arrow; back brings in the last card cut off on the left")
+    func end() {
+        let total = CGFloat(8) * 158 - 8
+        let cards = strip(8, offset: total - 600)
+        #expect(GalleryPager.forward(cards, width: 600) == nil)
+        #expect(GalleryPager.back(cards, width: 600) == 4)
+    }
+
+    @Test("Everything fits: no arrows; unmeasured: no arrows")
+    func fits() {
+        #expect(GalleryPager.forward(strip(3), width: 600) == nil)
+        #expect(GalleryPager.back(strip(3), width: 600) == nil)
+        #expect(GalleryPager.forward(strip(8), width: 0) == nil)
+    }
+
+    @Test("A card wider than the strip at the leading edge: forward moves past it")
+    func wideCard() {
+        let cards = [
+            GalleryPager.Card(id: 0, span: 0...700),
+            GalleryPager.Card(id: 1, span: 708...858),
+        ]
+        #expect(GalleryPager.forward(cards, width: 600) == 1)
+    }
+
+    @Test("Paging forward until the end reaches every card")
+    func reachesEveryCard() {
+        let width: CGFloat = 600, step: CGFloat = 158
+        var offset: CGFloat = 0
+        let total = CGFloat(10) * step - 8
+        var seen = Set<Int>()
+        for _ in 0..<20 {
+            let cards = strip(10, offset: offset)
+            cards.filter { $0.span.lowerBound >= -2 && $0.span.upperBound <= width + 2 }.forEach { seen.insert($0.id) }
+            guard let next = GalleryPager.forward(cards, width: width) else { break }
+            // Scroll so `next` sits at the leading edge, clamped at the end.
+            offset = min(CGFloat(next) * step, total - width)
+        }
+        #expect(seen == Set(0..<10))
+    }
+}

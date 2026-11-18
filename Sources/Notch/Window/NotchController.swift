@@ -182,6 +182,9 @@ final class NotchController {
             pendingClose?.cancel()
             pendingClose = nil
             reposition()
+            // Take the keyboard now (Esc, hover in the gallery) without
+            // activating the app; `NotchPanel` also does this on any click.
+            panel?.makeKey()
         } else {
             if panel?.isKeyWindow == true { panel?.resignKey() }
             pendingResize = Task {

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 import Testing
 @testable import Notch
 
@@ -216,5 +217,129 @@ struct HotKeyTests {
         #expect(key.keyEquivalent == "")
         let none = HotKey(keyCode: 0, modifiers: 0)
         #expect(none.keyEquivalentModifierMask == [])
+    }
+}
+
+/// Edit mode lets the panel take the keyboard, which changes how AppKit
+/// treats a click on it while it isn't key: the first click only made it key
+/// unless the view under the pointer accepted first mouse. SwiftUI's views
+/// inside a `ScrollView` (the widget gallery) don't, so clicking a gallery
+/// miniature did nothing.
+@Suite("NotchPanel clicks", .serialized)
+@MainActor
+struct NotchPanelClickTests {
+    /// Counts the clicks it gets; refuses first mouse like SwiftUI's scroll content.
+    private final class Refuser: NSView {
+        var downs = 0, drags = 0
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+        override func mouseDown(with event: NSEvent) { downs += 1 }
+        override func mouseDragged(with event: NSEvent) { drags += 1 }
+    }
+
+    /// A panel far off screen (nothing flashes on the display).
+    private func makePanel(allowsKey: Bool, content: NSView) -> NotchPanel {
+        _ = NSApplication.shared
+        let panel = NotchPanel()
+        panel.ignoresMouseEvents = false
+        panel.allowsKey = allowsKey
+        panel.contentView = content
+        panel.setFrame(CGRect(x: -20_000, y: -20_000, width: 200, height: 100), display: true)
+        panel.orderFrontRegardless()
+        return panel
+    }
+
+    private func send(_ type: NSEvent.EventType, to panel: NSWindow, at point: CGPoint = CGPoint(x: 50, y: 50)) {
+        let event = NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+        )!
+        panel.sendEvent(event)
+    }
+
+    @Test("Edit mode: the first click and drag land even on a view that refuses first mouse")
+    func firstClickInEditMode() {
+        let view = Refuser(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let panel = makePanel(allowsKey: true, content: view)
+        defer { panel.orderOut(nil) }
+        #expect(!panel.isKeyWindow)
+        send(.leftMouseDown, to: panel)
+        send(.leftMouseDragged, to: panel, at: CGPoint(x: 70, y: 50))
+        send(.leftMouseUp, to: panel, at: CGPoint(x: 70, y: 50))
+        #expect(view.downs == 1)
+        #expect(view.drags == 1)
+        #expect(panel.isKeyWindow)
+    }
+
+    @Test("Outside edit mode the panel never becomes key, and clicks still land")
+    func clicksOutsideEditMode() {
+        let view = Refuser(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let panel = makePanel(allowsKey: false, content: view)
+        defer { panel.orderOut(nil) }
+        send(.leftMouseDown, to: panel)
+        send(.leftMouseUp, to: panel)
+        #expect(view.downs == 1)
+        #expect(!panel.isKeyWindow)
+    }
+
+    @Test("Edit mode: the first click on a SwiftUI tap inside a ScrollView fires it")
+    func firstTapInScrollView() async throws {
+        final class Box { var taps = 0 }
+        let box = Box()
+        let root = ScrollView(.horizontal) {
+            HStack { ForEach(0..<8, id: \.self) { _ in Color.blue.frame(width: 60, height: 80).onTapGesture { box.taps += 1 } } }
+        }
+        .frame(width: 200, height: 100)
+        let host = NotchHostingView(rootView: root)
+        let panel = makePanel(allowsKey: true, content: host)
+        defer { panel.orderOut(nil) }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        // Precondition: the view under the pointer is SwiftUI's scroll content,
+        // which refuses first mouse (the reason this broke).
+        let hit = try #require(host.hitTest(CGPoint(x: 30, y: 50)))
+        #expect(!hit.acceptsFirstMouse(for: nil))
+        send(.leftMouseDown, to: panel, at: CGPoint(x: 30, y: 50))
+        send(.leftMouseUp, to: panel, at: CGPoint(x: 30, y: 50))
+        for _ in 0..<20 where box.taps == 0 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(box.taps == 1)
+    }
+
+    /// A scroll event: `units` .line is a mouse wheel, .pixel a trackpad.
+    private func wheel(_ units: CGScrollEventUnit, down: Int32 = 0, right: Int32 = 0) throws -> NSEvent {
+        let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: down, wheel2: right, wheel3: 0))
+        return try #require(NSEvent(cgEvent: cg))
+    }
+
+    @Test("A mouse wheel turn becomes a sideways scroll; trackpad and sideways scrolls are left alone")
+    func wheelTurnsSideways() throws {
+        let turned = try #require(NotchPanel.sideways(try wheel(.line, down: -3)))
+        #expect(turned.scrollingDeltaY == 0)
+        #expect(turned.scrollingDeltaX < 0)
+        #expect(NotchPanel.sideways(try wheel(.line, right: 2)) == nil)
+        #expect(NotchPanel.sideways(try wheel(.pixel, down: -12)) == nil)
+    }
+
+    @Test("A mouse wheel over the gallery strip is sent to the strip; elsewhere it is not")
+    func wheelFindsGalleryStrip() async throws {
+        let root = VStack(spacing: 0) {
+            Color.red.frame(width: 200, height: 50)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack { ForEach(0..<20, id: \.self) { _ in Color.blue.frame(width: 60, height: 40) } }
+            }
+            .frame(height: 50)
+        }
+        .frame(width: 200, height: 100)
+        let host = NotchHostingView(rootView: root)
+        let panel = makePanel(allowsKey: true, content: host)
+        defer { panel.orderOut(nil) }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        // Window coordinates: y up, so the strip is the bottom half.
+        #expect(panel.sidewaysScrollView(at: CGPoint(x: 50, y: 75)) == nil)
+        let strip = try #require(panel.sidewaysScrollView(at: CGPoint(x: 50, y: 25)))
+        #expect(strip.documentView.map { $0.frame.width > strip.contentView.bounds.width } == true)
+        // (An NSScrollView won't scroll from synthetic events under the test
+        // runner, even sideways ones; the scrolling itself is checked live.)
     }
 }

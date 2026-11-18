@@ -65,24 +65,129 @@ private struct StatusText: ViewModifier {
 
 /// One card per widget kind, each showing live miniatures of every size it
 /// comes in. Click a miniature to add that size where it fits, or drag it
-/// onto the page.
+/// onto the page. The strip scrolls sideways (a plain mouse wheel too; see
+/// `NotchPanel`), and arrows at a cut-off edge page through it, so every
+/// widget is in reach with any mouse.
 private struct WidgetGallery: View {
     let model: NotchViewModel
     let editor: CustomizeModel
     let drag: EditDrag
 
+    nonisolated private static let space = "widget.gallery"
+    /// Each card's leading and trailing edge in the visible strip.
+    @State private var spans: [WidgetKind: ClosedRange<CGFloat>] = [:]
+    @State private var width: CGFloat = 0
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(Array(editor.galleryKinds.enumerated()), id: \.element) { index, kind in
-                    GalleryCard(model: model, editor: editor, kind: kind, drag: drag)
-                        .flowIn(index: min(index, 6) + 1)
+        let kinds = editor.galleryKinds
+        let cards = kinds.compactMap { kind in spans[kind].map { GalleryPager.Card(id: kind, span: $0) } }
+        let back = GalleryPager.back(cards, width: width)
+        let forward = GalleryPager.forward(cards, width: width)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
+                        GalleryCard(model: model, editor: editor, kind: kind, drag: drag)
+                            .flowIn(index: min(index, 6) + 1)
+                            .id(kind)
+                            .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
+                                let frame = geometry.frame(in: .named(Self.space))
+                                return frame.minX...frame.maxX
+                            } action: { spans[kind] = $0 }
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            .scrollClipDisabled(false)
+            .coordinateSpace(.named(Self.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: back == nil ? 0 : GalleryPager.fade)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: forward == nil ? 0 : GalleryPager.fade)
                 }
             }
-            .padding(.vertical, 1)
+            .overlay(alignment: .leading) {
+                if let back {
+                    PageArrow(systemName: "chevron.left", label: "Earlier widgets") {
+                        Theme.Motion.animate(Theme.Motion.gentle) { proxy.scrollTo(back, anchor: .trailing) }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if let forward {
+                    PageArrow(systemName: "chevron.right", label: "More widgets") {
+                        Theme.Motion.animate(Theme.Motion.gentle) { proxy.scrollTo(forward, anchor: .leading) }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+            }
+            .animation(Theme.Motion.hover, value: back)
+            .animation(Theme.Motion.hover, value: forward)
         }
-        .scrollClipDisabled(false)
         .accessibilityLabel("Widget gallery")
+    }
+}
+
+/// Which gallery card an arrow scrolls to. Pure, so it can be tested.
+enum GalleryPager {
+    struct Card<ID: Hashable> {
+        let id: ID
+        /// Leading...trailing edge in the visible strip (0...width).
+        let span: ClosedRange<CGFloat>
+    }
+
+    /// Width of the fade at a cut-off edge.
+    static let fade: CGFloat = 28
+    /// Points a card may hide under an edge before it counts as cut off.
+    static let slack: CGFloat = 2
+
+    /// The first card cut off on the right, to bring in at the leading
+    /// edge; nil when everything to the right is in view.
+    static func forward<ID>(_ cards: [Card<ID>], width: CGFloat) -> ID? {
+        guard width > 0 else { return nil }
+        let cut = cards.filter { $0.span.upperBound > width + slack }
+        // A card already at the leading edge but wider than the strip can't
+        // come any further left: move on to the one after it.
+        return (cut.first { $0.span.lowerBound > slack } ?? cut.first)?.id
+    }
+
+    /// The last card cut off on the left, to bring in at the trailing edge;
+    /// nil at the start.
+    static func back<ID>(_ cards: [Card<ID>], width: CGFloat) -> ID? {
+        guard width > 0 else { return nil }
+        let cut = cards.filter { $0.span.lowerBound < -slack }
+        return (cut.last { $0.span.upperBound < width - slack } ?? cut.last)?.id
+    }
+}
+
+/// A round arrow at a cut-off edge of the gallery.
+private struct PageArrow: View {
+    let systemName: String
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(hovering ? Theme.text : Theme.textSecondary)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(hovering ? Theme.hover : Theme.card))
+                .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
+                .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                .scaleEffect(hovering ? 1.06 : 1)
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { hovering = $0 }
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 

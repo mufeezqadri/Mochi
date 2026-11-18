@@ -455,3 +455,12 @@ Internal but visible: `MediaRemoteAdapter` (`locate()`, `start()`, `stop()`, `se
 **Controller:** edit mode resizes the window (shrinks 450 ms after Done), keeps the panel open, makes it able to become key (rename, Esc), ignores page swipes, and ends on a click outside only when the button comes up without a file drag. `presentModal` drops the panel to `.floating` while an Open panel runs. The status item says Edit Widgets… (⌘,) and calls `NotchController.edit()`.
 **Tests:** 393 pass (`EditPlanTests`, migration tests in `LayoutStoreTests`, edit-mode tests in `PageSelectionTests`, new `CustomizeModelTests`, fit tests for filled Shelf/Clipboard and every gallery miniature).
 **Notes / known issues:** Only island mode was seen (this display has no notch). A widget can't be dragged onto another page's tab (use Move to). While editing, files dropped on the notch are not shelved. The gallery and edit canvas run live widgets and a gentle sway (`phaseAnimator`) only while editing.
+
+### edit mode · first clicks and gallery reach — done (verified with real mouse input, entered from the status menu)
+**Root cause:** in edit mode `NotchPanel.canBecomeKey` is true, so a click on the panel while it isn't key only made it key: AppKit passes that click on only when the hit view accepts first mouse, and SwiftUI's views inside a `ScrollView` (`PlatformGroupContainer` etc.) don't. So the first click (and drag) in the widget gallery and the app suggestions did nothing, and hover there didn't fire. Entering from the status menu or ⌘, never makes the panel key, so the gallery never responded to a first click.
+**Built:**
+- `NotchPanel.sendEvent(_:)`: a mouse-down on a panel allowed to be key makes it key *before* AppKit routes the event. Every first click lands.
+- A plain mouse wheel over a strip that scrolls only sideways scrolls it sideways: `sidewaysScrollView(at:)` and `static sideways(_ event:) -> NSEvent?`.
+- `NotchController.editingChanged(true)` calls `panel.makeKey()` (non-activating, so the front app stays active).
+- The gallery gets ‹ / › page arrows with edge fades. The math is in the pure `GalleryPager.forward/back(_ cards: [Card<ID>], width:)`.
+**Tests:** 403 pass (suites "NotchPanel clicks" and "Gallery arrows"). Report: `.superpowers/edit-clicks-report.md`.
