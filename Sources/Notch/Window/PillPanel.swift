@@ -3,11 +3,21 @@ import AppKit
 /// The AI pill's window: borderless, transparent, floating on every Space
 /// (and over fullscreen apps), and non-activating: it can take the keyboard
 /// for typing while the app you were in stays the active app.
+///
+/// The minimized ball uses it too, with `takesKeyboard: false`: it never
+/// becomes key, and a click without movement is a tap (`onClick`).
 final class PillPanel: NSPanel {
     /// Esc (and ⌘.) while the pill has the keyboard.
     var onCancel: (() -> Void)?
+    /// A press and release that didn't move (the ball's tap). Nil on the pill.
+    var onClick: (() -> Void)?
+    /// A right-click or Control-click (the ball's menu).
+    var onContextMenu: ((NSEvent) -> Void)?
 
-    init() {
+    private let takesKeyboard: Bool
+
+    init(takesKeyboard: Bool = true) {
+        self.takesKeyboard = takesKeyboard
         super.init(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -27,12 +37,15 @@ final class PillPanel: NSPanel {
         animationBehavior = .none
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
 
     /// Called while the pill is dragged (`true` on release). Nil: not draggable.
     var onDrag: ((_ ended: Bool) -> Void)?
 
+    /// Where the last press went down, in screen coordinates: drags measure
+    /// from here, so the few points moved before a drag is recognised count.
+    private(set) var pressLocation: CGPoint?
     private var downPoint: NSPoint?
     private var downInText = false
     private var dragging = false
@@ -48,9 +61,19 @@ final class PillPanel: NSPanel {
     /// drag that starts on a chip doesn't also press it.
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
+        case .rightMouseDown where onContextMenu != nil:
+            onContextMenu?(event)
+            return
+        case .leftMouseDown where onContextMenu != nil && event.modifierFlags.contains(.control):
+            downPoint = nil
+            onContextMenu?(event)
+            return
+        case .leftMouseUp where downPoint == nil && onContextMenu != nil && event.modifierFlags.contains(.control):
+            return
         case .leftMouseDown:
-            if !isKeyWindow { makeKey() }
+            if takesKeyboard, !isKeyWindow { makeKey() }
             downPoint = event.locationInWindow
+            pressLocation = convertPoint(toScreen: event.locationInWindow)
             dragging = false
             downInText = Self.isText(contentView?.hitTest(event.locationInWindow))
         case .leftMouseDragged:
@@ -64,7 +87,13 @@ final class PillPanel: NSPanel {
                 }
             }
         case .leftMouseUp:
+            let wasDown = downPoint != nil
             downPoint = nil
+            if !dragging, wasDown, let onClick {
+                super.sendEvent(event)
+                onClick()
+                return
+            }
             if dragging {
                 dragging = false
                 onDrag?(true)

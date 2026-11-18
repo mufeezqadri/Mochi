@@ -16,7 +16,11 @@ final class PillChrome {
 /// What the pill asks of its window.
 struct PillActions {
     var close: () -> Void = {}
+    /// Shrink into the ball, keeping the conversation.
+    var minimize: () -> Void = {}
     var openSettings: () -> Void = {}
+    /// The pointer came onto (true) or left (false) the pill.
+    var hovered: (Bool) -> Void = { _ in }
 }
 
 /// The AI pill: only text inside (the question, smaller and dimmer, then the
@@ -42,7 +46,10 @@ struct PillView: View {
             .background { PillSurface(height: chrome.size.height, glow: glow) }
             .contentShape(RoundedRectangle(cornerRadius: PillMetrics.cornerRadius(forHeight: chrome.size.height), style: .continuous))
             // Dragging is handled by `PillPanel.sendEvent` (window level).
-            .onHover { hovering = $0 }
+            .onHover {
+                hovering = $0
+                actions.hovered($0)
+            }
             .rotationEffect(PillMetrics.tilt)
             // Emerge from the notch: swell from a drop at the top, unblur.
             .scaleEffect(chrome.shown ? 1 : (reduceMotion ? 0.96 : 0.22), anchor: .top)
@@ -116,6 +123,7 @@ struct PillView: View {
             }
             PillGlyph(systemName: "gearshape.fill", label: "AI Settings", action: actions.openSettings)
                 .opacity(hovering ? 1 : 0.55)
+            PillGlyph(systemName: "minus", label: "Minimize", action: actions.minimize)
             PillGlyph(systemName: "xmark", label: "Close", action: actions.close)
         }
     }

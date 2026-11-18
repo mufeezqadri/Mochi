@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #if DEBUG
         if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
+        if PillDebug.renderBall(model: pill.model) { NSApp.terminate(nil) }
         PillDebug.run(pill)
         #endif
 

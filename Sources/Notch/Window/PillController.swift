@@ -1,16 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// Owns the AI pill's window: brings it out of the notch, lets it be dragged
-/// anywhere, remembers where it was left, grows it with the answer, and
-/// drifts it back into the notch on close. Also shows AI Settings.
+/// Owns the AI pill's windows: brings the pill out of the notch, lets it be
+/// dragged anywhere, remembers where it was left, grows it with the answer,
+/// shrinks it into the little ball and back, and drifts it back into the
+/// notch on close. Also shows AI Settings.
 ///
-/// The window is created on first use and only ever appears when summoned
-/// (the shortcut, the Ask AI widget or the status menu).
+/// What happens when (shortcut, ball, ×, idle) is decided by `PillFlow`;
+/// this class carries it out. The windows are created on first use and only
+/// ever appear when summoned (the shortcut, the Ask AI widget or the status
+/// menu); the ball only ever comes from an open pill.
 @MainActor
 final class PillController {
-    let model: PillModel
+    let flow: PillFlow
+    var model: PillModel { flow.model }
     let chrome = PillChrome()
+    let ballChrome = BallChrome()
 
     /// Applies a new shortcut (re-registers the hot key); returns a problem or nil.
     var applyShortcut: (Shortcut) -> String? = { _ in nil }
@@ -19,65 +24,80 @@ final class PillController {
     /// Shown in AI Settings when the shortcut couldn't be registered.
     var shortcutProblem: String?
     /// Debug screenshots place the pill without saving it.
-    var persistsPlacement = true
+    var persistsPlacement: Bool {
+        get { flow.persistsPlacement }
+        set { flow.persistsPlacement = newValue }
+    }
     var placementOverride: CGPoint?
 
-    private(set) var isPresented = false
+    /// The pill is out (not in the notch, not the ball).
+    var isPresented: Bool { flow.stage == .pill }
+
     private var isDismissing = false
+    private var ballClosing = false
     private var panel: PillPanel?
+    private var ballPanel: PillPanel?
     private var settingsPanel: PillPanel?
     private let mover = SpringMover()
-    private let defaults: UserDefaults
-    /// Where the pill's top-centre should be (screen coordinates).
+    private let ballMover = SpringMover()
+    /// Where the pill's top-centre should be (screen coordinates). The ball
+    /// hangs from the same point.
     private var anchor: CGPoint = .zero
     /// The window height in use; grows at once, shrinks after the spring.
     private var windowHeight: CGFloat = 0
     private var pendingShrink: Task<Void, Never>?
+    /// Orders out whichever window just turned into the other.
+    private var pendingHide: Task<Void, Never>?
     private var dragStart: (mouse: CGPoint, anchor: CGPoint)?
+    private var pointerMonitors: [Any] = []
 
     init(model: PillModel, defaults: UserDefaults = .standard) {
-        self.model = model
-        self.defaults = defaults
+        flow = PillFlow(model: model, defaults: defaults)
+        flow.perform = { [weak self] effect in self?.carryOut(effect) }
+        flow.pillHasKeyboard = { [weak self] in self?.panel?.isKeyWindow == true }
+        flow.pointerOverPill = { [weak self] in self?.pointerOverPill() ?? false }
     }
 
     // MARK: Summon
 
     /// The shortcut was tapped (or the widget clicked): type a question.
     /// Tapping again while the empty pill has the keyboard puts it away.
-    func tap() {
-        guard isPresented, !isDismissing else {
-            present(focus: true)
-            return
-        }
-        if panel?.isKeyWindow == true, model.draft.isEmpty, !model.isBusy, model.phase != .listening {
-            dismiss()
-        } else {
-            focusField()
-        }
-    }
+    func tap() { flow.shortcutTapped() }
 
     /// The shortcut is held: listen, without taking the keyboard.
-    func holdBegan() {
-        if !isPresented || isDismissing { present(focus: false) }
-        model.holdBegan()
-    }
+    func holdBegan() { flow.holdBegan() }
 
-    func holdEnded() {
-        model.holdEnded()
-    }
+    func holdEnded() { flow.holdEnded() }
 
-    func present(focus: Bool) {
-        pendingShrink?.cancel()
-        let panel = ensurePanel()
-        if isPresented, !isDismissing {
-            if focus { focusField() }
-            return
+    /// Opens the pill (from the ball when it's showing).
+    func present(focus: Bool) { flow.summon(focus: focus) }
+
+    /// Drifts back into the notch and forgets the conversation.
+    func dismiss() { flow.close() }
+
+    /// Shrinks into the ball, keeping the conversation.
+    func minimize() { flow.minimize() }
+
+    private func carryOut(_ effect: PillFlow.Effect) {
+        switch effect {
+        case .open(let focus): flowOut(focus: focus)
+        case .expand(let focus): swellFromBall(focus: focus)
+        case .minimize: shrinkIntoBall()
+        case .close(let fromBall): if fromBall { ballBackIntoNotch() } else { pillBackIntoNotch() }
+        case .focusField: focusField()
         }
-        let wasDismissing = isDismissing
+    }
+
+    /// Out of the notch to the remembered spot.
+    private func flowOut(focus: Bool) {
+        pendingShrink?.cancel()
+        pendingHide?.cancel()
+        let panel = ensurePanel()
+        // Summoned again on the way back: turn around from where it is.
+        let turning = isDismissing || ballClosing
         isDismissing = false
-        isPresented = true
-        model.open()
-        let start = wasDismissing ? anchor : notchPoint()
+        if ballClosing { hideBallNow() }
+        let start = turning ? anchor : notchPoint()
         let target = targetAnchor()
         anchor = start
         windowHeight = max(windowHeight, neededHeight)
@@ -94,13 +114,16 @@ final class PillController {
                    completion: { [weak self] in self?.layout(clamped: true) })
     }
 
-    /// Drifts back into the notch and forgets the conversation.
-    func dismiss() {
-        guard isPresented, !isDismissing, let panel else { return }
+    private func pillBackIntoNotch() {
+        guard let panel else {
+            flow.finishClose()
+            return
+        }
         isDismissing = true
+        pendingHide?.cancel()
         closeSettings()
         chrome.shown = false
-        model.listener?.cancel()
+        if ballPanel?.isVisible == true { hideBallNow() }
         let from = displayedAnchor()
         mover.move(from: from, to: notchPoint(), response: SpringCurve.settle.response, damping: SpringCurve.settle.damping,
                    apply: { [weak self] point in
@@ -111,8 +134,7 @@ final class PillController {
                        guard let self, self.isDismissing else { return }
                        panel?.orderOut(nil)
                        self.isDismissing = false
-                       self.isPresented = false
-                       self.model.close()
+                       self.flow.finishClose()
                    })
     }
 
@@ -121,16 +143,216 @@ final class PillController {
         chrome.focusRequests += 1
     }
 
+    // MARK: Ball
+
+    /// The pill shrinks up into its top-centre while the ball pops out there.
+    private func shrinkIntoBall() {
+        pendingHide?.cancel()
+        mover.cancel()
+        endDrag()
+        isDismissing = false
+        anchor = displayedAnchor()
+        chrome.shown = false
+        let ball = ensureBall()
+        ballMover.cancel()
+        ballClosing = false
+        layoutBall()
+        if !ball.isVisible {
+            ballChrome.shown = false
+            ball.orderFrontRegardless()
+        }
+        Task { @MainActor in
+            // A beat after the pill starts shrinking.
+            try? await Task.sleep(for: .milliseconds(Theme.Motion.reduceMotion ? 0 : 90))
+            guard self.flow.stage == .ball else { return }
+            self.ballChrome.shown = true
+            self.watchPointer()
+        }
+        pendingHide = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled, self.flow.stage != .pill else { return }
+            self.panel?.orderOut(nil)
+        }
+    }
+
+    /// The pill swells out of the ball, hanging from where the ball is.
+    private func swellFromBall(focus: Bool) {
+        pendingHide?.cancel()
+        pendingShrink?.cancel()
+        ballMover.cancel()
+        ballClosing = false
+        stopWatchingPointer()
+        let panel = ensurePanel()
+        windowHeight = max(windowHeight, neededHeight)
+        layout(clamped: true)
+        panel.orderFrontRegardless()
+        if focus { focusField() }
+        ballChrome.shown = false
+        ballChrome.hovering = false
+        Task { @MainActor in self.chrome.shown = true }
+        pendingHide = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let self, !Task.isCancelled, self.flow.stage != .ball else { return }
+            self.ballPanel?.orderOut(nil)
+        }
+    }
+
+    /// Close on the ball: it drifts into the notch, shrinking away.
+    private func ballBackIntoNotch() {
+        pendingHide?.cancel()
+        stopWatchingPointer()
+        closeSettings()
+        panel?.orderOut(nil)
+        guard ballPanel != nil else {
+            flow.finishClose()
+            return
+        }
+        ballClosing = true
+        ballChrome.shown = false
+        ballChrome.hovering = false
+        let target = CGPoint(x: notchPoint().x, y: notchPoint().y + BallMetrics.diameter / 2)
+        ballMover.move(from: anchor, to: target, response: SpringCurve.settle.response, damping: SpringCurve.settle.damping,
+                       apply: { [weak self] point in
+                           self?.anchor = point
+                           self?.layoutBall()
+                       },
+                       completion: { [weak self] in
+                           guard let self, self.ballClosing else { return }
+                           self.hideBallNow()
+                           self.flow.finishClose()
+                       })
+    }
+
+    private func hideBallNow() {
+        ballMover.cancel()
+        ballClosing = false
+        stopWatchingPointer()
+        ballChrome.shown = false
+        ballChrome.hovering = false
+        ballPanel?.orderOut(nil)
+    }
+
+    private func ensureBall() -> PillPanel {
+        if let ballPanel { return ballPanel }
+        let ball = PillPanel(takesKeyboard: false)
+        ball.acceptsMouseMovedEvents = true
+        ball.onClick = { [weak self] in self?.flow.ballTapped() }
+        ball.onDrag = { [weak self] ended in self?.dragBall(ended: ended) }
+        ball.onContextMenu = { [weak self] event in self?.showBallMenu(event) }
+        let actions = BallActions(
+            open: { [weak self] in self?.flow.ballTapped() },
+            close: { [weak self] in self?.flow.close() }
+        )
+        let root = BallView(model: model, chrome: ballChrome, actions: actions)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ball.contentView = NotchHostingView(rootView: root)
+        ballPanel = ball
+        return ball
+    }
+
+    private func layoutBall() {
+        guard let ballPanel else { return }
+        let frame = BallMetrics.windowFrame(anchor: anchor)
+        if ballPanel.frame != frame { ballPanel.setFrame(frame, display: true) }
+    }
+
+    private func showBallMenu(_ event: NSEvent) {
+        guard flow.stage == .ball, let view = ballPanel?.contentView else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(ClosureMenuItem("Open") { [weak self] in self?.flow.ballTapped() })
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("Close") { [weak self] in self?.flow.close() })
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+    }
+
+    private func dragBall(ended: Bool) {
+        guard flow.stage == .ball else { return }
+        ballMover.cancel()
+        let mouse = NSEvent.mouseLocation
+        if dragStart == nil {
+            dragStart = (ballPanel?.pressLocation ?? mouse, anchor)
+            flow.dragging = true
+        }
+        guard let start = dragStart else { return }
+        anchor = CGPoint(x: start.anchor.x + mouse.x - start.mouse.x, y: start.anchor.y + mouse.y - start.mouse.y)
+        layoutBall()
+        updateGaze()
+        guard ended else { return }
+        endDrag()
+        // Settle fully on screen, and remember it there (the pill opens here too).
+        let from = anchor
+        let settled = ballSpot(anchor)
+        if settled != from {
+            ballMover.move(from: from, to: settled, response: SpringCurve.flow.response, damping: SpringCurve.flow.damping,
+                           apply: { [weak self] point in
+                               self?.anchor = point
+                               self?.layoutBall()
+                           })
+        }
+        anchor = settled
+        guard placementOverride == nil else { return }
+        flow.moved(to: settled, display: screen(containing: settled)?.displayUUID)
+    }
+
+    /// The ball kept on its screen.
+    private func ballSpot(_ point: CGPoint) -> CGPoint {
+        guard let screen = screen(containing: point) else { return point }
+        let size = CGSize(width: BallMetrics.diameter, height: BallMetrics.diameter + 6)
+        return PillPlacementStore.clamp(point, size: size, in: screen.visibleFrame)
+    }
+
+    // MARK: Ball's eyes
+
+    /// The eyes follow the pointer while the ball is out (not under Reduce Motion).
+    private func watchPointer() {
+        stopWatchingPointer()
+        guard !Theme.Motion.reduceMotion else { return }
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateGaze() }
+        }) {
+            pointerMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.updateGaze() }
+            return event
+        }) {
+            pointerMonitors.append(local)
+        }
+        updateGaze()
+    }
+
+    private func stopWatchingPointer() {
+        pointerMonitors.forEach(NSEvent.removeMonitor)
+        pointerMonitors = []
+        if ballChrome.gaze != .zero { ballChrome.gaze = .zero }
+    }
+
+    private func updateGaze() {
+        guard flow.stage == .ball, ballChrome.shown else { return }
+        let center = BallMetrics.center(anchor: anchor)
+        let mouse = NSEvent.mouseLocation
+        let raw = BallMetrics.gaze(from: center, to: mouse)
+        // Coarse steps, so small jitters don't redraw the face.
+        let gaze = CGVector(dx: (raw.dx * 20).rounded() / 20, dy: (raw.dy * 20).rounded() / 20)
+        if gaze != ballChrome.gaze { ballChrome.gaze = gaze }
+        let over = dragStart == nil && BallMetrics.isOver(mouse, center: center)
+        if over != ballChrome.hovering { ballChrome.hovering = over }
+    }
+
     // MARK: Window
 
     private func ensurePanel() -> PillPanel {
         if let panel { return panel }
         let panel = PillPanel()
-        panel.onCancel = { [weak self] in self?.dismiss() }
+        panel.onCancel = { [weak self] in self?.flow.close() }
         panel.onDrag = { [weak self] ended in self?.drag(ended: ended) }
         let actions = PillActions(
-            close: { [weak self] in self?.dismiss() },
-            openSettings: { [weak self] in self?.openSettings() }
+            close: { [weak self] in self?.flow.close() },
+            minimize: { [weak self] in self?.flow.minimize() },
+            openSettings: { [weak self] in self?.openSettings() },
+            hovered: { [weak self] inside in self?.flow.hovering = inside }
         )
         let root = PillView(model: model, chrome: chrome, actions: actions)
             .padding(PillMetrics.margin)
@@ -147,6 +369,15 @@ final class PillController {
 
     private var neededHeight: CGFloat {
         chrome.size.height + PillMetrics.margin.top + PillMetrics.margin.bottom
+    }
+
+    /// Whether the pointer is on the pill itself (not its shadow margin).
+    private func pointerOverPill() -> Bool {
+        guard let panel, panel.isVisible else { return false }
+        let pill = CGRect(x: panel.frame.minX + PillMetrics.margin.leading,
+                          y: panel.frame.maxY - PillMetrics.margin.top - chrome.size.height,
+                          width: PillMetrics.width, height: chrome.size.height)
+        return pill.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
     }
 
     /// Re-runs whenever the view reports a new pill size.
@@ -216,11 +447,20 @@ final class PillController {
         return PillPlacementStore.clamp(anchor, size: size, in: screen.visibleFrame)
     }
 
-    /// Displays changed: keep the pill on a screen that still exists.
+    /// Displays changed: keep the pill (or the ball) on a screen that still exists.
     func screensChanged() {
-        guard isPresented, !isDismissing, !mover.isMoving else { return }
-        anchor = displayedAnchor()
-        layout(clamped: true)
+        switch flow.stage {
+        case .pill:
+            guard !isDismissing, !mover.isMoving else { return }
+            anchor = displayedAnchor()
+            layout(clamped: true)
+        case .ball:
+            guard !ballMover.isMoving, dragStart == nil else { return }
+            anchor = ballSpot(anchor)
+            layoutBall()
+        case .hidden:
+            break
+        }
     }
 
     // MARK: Where
@@ -240,8 +480,7 @@ final class PillController {
         let fallback = CGPoint(x: notch.x, y: notch.y - 22)
         let screens = NSScreen.screens.map { PillPlacementStore.Screen(id: $0.displayUUID, visible: $0.visibleFrame) }
         let size = CGSize(width: PillMetrics.width, height: PillMetrics.restingHeight)
-        return PillPlacementStore.resolve(saved: PillPlacementStore.load(from: defaults), screens: screens,
-                                          fallback: fallback, size: size)
+        return flow.spot(screens: screens, fallback: fallback, size: size)
     }
 
     private func screen(containing point: CGPoint) -> NSScreen? {
@@ -255,17 +494,25 @@ final class PillController {
         guard isPresented, !isDismissing else { return }
         mover.cancel()
         let mouse = NSEvent.mouseLocation
-        if dragStart == nil { dragStart = (mouse, displayedAnchor()) }
+        if dragStart == nil {
+            dragStart = (panel?.pressLocation ?? mouse, displayedAnchor())
+            flow.dragging = true
+        }
         guard let start = dragStart else { return }
         anchor = CGPoint(x: start.anchor.x + mouse.x - start.mouse.x, y: start.anchor.y + mouse.y - start.mouse.y)
         layout(clamped: false)
         guard ended else { return }
-        dragStart = nil
+        endDrag()
         // Settle fully on screen, and remember it there.
         anchor = displayedAnchor()
         layout(clamped: false)
-        guard persistsPlacement, placementOverride == nil else { return }
-        PillPlacementStore.save(PillPlacement(display: screen(containing: anchor)?.displayUUID, point: anchor), to: defaults)
+        guard placementOverride == nil else { return }
+        flow.moved(to: anchor, display: screen(containing: anchor)?.displayUUID)
+    }
+
+    private func endDrag() {
+        dragStart = nil
+        if flow.dragging { flow.dragging = false }
     }
 
     // MARK: AI Settings
@@ -288,10 +535,16 @@ final class PillController {
         // Measure with a sizing host (NotchHostingView never reports a size).
         let size = NSHostingView(rootView: view).fittingSize
         panel.contentView = NotchHostingView(rootView: view)
-        // Under the pill when it's out, else under the notch.
-        let top: CGPoint = isPresented && !isDismissing
-            ? CGPoint(x: displayedAnchor().x, y: displayedAnchor().y - chrome.size.height - 6)
-            : CGPoint(x: notchPoint().x, y: notchPoint().y - 16)
+        // Under the pill when it's out, under the ball when that's showing,
+        // else under the notch.
+        let top: CGPoint = switch flow.stage {
+        case .pill where !isDismissing:
+            CGPoint(x: displayedAnchor().x, y: displayedAnchor().y - chrome.size.height - 6)
+        case .ball:
+            CGPoint(x: anchor.x, y: anchor.y - BallMetrics.diameter - 10)
+        default:
+            CGPoint(x: notchPoint().x, y: notchPoint().y - 16)
+        }
         var frame = CGRect(x: top.x - size.width / 2, y: top.y - size.height, width: size.width, height: size.height)
         if let visible = screen(containing: top)?.visibleFrame {
             frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
@@ -301,10 +554,31 @@ final class PillController {
         panel.orderFrontRegardless()
         panel.makeKey()
         settingsPanel = panel
+        flow.settingsOpen = true
     }
 
     func closeSettings() {
         settingsPanel?.orderOut(nil)
         settingsPanel = nil
+        if flow.settingsOpen { flow.settingsOpen = false }
+    }
+}
+
+/// A menu item that runs a closure (the ball's right-click menu).
+@MainActor
+private final class ClosureMenuItem: NSMenuItem {
+    private let run: @MainActor () -> Void
+
+    init(_ title: String, run: @escaping @MainActor () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(runAction), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func runAction() {
+        run()
     }
 }

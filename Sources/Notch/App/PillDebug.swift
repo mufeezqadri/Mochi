@@ -7,7 +7,8 @@ import SwiftUI
 /// - `NOTCH_PILL_DEMO=1` a finished sample answer · `long` a long one that
 ///   scrolls · `listen` the listening state · `setup` whatever the pill says
 ///   for a question with the current setup · `settings` AI Settings ·
-///   `ask:<question>` asks the resolved brain for real.
+///   `ask:<question>` asks the resolved brain for real · `ball` a finished
+///   answer, then minimized to the ball.
 /// - `NOTCH_PILL_CLOSE_AFTER=<seconds>` then closes it (back into the notch).
 /// - `NOTCH_PILL_AT=x,y` puts the pill's top-centre there (not saved).
 /// - `NOTCH_PILL_BACKDROP=white|dark` lays a plain window behind it, for
@@ -51,6 +52,11 @@ enum PillDebug {
             case "long":
                 pill.present(focus: false)
                 pill.model.showSample(question: "tell me something long", answer: longAnswer, brain: .gemini)
+            case "ball":
+                pill.present(focus: false)
+                pill.model.showSample(question: question, answer: answer, brain: .apple)
+                try? await Task.sleep(for: .milliseconds(900))
+                pill.minimize()
             case let ask where ask.hasPrefix("ask:"):
                 pill.present(focus: false)
                 pill.model.ask(String(ask.dropFirst(4)))
@@ -86,6 +92,38 @@ enum PillDebug {
                 let rep = NSBitmapImageRep(cgImage: image)
                 let url = URL(fileURLWithPath: folder).appendingPathComponent("askai-\(size.rawValue).png")
                 try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+        }
+        return true
+    }
+
+    /// `NOTCH_RENDER_BALL=<folder>` draws the minimized ball's faces
+    /// (content, blinking, looking up-left, delighted, thinking) to PNGs
+    /// there (offscreen, over a light and a dark backdrop), then quits.
+    static func renderBall(model: PillModel) -> Bool {
+        guard let folder = ProcessInfo.processInfo.environment["NOTCH_RENDER_BALL"] else { return false }
+        let faces: [(String, BallFace.Mood, Bool, CGVector)] = [
+            ("content", .content, false, .zero),
+            ("blink", .content, true, .zero),
+            ("looking", .content, false, CGVector(dx: -0.9, dy: -0.6)),
+            ("delighted", .delighted, false, .zero),
+            ("thinking", .thinking, false, .zero),
+        ]
+        for (name, mood, blink, gaze) in faces {
+            for light in [true, false] {
+                let chrome = BallChrome()
+                chrome.shown = true
+                chrome.gaze = gaze
+                let view = BallView(model: model, chrome: chrome, actions: BallActions(), fixedMood: mood, fixedBlink: blink)
+                    .frame(width: BallMetrics.windowSide, height: BallMetrics.windowSide)
+                    .background(light ? Color.white : Color(red: 0.16, green: 0.15, blue: 0.27))
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 4
+                if let image = renderer.cgImage {
+                    let rep = NSBitmapImageRep(cgImage: image)
+                    let url = URL(fileURLWithPath: folder).appendingPathComponent("ball-\(name)-\(light ? "light" : "dark").png")
+                    try? rep.representation(using: .png, properties: [:])?.write(to: url)
+                }
             }
         }
         return true

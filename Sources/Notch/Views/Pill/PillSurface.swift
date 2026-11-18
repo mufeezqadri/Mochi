@@ -33,11 +33,37 @@ struct PillSurface: View {
     /// 0…1: how strongly the rim glows (listening, focused).
     var glow: Double = 0
 
+    var body: some View {
+        GlassSurface(
+            shape: RoundedRectangle(cornerRadius: PillMetrics.cornerRadius(forHeight: height), style: .continuous),
+            width: PillMetrics.width, glow: glow, style: .pill
+        )
+    }
+}
+
+/// Line widths and shadow, so the glass reads the same at ball size.
+struct GlassStyle {
+    var bevel: CGFloat
+    var bevelBlur: CGFloat
+    var rim: CGFloat
+    var shadowRadius: CGFloat
+    var shadowY: CGFloat
+
+    static let pill = GlassStyle(bevel: 5, bevelBlur: 3, rim: 2, shadowRadius: 24, shadowY: 13)
+    static let ball = GlassStyle(bevel: 3, bevelBlur: 1.6, rim: 1.5, shadowRadius: 9, shadowY: 5)
+}
+
+/// The pill's material on any shape: the pill itself, and the minimized ball.
+struct GlassSurface<S: InsettableShape>: View {
+    var shape: S
+    /// The shape's width (sizes the light catching the curve).
+    var width: CGFloat
+    var glow: Double = 0
+    var style: GlassStyle = .pill
+
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let radius = PillMetrics.cornerRadius(forHeight: height)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let firm = contrast == .increased
         ZStack {
             // Smoky glass.
@@ -46,7 +72,7 @@ struct PillSurface: View {
             shape.fill(
                 RadialGradient(
                     colors: [.white.opacity(0.20), .white.opacity(0.03), .clear],
-                    center: UnitPoint(x: 0.3, y: 0), startRadius: 0, endRadius: PillMetrics.width * 0.7
+                    center: UnitPoint(x: 0.3, y: 0), startRadius: 0, endRadius: width * 0.7
                 )
             )
             // The "inflated" lower glow, pearly lilac (inset shadow in the mockup).
@@ -62,9 +88,9 @@ struct PillSurface: View {
             // Inner top bevel: a thick, soft band of light just inside the rim.
             shape.strokeBorder(
                 LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0)], startPoint: .top, endPoint: .center),
-                lineWidth: 5
+                lineWidth: style.bevel
             )
-            .blur(radius: 3)
+            .blur(radius: style.bevelBlur)
             .clipShape(shape)
             // (No separate glossy streak: it read as a white smudge over the
             // brain label. The radial light and bevel carry the shine.)
@@ -83,12 +109,12 @@ struct PillSurface: View {
                     ],
                     center: .center, angle: .degrees(-40)
                 ),
-                lineWidth: 2
+                lineWidth: style.rim
             )
             .opacity(firm ? 0.9 : 0.5 + 0.3 * glow)
         }
         .compositingGroup()
-        .shadow(color: .black.opacity(0.30), radius: 24, y: 13)
+        .shadow(color: .black.opacity(0.30), radius: style.shadowRadius, y: style.shadowY)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
