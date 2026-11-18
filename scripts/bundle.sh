@@ -12,10 +12,17 @@
 #   NOTCH_ARCHS="arm64 x86_64"  architectures to build. Release defaults to both
 #                             (a universal binary for Apple silicon and Intel);
 #                             debug defaults to this Mac's own, which is faster.
+#   NOTCH_LOCAL_SIGN_IDENTITY=<identity or SHA-1>  sign with this certificate
+#                             instead of ad-hoc (e.g. a free "Apple Development"
+#                             one). An ad-hoc signature changes with every build,
+#                             so macOS treats each build as a new app and asks
+#                             again for the Keychain (Gemini key) and other
+#                             permissions; a real certificate keeps "Always Allow".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-debug}"
+SIGN_ID="${NOTCH_LOCAL_SIGN_IDENTITY:--}"
 SCRATCH="${NOTCH_SCRATCH_PATH:-.build}"
 if [[ "$CONFIG" == "release" ]]; then
     ARCHS="${NOTCH_ARCHS:-arm64 x86_64}"
@@ -51,11 +58,11 @@ if [[ "${NOTCH_SKIP_ADAPTER:-0}" != "1" ]] && "$ADAPTER_SRC/build.sh" "$ADAPTER_
     cp -R "$ADAPTER_OUT/MediaRemoteAdapter.framework" "$APP/Contents/Frameworks/"
     cp "$ADAPTER_SRC/bin/mediaremote-adapter.pl" "$ADAPTER_SRC/LICENSE" "$ADAPTER_SRC/VERSION" \
         "$APP/Contents/Resources/mediaremote-adapter/"
-    codesign --force --sign - "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" >/dev/null
+    codesign --force --sign "$SIGN_ID" "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" >/dev/null
 else
     echo "warning: MediaRemote adapter not bundled; now playing is limited to Music and Spotify" >&2
 fi
 
-codesign --force --sign - "$APP" >/dev/null
+codesign --force --sign "$SIGN_ID" "$APP" >/dev/null
 
 echo "Built $APP ($CONFIG, $(lipo -archs "$APP/Contents/MacOS/Notch"))"
