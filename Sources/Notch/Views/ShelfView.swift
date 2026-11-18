@@ -2,6 +2,9 @@ import SwiftUI
 
 struct ShelfView: View {
     let model: NotchViewModel
+    /// Inside Shelf & Clipboard: a smaller empty state and icon-only actions,
+    /// so it fits half a tile or under the Files | Clipboard switch.
+    var compact = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shelf: ShelfStore { model.shelf }
@@ -17,11 +20,11 @@ struct ShelfView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(shelf.items) { item in
-                                ShelfTile(item: item, shelf: shelf, accent: model.accent)
+                                ShelfTile(item: item, shelf: shelf, accent: model.accent, compact: compact)
                                     .transition(reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.85, anchor: .center, offsetY: 0))
                             }
                         }
-                        .padding(8)
+                        .padding(compact ? 4 : 8)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .card(highlighted: model.isDropTargeted, accent: model.accent)
@@ -31,14 +34,14 @@ struct ShelfView: View {
                     .flowIn(index: 1)
 
                     VStack(spacing: Theme.spacing) {
-                        ShelfAction(title: "AirDrop", symbol: "dot.radiowaves.left.and.right", accent: model.accent, tinted: true) {
+                        ShelfAction(title: "AirDrop", symbol: "dot.radiowaves.left.and.right", accent: model.accent, tinted: true, compact: compact) {
                             shelf.airDrop()
                         }
-                        ShelfAction(title: "Clear", symbol: "xmark", accent: model.accent, tinted: false) {
+                        ShelfAction(title: "Clear", symbol: "xmark", accent: model.accent, tinted: false, compact: compact) {
                             Theme.Motion.animate(Theme.Motion.settle) { shelf.clear() }
                         }
                     }
-                    .frame(width: 96)
+                    .frame(width: compact ? 40 : 96)
                     .flowIn(index: 2)
                 }
                 .transition(.liquid(reduceMotion: reduceMotion))
@@ -65,19 +68,24 @@ struct ShelfView: View {
     private var dropHint: some View {
         let targeted = model.isDropTargeted
         let accent = model.accent
-        return VStack(spacing: 8) {
+        return VStack(spacing: compact ? 5 : 8) {
             DriftingOrb(
                 systemName: targeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down",
-                accent: accent, size: 48, excited: targeted
+                accent: accent, size: compact ? 30 : 48, excited: targeted
             )
             VStack(spacing: 2) {
                 Text(targeted ? "Drop here to keep it" : "Drop files here")
                     .font(Theme.title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .contentTransition(.opacity)
-                Text("Park files in the notch, then drag them anywhere.")
+                Text(compact ? "Park files, then drag them anywhere." : "Park files in the notch, then drag them anywhere.")
                     .font(Theme.caption)
                     .foregroundStyle(Theme.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(compact ? 2 : nil)
             }
+            .padding(.horizontal, compact ? 8 : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .card(highlighted: targeted, accent: accent)
@@ -100,15 +108,17 @@ private struct ShelfTile: View {
     let item: ShelfStore.Item
     let shelf: ShelfStore
     let accent: Accent
+    /// Smaller, to fit under Shelf & Clipboard's switch.
+    var compact = false
 
     @State private var hovering = false
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: compact ? 4 : 6) {
             Image(nsImage: shelf.image(for: item))
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 52, height: 52)
+                .frame(width: compact ? 44 : 52, height: compact ? 44 : 52)
                 .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                 .scaleEffect(hovering ? 1.04 : 1)
             MarqueeText(
@@ -117,9 +127,9 @@ private struct ShelfTile: View {
                 color: hovering ? Theme.text : Theme.textSecondary,
                 speed: 24, gap: 24, isActive: hovering
             )
-            .frame(width: 68)
+            .frame(width: compact ? 60 : 68)
         }
-        .padding(8)
+        .padding(compact ? 6 : 8)
         .background {
             RoundedRectangle(cornerRadius: Theme.artworkRadius, style: .continuous)
                 .fill(accent.hover)
@@ -163,6 +173,8 @@ private struct ShelfAction: View {
     let accent: Accent
     /// The primary action wears the accent; the rest stay neutral.
     let tinted: Bool
+    /// Icon only (the title becomes the tooltip).
+    var compact = false
     let action: () -> Void
 
     @State private var hovering = false
@@ -174,14 +186,18 @@ private struct ShelfAction: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(tinted ? accent.accent : Theme.textSecondary)
                     .frame(height: 18)
-                Text(title)
-                    .font(Theme.caption)
-                    .foregroundStyle(hovering ? Theme.text : Theme.textSecondary)
+                if !compact {
+                    Text(title)
+                        .font(Theme.caption)
+                        .foregroundStyle(hovering ? Theme.text : Theme.textSecondary)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .card(highlighted: hovering, accent: accent)
         }
         .buttonStyle(PressableStyle())
         .onHover { hovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }

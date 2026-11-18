@@ -364,12 +364,27 @@ final class NotchViewModel {
 
     /// The pages in the header: the layout's, plus a temporary Shelf while
     /// no page holds a Shelf widget but the Shelf holds files (or a drag
-    /// summoned it). Edit mode shows only the layout's own pages.
+    /// summoned it). Outside edit mode an empty page is never shown (the
+    /// first stays when every page is empty, with a hint to add widgets);
+    /// edit mode shows exactly the layout's own pages, empty ones too, so
+    /// something can be dropped on them.
     var visiblePages: [Page] {
         let pages = layout.layout.pages
-        guard editor == nil, !layout.layout.contains(.shelf), !shelf.items.isEmpty || shelfSummoned else { return pages }
-        return pages + [Page.temporaryShelf()]
+        guard editor == nil else { return pages }
+        let filled = pages.filter { !$0.widgets.isEmpty }
+        let shown = filled.isEmpty ? Array(pages.prefix(1)) : filled
+        guard !layout.layout.contains(.shelf), !shelf.items.isEmpty || shelfSummoned else { return shown }
+        return shown + [Page.temporaryShelf()]
     }
+
+    /// What the Shelf & Clipboard widget shows at Large, where only one fits.
+    /// Until the user picks, the Clipboard while the Shelf is empty and the
+    /// Shelf once it holds files. A file drag picks the Shelf.
+    var shelfClipboardPane: ShelfClipboardPane {
+        get { chosenPane ?? (shelf.items.isEmpty ? .clipboard : .files) }
+        set { chosenPane = newValue }
+    }
+    private var chosenPane: ShelfClipboardPane?
 
     /// Where the Now Playing artwork rests in the open panel: the first
     /// visible page's first Now Playing widget, if it has one. Elsewhere a
@@ -411,6 +426,7 @@ final class NotchViewModel {
     /// one when the Shelf has no page.
     func selectShelf() {
         shelfSummoned = true
+        shelfClipboardPane = .files
         guard let shelfPage = visiblePages.first(where: { $0.contains(.shelf) }) else { return }
         select(shelfPage.id)
     }
@@ -456,14 +472,38 @@ final class NotchViewModel {
         onEditingChange?(true)
     }
 
-    /// Ends edit mode, staying on the page that was being edited.
+    /// Ends edit mode, staying on the page that was being edited. Pages
+    /// left empty (their last widget removed, or added with + and never
+    /// filled) are deleted now; if the edited page was one of them, the
+    /// notch falls back to the first page.
     func endEditing() {
         guard let editor else { return }
-        let page = editor.page?.id ?? pageID
+        let edited = editor.page?.id ?? pageID
         Theme.Motion.animate(Theme.Motion.settle) {
             self.editor = nil
-            pageID = page
+            layout.removeEmptyPages()
+            let pages = visiblePages
+            pageID = pages.contains { $0.id == edited } ? edited : pages[0].id
         }
         onEditingChange?(false)
+    }
+}
+
+/// The half of Shelf & Clipboard a Large widget shows.
+enum ShelfClipboardPane: String, CaseIterable, Hashable, Sendable {
+    case files, clipboard
+
+    var title: String {
+        switch self {
+        case .files: "Files"
+        case .clipboard: "Clipboard"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .files: "tray.full.fill"
+        case .clipboard: "doc.on.clipboard.fill"
+        }
     }
 }

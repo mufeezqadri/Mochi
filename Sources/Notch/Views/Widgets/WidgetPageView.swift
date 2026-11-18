@@ -34,30 +34,40 @@ struct WidgetPageView: View {
     }
 }
 
-/// Shown on a page with no widgets: one way in to edit mode.
+/// Shown on a page with no widgets. Outside edit mode that is only ever the
+/// first page, when every page is empty (empty pages are otherwise hidden
+/// and deleted), so it gently says how to fill it. A click opens edit mode
+/// too.
 private struct EmptyPageHint: View {
     let model: NotchViewModel
 
+    static let title = "Right-click to add widgets"
+    static let detail = "Or choose Edit Widgets… from the menu bar icon."
+
+    @State private var hovering = false
+
     var body: some View {
         let accent = model.accent
-        HStack(spacing: 14) {
-            DriftingOrb(systemName: "square.grid.2x2", accent: accent, size: 44)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("This page is empty")
+        HStack(spacing: 12) {
+            DriftingOrb(systemName: "square.grid.2x2", accent: accent, size: 36)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Self.title)
                     .font(Theme.title)
-                Text("Add the widgets you want here, at the size you like.")
+                    .foregroundStyle(hovering ? Theme.text : Theme.textSecondary)
+                Text(Self.detail)
                     .font(Theme.caption)
                     .foregroundStyle(Theme.textTertiary)
-                Button { model.beginEditing() } label: {
-                    Label("Add Widgets", systemImage: "plus")
-                        .font(Theme.label)
-                        .foregroundStyle(Theme.base)
-                }
-                .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .card(accent: accent)
+        .card(highlighted: hovering, accent: accent)
+        .contentShape(Rectangle())
+        .onHover { h in Theme.Motion.animate(Theme.Motion.hover) { hovering = h } }
+        .onTapGesture { model.beginEditing() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens edit mode")
+        .accessibilityAction { model.beginEditing() }
     }
 }
 
@@ -99,6 +109,7 @@ struct WidgetView: View {
             )
         case .shelf: ShelfView(model: model)
         case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full)
+        case .shelfAndClipboard: ShelfClipboardWidget(model: model, size: item.size)
         case .askAI:
             AskAIWidget(size: item.size, accent: model.accent, shortcut: model.askAIShortcut,
                         editing: model.isEditing, onAsk: { model.onAskAI?() })

@@ -16,6 +16,7 @@ final class PageSelectionTests {
         dir = try makeTemporaryDirectory()
         file = dir.appendingPathComponent("parked.txt")
         try "parked".write(to: file, atomically: true, encoding: .utf8)
+        PageLayout.separateFeatures.save(to: scratch.defaults)
         model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
     }
 
@@ -217,7 +218,8 @@ final class PageSelectionTests {
         try model.layout.update { $0.removeWidget(shelfPage.widgets[0].id) }
         model.shelf.add([file])
         #expect(hasTemporaryShelf)
-        #expect(model.visiblePages.map(\.name) == ["Home", "Shelf", "Clipboard", "Timer", "Shelf"])
+        // The emptied Shelf page is hidden in the notch; the temporary one shows.
+        #expect(model.visiblePages.map(\.name) == ["Home", "Clipboard", "Timer", "Shelf"])
     }
 
     // MARK: Edit mode

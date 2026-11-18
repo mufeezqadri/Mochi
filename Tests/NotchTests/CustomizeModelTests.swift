@@ -10,6 +10,7 @@ final class CustomizeModelTests {
     let model: CustomizeModel
 
     init() {
+        PageLayout.separateFeatures.save(to: scratch.defaults)
         store = LayoutStore(defaults: scratch.defaults)
         model = CustomizeModel(store: store)
     }

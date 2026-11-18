@@ -16,14 +16,15 @@ import Testing
 
     @Test func standardLayoutMatchesToday() {
         let l = PageLayout.standard
-        #expect(l.pages.map(\.name) == ["Home", "Shelf", "Clipboard", "Timer"])
-        #expect(l.pages.map(\.symbol) == ["sparkles", "tray.full.fill", "doc.on.clipboard.fill", "timer"])
+        #expect(l.pages.map(\.name) == ["Home", "Shelf", "Timer"])
+        #expect(l.pages.map(\.symbol) == ["sparkles", "tray.full.fill", "timer"])
         let w = l.pages[0].widgets
         #expect(w.map(\.kind) == [.nowPlaying, .glance])
         #expect(w.map(\.size) == [.extraLarge, .tall])
         #expect(w.map(\.position) == [GridPosition(column: 0, row: 0), GridPosition(column: 3, row: 0)])
-        // The old feature pages are now one Full widget each.
-        #expect(l.pages[1...].map { $0.widgets.map(\.kind) } == [[.shelf], [.clipboard], [.timer]])
+        // The old feature pages are now one Full widget each; the Shelf and
+        // the Clipboard share one Shelf & Clipboard.
+        #expect(l.pages[1...].map { $0.widgets.map(\.kind) } == [[.shelfAndClipboard], [.timer]])
         #expect(l.pages[1...].allSatisfy { $0.widgets.map(\.size) == [.full] && $0.widgets[0].position == .origin })
     }
 
@@ -195,7 +196,9 @@ import Testing
     }
 
     @Test func shelfAndClipboardAtMostOnce() throws {
-        var l = PageLayout.standard
+        var l = PageLayout(pages: [
+            Page.fullPage(id: UUID(), kind: .shelf), Page.fullPage(id: UUID(), kind: .clipboard), Page.fullPage(id: UUID(), kind: .timer),
+        ])
         let home = try l.addPage(name: "X", symbol: "star")
         for kind in [WidgetKind.shelf, .clipboard] {
             #expect(!l.canAdd(kind))
@@ -221,6 +224,7 @@ import Testing
         var l = PageLayout.standard
         _ = try l.addPage(name: "A", symbol: "star", widgets: [])
         _ = try l.addPage(name: "B", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B2", symbol: "star", widgets: [])
         #expect(l.pages.count == PageLayout.maxPages)
         #expect(throws: LayoutError.tooManyPages) {
             try l.addPage(name: "C", symbol: "star", widgets: [])
@@ -235,6 +239,7 @@ import Testing
         #expect(l.pageLimit == PageLayout.maxPages - 1)
         _ = try l.addPage(name: "A", symbol: "star", widgets: [])
         _ = try l.addPage(name: "B", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B2", symbol: "star", widgets: [])
         #expect(l.pages.count == 5)
         #expect(!l.canAddPage)
         #expect(throws: LayoutError.tooManyPages) {
@@ -251,6 +256,7 @@ import Testing
         var l = PageLayout.standard
         _ = try l.addPage(name: "A", symbol: "star", widgets: [])
         _ = try l.addPage(name: "B", symbol: "star", widgets: [])
+        _ = try l.addPage(name: "B2", symbol: "star", widgets: [])
         let shelf = try #require(l.page(containing: .shelf))
         try l.removePage(shelf.id)
         #expect(l.pages.count == PageLayout.maxPages - 1)

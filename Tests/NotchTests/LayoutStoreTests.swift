@@ -25,8 +25,10 @@ final class LayoutStoreTests {
 
     @Test func roundTrips() throws {
         let store = makeStore()
-        try store.update { try $0.addPage(name: "Extra", symbol: "star", widgets: []) }
-        #expect(store.layout.pages.count == 5)
+        try store.update {
+            try $0.addPage(name: "Extra", symbol: "star", widgets: [self.widget(.clock, .small, 0)])
+        }
+        #expect(store.layout.pages.count == 4)
         #expect(makeStore().layout == store.layout)
     }
 
@@ -79,8 +81,9 @@ final class LayoutStoreTests {
         let saved = PageLayout(pages: [home, clipA, clipB])
         try save(saved)
         let loaded = makeStore().layout
-        #expect(loaded == saved.normalized())
-        #expect(loaded.pages.map(\.widgets.count) == [1, 1, 0])
+        // The second Clipboard is dropped, and then its empty page.
+        #expect(loaded == saved.normalized().removingEmptyPages())
+        #expect(loaded.pages.map(\.widgets.count) == [1, 1])
     }
 
     @Test func duplicateIDsRepairedOnLoad() throws {
@@ -99,12 +102,12 @@ final class LayoutStoreTests {
         scratch.defaults.set(Data(json.utf8), forKey: LayoutStore.key)
         let layout = makeStore().layout
         #expect(layout.pages[0].widgets.map(\.kind) == [.glance])
-        #expect(layout.pages.count == 4)
+        #expect(layout.pages.count == 3)
     }
 
     @Test func failedUpdateChangesNothing() throws {
         let store = makeStore()
-        try store.update { try $0.removePage($0.pages[1].id); try $0.removePage($0.pages[1].id); try $0.removePage($0.pages[1].id) }
+        try store.update { try $0.removePage($0.pages[1].id); try $0.removePage($0.pages[1].id) }
         let before = scratch.defaults.data(forKey: LayoutStore.key)
         let snapshot = store.layout
         #expect(throws: LayoutError.lastPage) {
@@ -186,23 +189,24 @@ final class LayoutStoreTests {
         #expect(!layout.contains(.shelf))
     }
 
-    @Test func migrationWritesVersionTwoAndLeavesVersionOne() throws {
+    @Test func migrationWritesTheCurrentKeyAndLeavesVersionOne() throws {
         saveV1(v1Standard)
         let original = scratch.defaults.data(forKey: LayoutStore.legacyKey)
         _ = makeStore()
         #expect(scratch.defaults.data(forKey: LayoutStore.legacyKey) == original)
-        let v2 = try #require(scratch.defaults.data(forKey: LayoutStore.key))
-        let decoded = try JSONDecoder().decode(PageLayout.self, from: v2)
+        let current = try #require(scratch.defaults.data(forKey: LayoutStore.key))
+        let decoded = try JSONDecoder().decode(PageLayout.self, from: current)
         #expect(decoded == .standard)
-        #expect(!String(decoding: v2, as: UTF8.self).contains("feature"))
+        #expect(decoded.version == 3)
+        #expect(!String(decoding: current, as: UTF8.self).contains("feature"))
     }
 
-    @Test func versionTwoWinsOverVersionOne() throws {
+    @Test func theCurrentVersionWinsOverOlderOnes() throws {
         saveV1(v1Standard)
         let store = makeStore()
-        try store.update { try $0.removePage($0.pages[3].id) }
-        // A relaunch reads version 2; version 1 is not migrated again.
-        #expect(makeStore().layout.pages.count == 3)
+        try store.update { try $0.removePage($0.pages[2].id) }
+        // A relaunch reads version 3; version 1 is not migrated again.
+        #expect(makeStore().layout.pages.count == 2)
     }
 
     @Test func migratingTwiceGivesTheSameLayout() throws {
@@ -212,6 +216,8 @@ final class LayoutStoreTests {
         #expect(makeStore().layout == first)
     }
 
+    /// An unknown feature page migrates as an empty page, which the load
+    /// then removes like any other empty page.
     @Test func unknownVersionOneFeatureBecomesAnEmptyPage() {
         saveV1("""
         {"pages":[
@@ -220,9 +226,8 @@ final class LayoutStoreTests {
         ]}
         """)
         let layout = makeStore().layout
-        #expect(layout.pages.map(\.name) == ["Sky", "Shelf"])
-        #expect(layout.pages[0].widgets.isEmpty)
-        #expect(layout.pages[1].widgets.map(\.kind) == [.shelf])
+        #expect(layout.pages.map(\.name) == ["Shelf"])
+        #expect(layout.pages[0].widgets.map(\.kind) == [.shelf])
     }
 
     @Test func unreadableVersionOneIsKeptAside() {
@@ -235,9 +240,120 @@ final class LayoutStoreTests {
 
     @Test func sixVersionOnePagesWithoutAShelfAreAllKept() {
         let pages = (1...6).map { n in
-            "{\"content\":{\"widgets\":[]},\"id\":\"11111111-0000-4000-8000-00000000000\(n)\",\"name\":\"P\(n)\",\"symbol\":\"star\"}"
+            "{\"content\":{\"feature\":\"timer\"},\"id\":\"11111111-0000-4000-8000-00000000000\(n)\",\"name\":\"P\(n)\",\"symbol\":\"star\"}"
         }
         saveV1("{\"pages\":[\(pages.joined(separator: ","))],\"version\":1}")
         #expect(makeStore().layout.pages.count == 6)
+    }
+
+    // MARK: Version 2 → 3
+
+    private static let v2Key = "notch.layout.v2"
+
+    /// The layout this Mac's user had saved under version 2: Home, a Shelf
+    /// page holding only a Large Shelf, a Clipboard page holding only a Large
+    /// Clipboard, and two empty pages (Timer, whose widget was removed, and
+    /// Page 5).
+    private let usersV2 = """
+    {"pages":[
+      {"id":"D0C0FFEE-0000-4000-8000-000000000001","name":"Home","symbol":"sparkles","widgets":[
+        {"apps":[],"id":"D0C0FFEE-0000-4000-8000-000000000101","kind":"nowPlaying","position":{"column":0,"row":0},"size":"extraLarge"},
+        {"apps":[],"id":"D0C0FFEE-0000-4000-8000-000000000102","kind":"glance","position":{"column":3,"row":0},"size":"tall"}]},
+      {"id":"D0C0FFEE-0000-4000-8000-000000000002","name":"Shelf","symbol":"tray.full.fill","widgets":[
+        {"apps":[],"id":"D0C0FFEE-0000-4000-8000-000000000058","kind":"shelf","position":{"column":0,"row":0},"size":"large"}]},
+      {"id":"D0C0FFEE-0000-4000-8000-000000000003","name":"Clipboard","symbol":"doc.on.clipboard.fill","widgets":[
+        {"apps":[],"id":"D0C0FFEE-0000-4000-8000-000000000059","kind":"clipboard","position":{"column":0,"row":0},"size":"large"}]},
+      {"id":"D0C0FFEE-0000-4000-8000-000000000004","name":"Timer","symbol":"timer","widgets":[]},
+      {"id":"05B44ADC-BE2D-40C4-89C2-9E314C708958","name":"Page 5","symbol":"square.grid.2x2.fill","widgets":[]}
+    ],"version":2}
+    """
+
+    @Test func migratesTheUsersVersionTwoLayout() throws {
+        scratch.defaults.set(Data(usersV2.utf8), forKey: Self.v2Key)
+        let layout = makeStore().layout
+        #expect(layout.pages.map(\.name) == ["Home", "Shelf"])
+        #expect(layout.pages[0].widgets.map(\.kind) == [.nowPlaying, .glance])
+        let combined = try #require(layout.pages[1].widgets.first)
+        #expect(layout.pages[1].widgets.count == 1)
+        #expect(combined.kind == .shelfAndClipboard)
+        #expect(combined.size == .full)
+        #expect(combined.position == .origin)
+        #expect(combined.id == UUID(uuidString: "D0C0FFEE-0000-4000-8000-000000000058"))
+        #expect(layout.version == PageLayout.currentVersion)
+        #expect(!layout.contains(.timer))
+    }
+
+    @Test func migratesTheVersionTwoDefaultToTheStandardLayout() throws {
+        var v2 = PageLayout.separateFeatures
+        v2.version = 2
+        scratch.defaults.set(try JSONEncoder().encode(v2), forKey: Self.v2Key)
+        #expect(makeStore().layout == .standard)
+    }
+
+    @Test func versionTwoIsKeptAsABackup() throws {
+        let original = Data(usersV2.utf8)
+        scratch.defaults.set(original, forKey: Self.v2Key)
+        _ = makeStore()
+        #expect(scratch.defaults.data(forKey: Self.v2Key) == original)
+        let saved = try #require(scratch.defaults.data(forKey: LayoutStore.key))
+        let decoded = try JSONDecoder().decode(PageLayout.self, from: saved)
+        #expect(decoded.version == 3)
+        #expect(decoded.pages.map(\.name) == ["Home", "Shelf"])
+        #expect(LayoutStore.key == "notch.layout.v3")
+    }
+
+    @Test func versionTwoWinsOverVersionOne() {
+        saveV1(v1Standard)
+        scratch.defaults.set(Data(usersV2.utf8), forKey: Self.v2Key)
+        #expect(makeStore().layout.pages.map(\.name) == ["Home", "Shelf"])
+    }
+
+    /// Combining runs once: a version 3 layout may hold a separate Shelf and
+    /// Clipboard on purpose (the user added them back apart).
+    @Test func versionThreeKeepsSeparateShelfAndClipboard() throws {
+        try save(PageLayout(pages: [
+            Page.fullPage(id: UUID(), kind: .shelf), Page.fullPage(id: UUID(), kind: .clipboard),
+        ]))
+        let layout = makeStore().layout
+        #expect(layout.pages.map { $0.widgets.map(\.kind) } == [[.shelf], [.clipboard]])
+    }
+
+    @Test func unreadableVersionTwoIsKeptAside() {
+        let bad = Data("nope".utf8)
+        scratch.defaults.set(bad, forKey: Self.v2Key)
+        #expect(makeStore().layout == .standard)
+        #expect(scratch.defaults.data(forKey: LayoutStore.unreadableKey(for: Self.v2Key)) == bad)
+        #expect(scratch.defaults.data(forKey: Self.v2Key) == bad)
+    }
+
+    // MARK: Empty pages
+
+    @Test func emptyPagesAreRemovedOnLoad() throws {
+        try save(PageLayout(pages: [
+            Page(name: "Empty", symbol: "star"),
+            Page(name: "Clock", symbol: "star", widgets: [widget(.clock, .small, 0)]),
+            Page(name: "Also empty", symbol: "star"),
+        ]))
+        #expect(makeStore().layout.pages.map(\.name) == ["Clock"])
+    }
+
+    @Test func anAllEmptyLayoutKeepsItsFirstPage() throws {
+        try save(PageLayout(pages: [Page(name: "A", symbol: "star"), Page(name: "B", symbol: "star")]))
+        let layout = makeStore().layout
+        #expect(layout.pages.map(\.name) == ["A"])
+        #expect(layout.pages[0].widgets.isEmpty)
+    }
+
+    @Test func removeEmptyPagesSavesOnlyWhenSomethingChanged() throws {
+        let store = makeStore()
+        var changes = 0
+        store.onChange = { changes += 1 }
+        store.removeEmptyPages()
+        #expect(changes == 0)
+        try store.update { try $0.addPage(name: "Empty", symbol: "star") }
+        store.removeEmptyPages()
+        #expect(changes == 2)
+        #expect(store.layout == .standard)
+        #expect(makeStore().layout == .standard)
     }
 }

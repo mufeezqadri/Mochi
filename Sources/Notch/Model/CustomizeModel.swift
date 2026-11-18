@@ -55,9 +55,36 @@ final class CustomizeModel {
 
     var canAddPage: Bool { store.layout.canAddPage }
 
-    /// The page already holding a Shelf or Clipboard (nil for kinds that may repeat).
+    /// The page holding the widget that keeps `kind` out: the Shelf or
+    /// Clipboard already placed, or Shelf & Clipboard, which counts as both
+    /// (nil for kinds that may repeat, and while nothing blocks it).
     func placedPage(of kind: WidgetKind) -> Page? {
-        kind.isSingleton ? store.layout.page(containing: kind) : nil
+        store.layout.blocker(of: kind).flatMap { store.layout.page(of: $0.id) }
+    }
+
+    /// The gallery card's short note for a blocked one-per-layout kind:
+    /// "on Home" for itself, "in Shelf & Clipboard" when that tile has its
+    /// role, "Shelf on Home" when a separate one keeps Shelf & Clipboard out.
+    func placedLabel(of kind: WidgetKind) -> String? {
+        guard let blocker = store.layout.blocker(of: kind),
+              let page = store.layout.page(of: blocker.id) else { return nil }
+        if blocker.kind == kind { return "on \(page.name)" }
+        if blocker.kind.roles.isSuperset(of: kind.roles) { return "in \(blocker.kind.title)" }
+        return "\(blocker.kind.title) on \(page.name)"
+    }
+
+    /// Why `kind` can't be added anywhere (it is one per layout and it, or
+    /// a widget sharing its role, is placed), or nil.
+    func singletonReason(for kind: WidgetKind) -> String? {
+        guard let blocker = store.layout.blocker(of: kind),
+              let page = store.layout.page(of: blocker.id) else { return nil }
+        if blocker.kind == kind {
+            return "The \(kind.title) is already on \(page.name). Select it there to move it."
+        }
+        if blocker.kind.roles.isSuperset(of: kind.roles) {
+            return "Shelf & Clipboard on \(page.name) already has the \(kind.title). Remove it first to add a separate one."
+        }
+        return "The \(blocker.kind.title) is on \(page.name). Remove it first to add \(kind.title)."
     }
 
     /// Whether `kind` at `size` can go on the edited page right now.
@@ -200,7 +227,7 @@ final class CustomizeModel {
     }
 
     func remove(widget id: WidgetItem.ID) {
-        let wasShelf = store.layout.widget(id)?.kind == .shelf
+        let wasShelf = store.layout.widget(id)?.kind.serves(.shelf) == true
         edit { $0.removeWidget(id) }
         if selectedWidget == id { selectedWidget = nil }
         if wasShelf { note = Self.shelfRemovedNote }

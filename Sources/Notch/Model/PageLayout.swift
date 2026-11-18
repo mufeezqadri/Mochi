@@ -25,9 +25,11 @@ enum WidgetSize: String, CaseIterable, Codable, Hashable, Sendable {
 }
 
 /// Everything on a page is a widget, including the Shelf, the Clipboard and
-/// the Timer (which used to be whole pages of their own).
+/// the Timer (which used to be whole pages of their own). The case order is
+/// the gallery's order: Shelf & Clipboard leads the feature widgets so it
+/// reads as the obvious choice. Stored by raw value, so reordering is safe.
 enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
-    case nowPlaying, glance, clock, nextEvent, timer, battery, appShortcuts, shelf, clipboard, askAI
+    case nowPlaying, glance, clock, nextEvent, shelfAndClipboard, shelf, clipboard, timer, battery, appShortcuts, askAI
 
     var title: String {
         switch self {
@@ -40,6 +42,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .appShortcuts: "App Shortcuts"
         case .shelf: "Shelf"
         case .clipboard: "Clipboard"
+        case .shelfAndClipboard: "Shelf & Clipboard"
         case .askAI: "Ask AI"
         }
     }
@@ -55,6 +58,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .appShortcuts: "square.grid.2x2.fill"
         case .shelf: "tray.full.fill"
         case .clipboard: "doc.on.clipboard.fill"
+        case .shelfAndClipboard: "tray.2.fill"
         case .askAI: "sparkles"
         }
     }
@@ -71,6 +75,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .appShortcuts: "Open your apps"
         case .shelf: "Park files here"
         case .clipboard: "What you copied"
+        case .shelfAndClipboard: "Files and copies in one"
         case .askAI: "Type or talk to AI"
         }
     }
@@ -87,6 +92,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .appShortcuts: [.small, .wide, .large]
         case .shelf: [.large, .extraLarge, .full]
         case .clipboard: [.large, .extraLarge, .full]
+        case .shelfAndClipboard: [.large, .extraLarge, .full]
         case .askAI: [.small, .wide]
         }
     }
@@ -95,9 +101,25 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// switch stays for kinds that need a later project.
     var isAvailable: Bool { true }
 
-    /// At most one in the whole layout. Two Shelves would make "drag a file
-    /// to the notch" ambiguous; two Clipboards would show the same history.
-    var isSingleton: Bool { self == .shelf || self == .clipboard }
+    /// The one-per-layout roles this kind fills: `.shelf`, `.clipboard`, or
+    /// both for Shelf & Clipboard. Two Shelves would make "drag a file to the
+    /// notch" ambiguous; two Clipboards would show the same history. So no
+    /// two placed widgets may share a role.
+    var roles: Set<WidgetKind> {
+        switch self {
+        case .shelf: [.shelf]
+        case .clipboard: [.clipboard]
+        case .shelfAndClipboard: [.shelf, .clipboard]
+        default: []
+        }
+    }
+
+    /// At most one in the whole layout (it fills a role; see `roles`).
+    var isSingleton: Bool { !roles.isEmpty }
+
+    /// Whether a widget of this kind does the job of `kind`: the same kind,
+    /// or Shelf & Clipboard standing in for the Shelf or the Clipboard.
+    func serves(_ kind: WidgetKind) -> Bool { self == kind || roles.contains(kind) }
 
     /// The most apps this kind holds at any of its sizes. Stored apps are
     /// kept up to this, so shrinking a widget only hides its extra apps.
@@ -181,7 +203,9 @@ struct Page: Codable, Hashable, Sendable, Identifiable {
         ])
     }
 
-    func contains(_ kind: WidgetKind) -> Bool { widgets.contains { $0.kind == kind } }
+    /// Whether a widget on the page serves `kind`: Shelf & Clipboard counts
+    /// as the Shelf and as the Clipboard.
+    func contains(_ kind: WidgetKind) -> Bool { widgets.contains { $0.kind.serves(kind) } }
 
     // MARK: Coding
 
@@ -243,6 +267,10 @@ extension UUID {
 
 enum LayoutError: Error, Equatable, Sendable {
     case pageFull, doesNotFit, noRoomForSize, onlyOne(WidgetKind), lastPage, tooManyPages, unsupportedSize, notFound
+    /// A separate Shelf or Clipboard while Shelf & Clipboard already has it.
+    case included(WidgetKind, in: WidgetKind)
+    /// Shelf & Clipboard while a separate Shelf or Clipboard is placed.
+    case blocked(WidgetKind, by: WidgetKind)
 
     var message: String {
         switch self {
@@ -250,6 +278,8 @@ enum LayoutError: Error, Equatable, Sendable {
         case .doesNotFit: "That spot is taken. Drop it on an empty spot, or onto a widget it can swap with."
         case .noRoomForSize: "There's no room for that size on this page. Move, shrink or remove another widget first."
         case .onlyOne(let kind): "You already have a \(kind.title) widget. Move that one instead."
+        case .included(let kind, let owner): "Your \(owner.title) widget already has the \(kind.title). Remove it first to add a separate one."
+        case .blocked(let kind, let other): "You already have a \(other.title) widget. Remove it first to add \(kind.title)."
         case .lastPage: "At least one page is required."
         case .tooManyPages: "You can have up to \(PageLayout.maxPages) pages, counting the Shelf."
         case .unsupportedSize: "That widget doesn't come in that size."
@@ -259,10 +289,12 @@ enum LayoutError: Error, Equatable, Sendable {
 }
 
 /// The user's ordered pages. All mutations keep the layout valid: no overlaps,
-/// nothing off-grid, Shelf and Clipboard at most once, between 1 and
+/// nothing off-grid, no two widgets sharing the Shelf's or the Clipboard's
+/// role (Shelf & Clipboard has both), between 1 and
 /// `maxPages` pages.
 struct PageLayout: Codable, Hashable, Sendable {
-    static let currentVersion = 2
+    /// 3: a separate Shelf and Clipboard were combined into Shelf & Clipboard.
+    static let currentVersion = 3
 
     var version: Int = PageLayout.currentVersion
     var pages: [Page]
@@ -279,17 +311,20 @@ struct PageLayout: Codable, Hashable, Sendable {
         UUID(uuidString: String(format: "D0C0FFEE-0000-4000-8000-%012d", n))!
     }
 
-    /// Home (Now Playing and Glance), then Shelf, Clipboard and Timer pages,
-    /// each one Full widget. Equal to the version 1 default once migrated.
+    /// Home (Now Playing and Glance), then a Shelf page holding a Full
+    /// Shelf & Clipboard and a Timer page holding a Full Timer. Equal to the
+    /// version 1 and 2 defaults once migrated (the Shelf page keeps its ID,
+    /// name and symbol; the emptied Clipboard page is removed).
     static var standard: PageLayout {
         let home = Page(id: fixedID(1), name: "Home", symbol: "sparkles", widgets: [
             WidgetItem(id: fixedID(101), kind: .nowPlaying, size: .extraLarge, position: .origin),
             WidgetItem(id: fixedID(102), kind: .glance, size: .tall, position: GridPosition(column: 3, row: 0)),
         ])
-        let features: [WidgetKind] = [.shelf, .clipboard, .timer]
-        return PageLayout(pages: [home] + features.enumerated().map { i, kind in
-            Page.fullPage(id: fixedID(2 + i), kind: kind)
-        })
+        return PageLayout(pages: [
+            home,
+            Page.fullPage(id: fixedID(2), kind: .shelfAndClipboard, name: WidgetKind.shelf.title, symbol: WidgetKind.shelf.symbol),
+            Page.fullPage(id: fixedID(4), kind: .timer),
+        ])
     }
 
     // MARK: Queries
@@ -310,9 +345,26 @@ struct PageLayout: Codable, Hashable, Sendable {
         locate(widget).map { pages[$0.page] }
     }
 
-    /// Whether another `kind` may be added (singletons only once).
+    /// The placed widget that keeps `kind` from being added: one sharing a
+    /// role with it (a second Shelf, a Shelf beside Shelf & Clipboard…).
+    func blocker(of kind: WidgetKind) -> WidgetItem? {
+        guard kind.isSingleton else { return nil }
+        for page in pages {
+            if let item = page.widgets.first(where: { !$0.kind.roles.isDisjoint(with: kind.roles) }) { return item }
+        }
+        return nil
+    }
+
+    /// Whether another `kind` may be added (no two widgets share a role).
     func canAdd(_ kind: WidgetKind) -> Bool {
-        kind.isAvailable && (!kind.isSingleton || !contains(kind))
+        kind.isAvailable && blocker(of: kind) == nil
+    }
+
+    /// Why `kind` can't be added because of `blocker`.
+    static func singletonError(adding kind: WidgetKind, blocker: WidgetKind) -> LayoutError {
+        if blocker == kind { return .onlyOne(kind) }
+        if blocker.roles.isSuperset(of: kind.roles) { return .included(kind, in: blocker) }
+        return .blocked(kind, by: blocker)
     }
 
     var canAddPage: Bool { pages.count < pageLimit }
@@ -370,7 +422,7 @@ struct PageLayout: Codable, Hashable, Sendable {
     mutating func addWidget(_ kind: WidgetKind, size: WidgetSize? = nil, at position: GridPosition? = nil, to page: Page.ID) throws -> WidgetItem.ID {
         guard let pi = pages.firstIndex(where: { $0.id == page }) else { throw LayoutError.notFound }
         if let size, !kind.sizes.contains(size) { throw LayoutError.unsupportedSize }
-        if kind.isSingleton, contains(kind) { throw LayoutError.onlyOne(kind) }
+        if let blocker = blocker(of: kind) { throw Self.singletonError(adding: kind, blocker: blocker.kind) }
         let items = pages[pi].widgets
 
         let candidates = size.map { [$0] } ?? Array(kind.sizes.reversed())
@@ -489,18 +541,62 @@ struct PageLayout: Codable, Hashable, Sendable {
         return nil
     }
 
+    // MARK: Empty pages
+
+    /// Pages with no widgets, in order.
+    var emptyPageIDs: [Page.ID] { pages.filter(\.widgets.isEmpty).map(\.id) }
+
+    /// A copy without empty pages. When every page is empty, the first stays
+    /// (a layout always has a page; the notch hints how to fill it).
+    func removingEmptyPages() -> PageLayout {
+        var copy = self
+        let kept = pages.filter { !$0.widgets.isEmpty }
+        copy.pages = kept.isEmpty ? Array(pages.prefix(1)) : kept
+        return copy
+    }
+
+    // MARK: Migration
+
+    /// Version 3: a layout holding both a separate Shelf and a separate
+    /// Clipboard gets one Shelf & Clipboard instead. It takes the Shelf's
+    /// place (and ID) at the largest size that fits at the Shelf's origin
+    /// once the Clipboard is gone; the Clipboard widget is removed (its page
+    /// stays, perhaps empty, for `removingEmptyPages`). Any other layout is
+    /// returned unchanged.
+    func combiningShelfAndClipboard() -> PageLayout {
+        guard let shelf = locate(kind: .shelf), let clip = locate(kind: .clipboard) else { return self }
+        var copy = self
+        copy.pages[clip.page].widgets.remove(at: clip.index)
+        let si = copy.pages[shelf.page].widgets.firstIndex { $0.id == shelf.item.id }!
+        let items = copy.pages[shelf.page].widgets
+        let sizes = WidgetKind.shelfAndClipboard.sizes.reversed()
+        let size = sizes.first { WidgetGrid.fits($0, at: shelf.item.position, among: items, ignoring: shelf.item.id) }
+            ?? shelf.item.size
+        copy.pages[shelf.page].widgets[si].kind = .shelfAndClipboard
+        copy.pages[shelf.page].widgets[si].size = size
+        return copy
+    }
+
+    private func locate(kind: WidgetKind) -> (page: Int, index: Int, item: WidgetItem)? {
+        for (pi, page) in pages.enumerated() {
+            if let wi = page.widgets.firstIndex(where: { $0.kind == kind }) { return (pi, wi, page.widgets[wi]) }
+        }
+        return nil
+    }
+
     // MARK: Repair
 
     /// A sane copy of a possibly hand-edited or corrupt layout: overlapping or
     /// off-grid widgets (and sizes their kind doesn't support) are dropped
-    /// keeping the first, a second Shelf or Clipboard is dropped, apps beyond
+    /// keeping the first, a widget sharing a role with an earlier one (a
+    /// second Shelf, a Clipboard after Shelf & Clipboard) is dropped, apps beyond
     /// the kind's largest limit are dropped (not its current size's:
     /// shrinking only hides apps), pages are capped at `maxPages`, an empty
     /// result becomes `.standard`, and a repeated page or widget ID gets a
     /// fresh one (the first keeps its ID). Never drops a page for the
     /// temporary Shelf's sake: that only limits adding pages.
     func normalized() -> PageLayout {
-        var singletons = Set<WidgetKind>()
+        var roles = Set<WidgetKind>()
         var pageIDs = Set<Page.ID>()
         var widgetIDs = Set<WidgetItem.ID>()
         var result: [Page] = []
@@ -509,7 +605,8 @@ struct PageLayout: Codable, Hashable, Sendable {
             for var item in page.widgets {
                 guard item.kind.sizes.contains(item.size),
                       WidgetGrid.fits(item.size, at: item.position, among: kept) else { continue }
-                if item.kind.isSingleton, !singletons.insert(item.kind).inserted { continue }
+                guard roles.isDisjoint(with: item.kind.roles) else { continue }
+                roles.formUnion(item.kind.roles)
                 // Capped at the kind's largest size, not the current one,
                 // so apps hidden by shrinking survive a relaunch.
                 item.apps = Array(item.apps.prefix(item.kind.maxAppLimit))

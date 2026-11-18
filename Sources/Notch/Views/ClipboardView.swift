@@ -5,6 +5,8 @@ struct ClipboardView: View {
     let accent: Accent
     /// The latest-transcript card takes 232 pt, so only the Full widget shows it.
     var showsHero = true
+    /// Inside Shelf & Clipboard: a smaller empty state that fits half a tile.
+    var compact = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filter: ClipFilter = .all
 
@@ -12,7 +14,7 @@ struct ClipboardView: View {
         let hero = heroItem
         Group {
             if store.items.isEmpty {
-                EmptyClipboard(accent: accent)
+                EmptyClipboard(accent: accent, compact: compact)
                     .flowIn(index: 1)
                     .transition(.liquid(reduceMotion: reduceMotion))
             } else {
@@ -365,17 +367,24 @@ private struct SourceIcon: View {
 
 private struct EmptyClipboard: View {
     let accent: Accent
+    var compact = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            DriftingOrb(systemName: "doc.on.clipboard", accent: accent, size: 48)
+        VStack(spacing: compact ? 5 : 8) {
+            DriftingOrb(systemName: "doc.on.clipboard", accent: accent, size: compact ? 30 : 48)
             VStack(spacing: 2) {
                 Text("Nothing copied yet").font(Theme.title)
-                Text("Copy text, links, images or files, or dictate with Wispr Flow, Superwhisper, VoiceInk or Handy, and it drifts in here.")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(compact
+                     ? "Copy or dictate something and it drifts in here."
+                     : "Copy text, links, images or files, or dictate with Wispr Flow, Superwhisper, VoiceInk or Handy, and it drifts in here.")
                     .font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     .multilineTextAlignment(.center)
+                    .lineLimit(compact ? 2 : nil)
                     .frame(maxWidth: 420)
             }
+            .padding(.horizontal, compact ? 8 : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .card(accent: accent)
@@ -422,7 +431,10 @@ private struct ClipChip: View {
                 Spacer(minLength: 0)
             }
             .padding(Theme.cardPadding)
-            .frame(width: 152, height: 100, alignment: .topLeading)
+            // Up to 100 pt tall; shorter under Shelf & Clipboard's switch
+            // (the text drops a line rather than spill).
+            .frame(width: 152, alignment: .topLeading)
+            .frame(minHeight: 64, maxHeight: 100, alignment: .topLeading)
             .card(highlighted: copied || hovering, accent: accent)
             .overlay(alignment: .topTrailing) { if hovering { actions } }
             .scaleEffect(hovering ? 1.015 : 1)

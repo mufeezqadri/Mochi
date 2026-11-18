@@ -199,7 +199,7 @@ private struct GalleryCard: View {
 
     var body: some View {
         let accent = model.accent
-        let placed = editor.placedPage(of: kind)
+        let placed = editor.placedLabel(of: kind)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: kind.symbol)
@@ -210,7 +210,7 @@ private struct GalleryCard: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 if let placed {
-                    Text("on \(placed.name)")
+                    Text(placed)
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -303,9 +303,7 @@ struct Miniature: View {
 
     /// Why this size can't be added right now.
     private var reason: String {
-        if let page = editor.placedPage(of: kind) {
-            return "The \(kind.title) is already on \(page.name). Select it there to move it."
-        }
+        if let why = editor.singletonReason(for: kind) { return why }
         return "There's no room for a \(size.title) \(kind.title) on this page."
     }
 

@@ -114,6 +114,34 @@ final class WidgetFitTests {
         }
     }
 
+    /// Shelf & Clipboard at every size, with each pane of the Large switch,
+    /// empty and then holding files and clips.
+    @Test func shelfAndClipboardFits() throws {
+        func check(_ state: String) {
+            for pane in ShelfClipboardPane.allCases {
+                model.shelfClipboardPane = pane
+                for size in WidgetKind.shelfAndClipboard.sizes {
+                    expectFits(widget(.shelfAndClipboard, size), in: size, "\(state) shelf & clipboard \(size) \(pane)")
+                }
+            }
+        }
+        check("empty")
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        let files = try (0..<4).map { n -> URL in
+            let url = dir.appendingPathComponent("A file with a long name \(n).txt")
+            try "x".write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        model.shelf.add(files)
+        for text in ["First clip", "https://example.com/a/long/link", "A third clip that runs on for a while"] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            model.clipboard.poll()
+        }
+        check("filled")
+    }
+
     /// The gallery shows each kind at each size, App Shortcuts with sample apps.
     @Test(arguments: WidgetKind.allCases.filter(\.isAvailable))
     func galleryMiniaturesFit(kind: WidgetKind) {

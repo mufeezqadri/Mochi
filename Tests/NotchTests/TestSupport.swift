@@ -121,3 +121,26 @@ extension Accent {
             && abs(glow - other.glow) < tolerance
     }
 }
+
+extension PageLayout {
+    /// The version 2 default, saved as version 3: Home (Now Playing and
+    /// Glance), then Shelf, Clipboard and Timer pages, each one Full widget.
+    /// The separate Shelf and Clipboard stay supported, so suites written
+    /// around four pages use this instead of `.standard`.
+    static var separateFeatures: PageLayout {
+        func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "D0C0FFEE-0000-4000-8000-%012d", n))! }
+        let home = Page(id: id(1), name: "Home", symbol: "sparkles", widgets: [
+            WidgetItem(id: id(101), kind: .nowPlaying, size: .extraLarge, position: .origin),
+            WidgetItem(id: id(102), kind: .glance, size: .tall, position: GridPosition(column: 3, row: 0)),
+        ])
+        let features: [WidgetKind] = [.shelf, .clipboard, .timer]
+        return PageLayout(pages: [home] + features.enumerated().map { i, kind in
+            Page.fullPage(id: id(2 + i), kind: kind)
+        })
+    }
+
+    /// Saves this layout where `LayoutStore` reads it.
+    @MainActor func save(to defaults: UserDefaults) {
+        defaults.set(try! JSONEncoder().encode(self), forKey: LayoutStore.key)
+    }
+}
