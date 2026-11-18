@@ -145,6 +145,10 @@ if [[ -n "$NOTARY_PROFILE" ]]; then
 fi
 
 STATUS="ad-hoc signed, not notarized"
+LOCAL_ID="${MOCHI_LOCAL_SIGN_IDENTITY:-${NOTCH_LOCAL_SIGN_IDENTITY:-}}"
+if [[ -n "$LOCAL_ID" && "$IDENTITY" == "-" ]]; then
+    STATUS="app signed with local identity $LOCAL_ID (not Developer ID), not notarized"
+fi
 if [[ -n "$NOTARY_PROFILE" ]]; then
     STATUS="Developer ID signed, notarized"
 elif [[ "$IDENTITY" != "-" ]]; then
