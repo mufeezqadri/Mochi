@@ -30,11 +30,68 @@ final class PillPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Called while the pill is dragged (`true` on release). Nil: not draggable.
+    var onDrag: ((_ ended: Bool) -> Void)?
+
+    private var downPoint: NSPoint?
+    private var downInText = false
+    private var dragging = false
+
     /// Like the notch panel in edit mode: become key before routing a
     /// mouse-down, so the first click in the field or on a control lands.
+    ///
+    /// Dragging is handled here, not with a SwiftUI gesture: the window
+    /// follows the pointer, so the pointer never moves *within* the view and
+    /// SwiftUI stops reporting the drag after the first step. A press that
+    /// moves more than a few points anywhere except in the text field moves
+    /// the pill; the controls under it then see the release off-window, so a
+    /// drag that starts on a chip doesn't also press it.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
+        switch event.type {
+        case .leftMouseDown:
+            if !isKeyWindow { makeKey() }
+            downPoint = event.locationInWindow
+            dragging = false
+            downInText = Self.isText(contentView?.hitTest(event.locationInWindow))
+        case .leftMouseDragged:
+            if let onDrag, let down = downPoint, !downInText {
+                if !dragging, hypot(event.locationInWindow.x - down.x, event.locationInWindow.y - down.y) > 3 {
+                    dragging = true
+                }
+                if dragging {
+                    onDrag(false)
+                    return
+                }
+            }
+        case .leftMouseUp:
+            downPoint = nil
+            if dragging {
+                dragging = false
+                onDrag?(true)
+                if let away = NSEvent.mouseEvent(
+                    with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                    modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+                    windowNumber: windowNumber, context: nil, eventNumber: event.eventNumber,
+                    clickCount: event.clickCount, pressure: 0
+                ) {
+                    super.sendEvent(away)
+                }
+                return
+            }
+        default:
+            break
+        }
         super.sendEvent(event)
+    }
+
+    /// Whether the hit view is (inside) an editable text view.
+    private static func isText(_ view: NSView?) -> Bool {
+        var view = view
+        while let current = view {
+            if current is NSText || current is NSTextField { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Notch never becomes the active app, so route the standard editing

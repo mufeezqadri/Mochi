@@ -127,10 +127,10 @@ final class PillController {
         if let panel { return panel }
         let panel = PillPanel()
         panel.onCancel = { [weak self] in self?.dismiss() }
+        panel.onDrag = { [weak self] ended in self?.drag(ended: ended) }
         let actions = PillActions(
             close: { [weak self] in self?.dismiss() },
-            openSettings: { [weak self] in self?.openSettings() },
-            drag: { [weak self] ended in self?.drag(ended: ended) }
+            openSettings: { [weak self] in self?.openSettings() }
         )
         let root = PillView(model: model, chrome: chrome, actions: actions)
             .padding(PillMetrics.margin)

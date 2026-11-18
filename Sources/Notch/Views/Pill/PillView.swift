@@ -17,8 +17,6 @@ final class PillChrome {
 struct PillActions {
     var close: () -> Void = {}
     var openSettings: () -> Void = {}
-    /// The pointer moved while dragging the pill (`ended` on release).
-    var drag: (_ ended: Bool) -> Void = { _ in }
 }
 
 /// The AI pill: only text inside (the question, smaller and dimmer, then the
@@ -43,11 +41,7 @@ struct PillView: View {
             .onGeometryChange(for: CGSize.self) { $0.size } action: { chrome.size = $0 }
             .background { PillSurface(height: chrome.size.height, glow: glow) }
             .contentShape(RoundedRectangle(cornerRadius: PillMetrics.cornerRadius(forHeight: chrome.size.height), style: .continuous))
-            .gesture(
-                DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                    .onChanged { _ in actions.drag(false) }
-                    .onEnded { _ in actions.drag(true) }
-            )
+            // Dragging is handled by `PillPanel.sendEvent` (window level).
             .onHover { hovering = $0 }
             .rotationEffect(PillMetrics.tilt)
             // Emerge from the notch: swell from a drop at the top, unblur.
