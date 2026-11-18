@@ -71,7 +71,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .appShortcuts: "Open your apps"
         case .shelf: "Park files here"
         case .clipboard: "What you copied"
-        case .askAI: "Ask a question"
+        case .askAI: "Type or talk to AI"
         }
     }
 
@@ -91,8 +91,9 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
-    /// Hidden from the gallery while false. Ask AI arrives in a later project.
-    var isAvailable: Bool { self != .askAI }
+    /// Hidden from the gallery while false. Every kind is available now; the
+    /// switch stays for kinds that need a later project.
+    var isAvailable: Bool { true }
 
     /// At most one in the whole layout. Two Shelves would make "drag a file
     /// to the notch" ambiguous; two Clipboards would show the same history.

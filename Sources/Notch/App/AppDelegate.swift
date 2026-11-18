@@ -10,6 +10,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
 
+    // The AI pill.
+    private let pillSettings = PillSettings()
+    private lazy var pill = PillController(model: PillModel(settings: pillSettings, listener: LiveSpeechListener()))
+    private lazy var askHotKey = HotKey(keyCode: pillSettings.shortcut.keyCode, modifiers: pillSettings.shortcut.modifiers)
+    private let askGesture = ShortcutGesture()
+    private let askItem = NSMenuItem(title: "Ask AI", action: #selector(askAI), keyEquivalent: "")
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Bind controller state into the model before the first reposition.
         let model = controller.model
@@ -19,12 +26,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Theme.Motion.animate(Theme.Motion.settle) { model.isFloatingIsland = geometry.isFloatingIsland }
         }
         controller.onSuppressionChange = { [weak model] in model?.isSuppressed = $0 }
-        controller.show()
         MainMenu.install()
-        setUpStatusItem()
-
-        hotKey.onPress = { [weak self] in self?.controller.toggle() }
-        hotKey.register()
+        #if DEBUG
+        // Debug: `NOTCH_NO_ISLAND=1` runs only the AI pill (no island, status
+        // item or hot keys), so it can't get in the way of another Notch.
+        let pillOnly = ProcessInfo.processInfo.environment["NOTCH_NO_ISLAND"] == "1"
+        #else
+        let pillOnly = false
+        #endif
+        setUpAskAI(registerShortcut: !pillOnly)
+        if !pillOnly {
+            controller.show()
+            setUpStatusItem()
+            hotKey.onPress = { [weak self] in self?.controller.toggle() }
+            hotKey.register()
+        }
+        #if DEBUG
+        if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
+        PillDebug.run(pill)
+        #endif
 
         NotificationCenter.default.addObserver(
             self,
@@ -36,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func screensChanged() {
         controller.reposition()
+        pill.screensChanged()
     }
 
     private func setUpStatusItem() {
@@ -54,6 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
+        menu.addItem(.separator())
+
+        askItem.target = self
+        updateAskItem()
+        menu.addItem(askItem)
+        let aiSettingsItem = NSMenuItem(title: "AI Settings…", action: #selector(openAISettings), keyEquivalent: "")
+        aiSettingsItem.target = self
+        menu.addItem(aiSettingsItem)
         menu.addItem(.separator())
 
         let displayItem = NSMenuItem(title: "Display", action: nil, keyEquivalent: "")
@@ -156,6 +185,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .downloads: model.downloadPeeks.toggle()
         case nil: break
         }
+    }
+
+    // MARK: AI pill
+
+    /// The pill's shortcut (tap to type, hold to talk), the Ask AI widget and
+    /// the settings' shortcut recorder.
+    private func setUpAskAI(registerShortcut: Bool) {
+        let model = controller.model
+        model.askAIShortcut = pillSettings.shortcut.display
+        model.onAskAI = { [weak self] in
+            self?.controller.model.onRequestCollapse?()
+            self?.pill.present(focus: true)
+        }
+        askGesture.onTap = { [weak self] in self?.pill.tap() }
+        askGesture.onHoldBegan = { [weak self] in self?.pill.holdBegan() }
+        askGesture.onHoldEnded = { [weak self] in self?.pill.holdEnded() }
+        askHotKey.onPress = { [weak self] in self?.askGesture.pressed() }
+        askHotKey.onRelease = { [weak self] in self?.askGesture.released() }
+        if registerShortcut, !askHotKey.register() {
+            pill.shortcutProblem = "\(pillSettings.shortcut.display) is already used by another app. Pick another shortcut."
+        }
+        pill.applyShortcut = { [weak self] new in
+            guard let self else { return nil }
+            guard askHotKey.change(keyCode: new.keyCode, modifiers: new.modifiers) else {
+                return "\(new.display) is taken by macOS or another app. Try another."
+            }
+            pillSettings.shortcut = new
+            controller.model.askAIShortcut = new.display
+            pill.shortcutProblem = nil
+            updateAskItem()
+            return nil
+        }
+        pill.pauseShortcut = { [weak self] paused in
+            guard let self else { return }
+            if paused { askHotKey.unregister() } else { askHotKey.register() }
+        }
+    }
+
+    /// Shows the shortcut beside Ask AI in the status menu.
+    private func updateAskItem() {
+        let shortcut = pillSettings.shortcut
+        let name = shortcut.keyName
+        askItem.keyEquivalent = name == "Space" ? " " : (name.count == 1 ? name.lowercased() : "")
+        askItem.keyEquivalentModifierMask = HotKey.modifierFlags(shortcut.modifiers)
+    }
+
+    @objc private func askAI() {
+        pill.present(focus: true)
+    }
+
+    @objc private func openAISettings() {
+        pill.openSettings()
     }
 
     /// Opens the notch in edit mode.

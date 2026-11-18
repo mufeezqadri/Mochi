@@ -136,6 +136,10 @@ final class NotchViewModel {
     let transcriptHistory: TranscriptHistory
     /// Set by the window controller: closes the panel (before a Paste lands).
     @ObservationIgnored var onRequestCollapse: (() -> Void)?
+    /// Set by the app: the Ask AI widget summons the AI pill.
+    @ObservationIgnored var onAskAI: (() -> Void)?
+    /// The AI pill's shortcut as text, shown on the Ask AI widget.
+    var askAIShortcut = Shortcut.askAI.display
 
     /// Peeks that need a permission are opt-in (status menu → Peeks); turning
     /// one on is its "first use" and may show the system prompt then.

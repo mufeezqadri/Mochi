@@ -99,7 +99,9 @@ struct WidgetView: View {
             )
         case .shelf: ShelfView(model: model)
         case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full)
-        case .askAI: EmptyView() // unavailable until a later project
+        case .askAI:
+            AskAIWidget(size: item.size, accent: model.accent, shortcut: model.askAIShortcut,
+                        editing: model.isEditing, onAsk: { model.onAskAI?() })
         }
     }
 }

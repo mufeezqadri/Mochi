@@ -116,8 +116,8 @@ final class CustomizeModelTests {
         #expect(model.message == LayoutError.onlyOne(.clipboard).message)
     }
 
-    @Test func galleryHidesAskAI() {
-        #expect(!model.galleryKinds.contains(.askAI))
+    @Test func galleryOffersAskAI() {
+        #expect(model.galleryKinds.contains(.askAI))
         #expect(model.galleryKinds == WidgetKind.allCases.filter(\.isAvailable))
     }
 

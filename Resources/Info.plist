@@ -32,6 +32,10 @@
     <string>Notch shows a brief peek when a download finishes.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Notch shows your next calendar event.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Notch listens while you hold the AI shortcut, so you can ask a question by voice.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Notch turns what you say into text on this Mac while you hold the AI shortcut.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
