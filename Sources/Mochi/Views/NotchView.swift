@@ -782,14 +782,74 @@ private struct NotchHeader: View {
                                   onStop: { model.onRequestCollapse?() })
                     .transition(.liquid(blur: 4, scale: 0.94, anchor: .trailing, offsetY: 0))
             } else {
-                GlyphButton(systemName: "square.grid.2x2", size: 11, tint: Theme.textTertiary, label: "Edit widgets") {
-                    model.beginEditing()
-                }
-                .help("Edit widgets")
+                HeaderTools(model: model)
                 BatteryBadge(battery: model.battery)
             }
         }
         .padding(.horizontal, HeaderMetrics.headerPadding)
+    }
+}
+
+/// The header's quick tools, small and always there: ask the AI, start a
+/// screen recording, and edit the widgets. One soft capsule holds all three
+/// so they read as a set rather than three loose icons.
+struct HeaderTools: View {
+    let model: NotchViewModel
+
+    var body: some View {
+        let accent = model.accent
+        HStack(spacing: 1) {
+            HeaderTool(label: "Ask AI (\(model.askAIShortcut))", accent: accent) {
+                model.onRequestCollapse?()
+                model.onAskAI?()
+            } icon: {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(accent.accentText)
+            }
+            HeaderTool(label: "Record screen (\(model.recorder.settings.shortcut.display))", accent: accent) {
+                model.recorder.openSetup()
+                model.onRequestCollapse?()
+            } icon: {
+                ZStack {
+                    Circle().strokeBorder(Theme.textSecondary, lineWidth: 1.2).frame(width: 11, height: 11)
+                    Circle().fill(Color(red: 1.0, green: 0.42, blue: 0.40)).frame(width: 5.5, height: 5.5)
+                }
+            }
+            HeaderTool(label: "Edit widgets", accent: accent) {
+                model.beginEditing()
+            } icon: {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(accent.raised.opacity(0.7)))
+        .overlay(Capsule().strokeBorder(accent.hairline, lineWidth: 0.75))
+    }
+}
+
+/// One tool in `HeaderTools`: a 22 pt round hit area that lights on hover.
+private struct HeaderTool<Icon: View>: View {
+    let label: String
+    let accent: Accent
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            icon()
+                .frame(width: 22, height: 20)
+                .background(Capsule().fill(accent.hover).opacity(hovering ? 1 : 0))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { hovering = $0 }
+        .liquidAnimation(Theme.Motion.hover, value: hovering)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
