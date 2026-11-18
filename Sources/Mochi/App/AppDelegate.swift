@@ -21,6 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var recorder = RecorderController(notch: controller)
     private let recordItem = NSMenuItem(title: "Record Screen…", action: #selector(recordScreen), keyEquivalent: "")
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // The last changes, in case macOS's preferences service didn't keep them.
+        settingsBackup.flush()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Bind controller state into the model before the first reposition.
         let model = controller.model
