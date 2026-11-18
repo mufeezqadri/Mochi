@@ -15,6 +15,29 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
+/// A button's `Label`: a `Theme.buttonIconSize` glyph, a 4 pt gap, the title.
+struct ButtonLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+                .font(.system(size: Theme.buttonIconSize, weight: .semibold))
+            configuration.title
+        }
+    }
+}
+
+extension View {
+    /// The shared look of every text button's label: `Theme.button`, the
+    /// button glyph size, and one line that never wraps (where it can't fit,
+    /// the copy is shortened instead, e.g. with `ViewThatFits`).
+    func buttonText() -> some View {
+        labelStyle(ButtonLabelStyle())
+            .font(Theme.button)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
 /// An SF Symbol button with a soft hover circle behind it.
 struct GlyphButton: View {
     let systemName: String

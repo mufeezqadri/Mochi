@@ -26,7 +26,7 @@ struct TimerWidget: View {
                         ForEach(Array(TimerService.presets.prefix(2)), id: \.self) { d in
                             Button { Theme.Motion.animate { _ = service.start(d) } } label: {
                                 Text("\(Int(d / 60))m")
-                                    .font(Theme.time(13))
+                                    .buttonText()
                                     .foregroundStyle(Theme.text)
                                     .frame(maxWidth: .infinity, minHeight: 32)
                             }

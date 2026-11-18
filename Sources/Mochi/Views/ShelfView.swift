@@ -188,7 +188,7 @@ private struct ShelfAction: View {
                     .frame(height: 18)
                 if !compact {
                     Text(title)
-                        .font(Theme.caption)
+                        .buttonText()
                         .foregroundStyle(hovering ? Theme.text : Theme.textSecondary)
                 }
             }

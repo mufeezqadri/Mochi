@@ -43,9 +43,8 @@ struct AppShortcutsWidget: View {
         } else {
             Button(action: onAddApps) {
                 Label("Add Apps", systemImage: "plus")
-                    .font(Theme.label)
+                    .buttonText()
                     .foregroundStyle(accent.accentText)
-                    .lineLimit(1)
             }
             .buttonStyle(SurfaceButtonStyle(accent: accent))
             .help("Choose the apps this widget opens")

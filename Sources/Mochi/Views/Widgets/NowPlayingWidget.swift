@@ -112,7 +112,7 @@ struct NowPlayingWidget: View {
                                 if let icon = app.icon {
                                     Image(nsImage: icon).resizable().frame(width: 14, height: 14)
                                 }
-                                Text(app.name).font(Theme.caption)
+                                Text(app.name).buttonText()
                             }
                         }
                         .buttonStyle(SurfaceButtonStyle(accent: accent))

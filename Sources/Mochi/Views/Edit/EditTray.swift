@@ -401,7 +401,7 @@ private struct WidgetInspector: View {
                         Theme.Motion.animate(Theme.Motion.settle) { editor.remove(widget: widget.id) }
                     } label: {
                         Label("Remove", systemImage: "minus.circle")
-                            .font(Theme.label)
+                            .buttonText()
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(SurfaceButtonStyle(padding: .init(top: 4, leading: 8, bottom: 4, trailing: 8)))
@@ -409,7 +409,7 @@ private struct WidgetInspector: View {
                         Theme.Motion.animate(Theme.Motion.gentle) { editor.select(widget: nil) }
                     } label: {
                         Label("Gallery", systemImage: "square.grid.2x2")
-                            .font(Theme.label)
+                            .buttonText()
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(SurfaceButtonStyle(padding: .init(top: 4, leading: 8, bottom: 4, trailing: 8)))
@@ -452,7 +452,7 @@ private struct WidgetInspector: View {
             }
         } label: {
             Label("Move to", systemImage: "arrow.right.square")
-                .font(Theme.label)
+                .buttonText()
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -479,7 +479,7 @@ private struct SizeChips: View {
                     Theme.Motion.animate(Theme.Motion.flow) { editor.resize(widget: widget.id, to: size) }
                 } label: {
                     Text(size.title)
-                        .font(Theme.label)
+                        .buttonText()
                         .foregroundStyle(on ? Theme.base : Theme.text)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
@@ -526,7 +526,7 @@ private struct AppPicker: View {
                 SectionLabel("Apps \(min(widget.apps.count, limit)) of \(limit)")
                 Spacer(minLength: 4)
                 Button(action: choose) {
-                    Text("Choose…").font(Theme.label).foregroundStyle(Theme.textSecondary)
+                    Text("Choose…").buttonText().foregroundStyle(Theme.textSecondary)
                 }
                 .buttonStyle(SurfaceButtonStyle(padding: .init(top: 2, leading: 8, bottom: 2, trailing: 8)))
                 .help("Pick apps from a folder")

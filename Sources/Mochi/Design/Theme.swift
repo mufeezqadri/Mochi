@@ -70,6 +70,13 @@ enum Theme {
     static let body = Font.system(size: 12, weight: .regular)
     static let caption = Font.system(size: 11, weight: .medium)
     static let label = Font.system(size: 10.5, weight: .semibold)
+    /// The one text style for every chip and pill button (Connect Calendar,
+    /// Done, Clear, size chips, timer presets, the recorder's buttons…):
+    /// rounded semibold, between `caption` and `label`. Apply it with
+    /// `.buttonText()`, which also keeps the label on one line.
+    static let button = Font.system(size: 11, weight: .semibold, design: .rounded)
+    /// The glyph beside `button` text in a `Label`.
+    static let buttonIconSize: CGFloat = 10
     static let mono = Font.system(size: 10, weight: .medium, design: .rounded).monospacedDigit()
     /// Rounded, monospaced digits for anything that counts (clocks, timers, percentages).
     static func time(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {

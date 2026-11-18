@@ -79,21 +79,18 @@ struct EventRow: View {
     var body: some View {
         switch calendar.access {
         case .notDetermined:
-            Button { calendar.requestAccess() } label: {
-                Label("Connect Calendar", systemImage: "calendar.badge.plus")
-                    .font(Theme.caption)
-                    // Wraps in a one-column card rather than truncating.
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(SurfaceButtonStyle(accent: accent))
+            ConnectCalendarButton(accent: accent) { calendar.requestAccess() }
         case .denied:
             Button { CalendarService.openPrivacySettings() } label: {
-                Label("Calendar access off", systemImage: "calendar")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    Label("Calendar access off", systemImage: "calendar").buttonText()
+                    Label("Calendar off", systemImage: "calendar").buttonText()
+                }
+                .foregroundStyle(Theme.textTertiary)
             }
             .buttonStyle(PressableStyle())
+            .help("Calendar access is off. Click to open Privacy & Security.")
+            .accessibilityLabel("Calendar access off")
         case .granted:
             if let event = calendar.nextEvent {
                 HStack(spacing: 8) {
@@ -114,5 +111,29 @@ struct EventRow: View {
                     .foregroundStyle(Theme.textTertiary)
             }
         }
+    }
+}
+
+/// "Connect Calendar" in the shared button style, on one line. Where the
+/// whole title doesn't fit (the one-column Glance card) it reads "Calendar"
+/// beside the plus-calendar glyph; the tooltip and VoiceOver keep the full text.
+struct ConnectCalendarButton: View {
+    static let title = "Connect Calendar"
+    static let shortTitle = "Calendar"
+    static let symbol = "calendar.badge.plus"
+
+    let accent: Accent
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                Label(Self.title, systemImage: Self.symbol).buttonText()
+                Label(Self.shortTitle, systemImage: Self.symbol).buttonText()
+            }
+        }
+        .buttonStyle(SurfaceButtonStyle(accent: accent))
+        .help(Self.title)
+        .accessibilityLabel(Self.title)
     }
 }

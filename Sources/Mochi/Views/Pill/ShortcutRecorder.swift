@@ -64,14 +64,14 @@ struct ShortcutRecorder: View {
                     recording ? stop() : start()
                 } label: {
                     Text(recording ? "Press the new shortcut…" : shortcut.display)
-                        .font(recording ? Theme.caption : .system(size: 12, weight: .semibold, design: .rounded))
+                        .buttonText()
                         .foregroundStyle(recording ? Theme.base : Theme.text)
                         .frame(minWidth: 96)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: recording))
                 if shortcut != defaultShortcut, !recording {
                     Button("Reset") { set(defaultShortcut) }
-                        .font(Theme.caption)
+                        .buttonText()
                         .foregroundStyle(Theme.textSecondary)
                         .buttonStyle(SurfaceButtonStyle(accent: accent))
                 }

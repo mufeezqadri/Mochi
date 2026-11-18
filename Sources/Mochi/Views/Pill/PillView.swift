@@ -112,8 +112,6 @@ struct PillView: View {
                 ForEach(HandOff.allCases, id: \.self) { target in
                     Button { model.handOff(to: target) } label: {
                         Text(target.shortTitle + " ↗")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .lineLimit(1)
                     }
                     .buttonStyle(PillChipStyle(compact: true))
                     .fixedSize()
@@ -286,7 +284,7 @@ private struct BrainMenu: View {
                 Text(model.labelBrain?.shortName ?? "Set up")
                 Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
             }
-            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+            .buttonText()
             .padding(.horizontal, 7)
             .padding(.vertical, 2.5)
             .background(Capsule().fill(.white.opacity(0.13)))
@@ -339,9 +337,7 @@ struct PillChipStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: compact ? 10.5 : 12, weight: .semibold))
-                .lineLimit(1)
-                .fixedSize()
+                .buttonText()
                 .padding(.horizontal, compact ? 7 : 11)
                 .padding(.vertical, compact ? 2.5 : 5)
                 .background(Capsule().fill(.white.opacity(hovering ? 0.22 : 0.13)))

@@ -60,7 +60,7 @@ struct EditHeader: View {
                 model.endEditing()
             } label: {
                 Text("Done")
-                    .font(Theme.label)
+                    .buttonText()
                     .foregroundStyle(Theme.base)
                     .padding(.horizontal, 6)
             }

@@ -145,11 +145,11 @@ struct RecordingControls: View {
                     confirmingDiscard = false
                     Task { await recorder.discard() }
                 }
-                .font(Theme.label)
+                .buttonText()
                 .foregroundStyle(.white)
                 .buttonStyle(RecordFilledStyle(padding: EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9)))
                 Button("Keep") { confirmingDiscard = false }
-                    .font(Theme.label)
+                    .buttonText()
                     .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9)))
             } else {
                 RecordingDot(paused: recorder.phase == .paused, size: 7)

@@ -42,6 +42,39 @@ final class WidgetFitTests {
         #expect(taken.width <= cell.width + 0.5, "\(what) needs \(taken.width) pt of width in a \(cell.width) pt cell")
     }
 
+    /// The calendar prompt in the shared button style: one line, inside the
+    /// card at every size of every widget that shows it (the one-column
+    /// Glance shortens it to "Calendar"; the tooltip keeps the full title).
+    @Test(arguments: [WidgetKind.glance, .nextEvent], [CalendarService.Access.notDetermined, .denied])
+    func calendarButtonStaysOnOneLine(kind: WidgetKind, access: CalendarService.Access) {
+        let scratch = ScratchDefaults()
+        defer { scratch.tearDown() }
+        let model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: access)
+        let row = EventRow(calendar: model.calendar, accent: model.accent, now: .now)
+        let oneLine = NSHostingController(rootView: ConnectCalendarButton(accent: model.accent) {})
+            .sizeThatFits(in: CGSize(width: 1000, height: 1000)).height
+        for size in kind.sizes {
+            let width = cell(size).width - 2 * Theme.cardPadding
+            let taken = NSHostingController(rootView: row.environment(\.colorScheme, .dark))
+                .sizeThatFits(in: CGSize(width: width, height: 1000))
+            #expect(taken.width <= width + 0.5, "\(kind) \(size) \(access): \(taken.width) pt wide in \(width) pt")
+            #expect(taken.height <= oneLine + 0.5, "\(kind) \(size) \(access): \(taken.height) pt tall, one line is \(oneLine) pt")
+            let widget = WidgetView(model: model, item: WidgetItem(id: UUID(), kind: kind, size: size, position: GridPosition(column: 0, row: 0)))
+            expectFits(widget, in: size, "\(kind) \(size) \(access)")
+        }
+    }
+
+    @Test func connectCalendarShortensOnlyWhenItMustFit() {
+        let wide = NSHostingController(rootView: Label(ConnectCalendarButton.title, systemImage: ConnectCalendarButton.symbol).buttonText())
+            .sizeThatFits(in: CGSize(width: 1000, height: 1000))
+        let short = NSHostingController(rootView: Label(ConnectCalendarButton.shortTitle, systemImage: ConnectCalendarButton.symbol).buttonText())
+            .sizeThatFits(in: CGSize(width: 1000, height: 1000))
+        #expect(short.width < wide.width)
+        #expect(short.height == wide.height)
+        // Next Event's wide card has room for the whole title.
+        #expect(wide.width + 20 <= cell(.wide).width - 2 * Theme.cardPadding)
+    }
+
     @Test func oneRowIsSixtyPointsTall() {
         #expect(cell(.small).height == 60)
     }

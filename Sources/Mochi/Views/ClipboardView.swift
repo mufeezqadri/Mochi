@@ -114,7 +114,7 @@ struct ClipboardView: View {
             if store.items.contains(where: { !$0.pinned }) {
                 Button { Theme.Motion.animate(Theme.Motion.settle) { store.clearUnpinned() } } label: {
                     Text("Clear")
-                        .font(Theme.label)
+                        .buttonText()
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
@@ -148,8 +148,9 @@ private struct FilterChip: View {
                 if let source {
                     SourceIcon(source: source, size: 11, accent: accent)
                 } else if let symbol {
-                    Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                    Image(systemName: symbol).font(.system(size: Theme.buttonIconSize, weight: .semibold))
                 }
+                // Truncates rather than wraps: app names can be long.
                 Text(title).lineLimit(1)
                 if let count {
                     Text("\(count)")
@@ -157,7 +158,7 @@ private struct FilterChip: View {
                         .contentTransition(.numericText())
                 }
             }
-            .font(Theme.label)
+            .font(Theme.button)
             .foregroundStyle(selected ? accent.accentText : Theme.textSecondary)
             .frame(maxWidth: 110)
         }
@@ -213,7 +214,7 @@ private struct TranscriptHero: View {
                 Button(action: copy) {
                     Label(feedback == .copied ? "Copied" : "Copy",
                           systemImage: feedback == .copied ? "checkmark" : "doc.on.doc")
-                        .font(Theme.label)
+                        .buttonText()
                         .foregroundStyle(feedback == .copied ? accent.accentText : Theme.textSecondary)
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -223,7 +224,7 @@ private struct TranscriptHero: View {
                 Button(action: paste) {
                     Label(feedback == .pasted ? "Pasted" : "Paste",
                           systemImage: feedback == .pasted ? "checkmark" : "arrow.down.doc")
-                        .font(Theme.label)
+                        .buttonText()
                         .foregroundStyle(Theme.base)
                         .contentTransition(.symbolEffect(.replace))
                 }

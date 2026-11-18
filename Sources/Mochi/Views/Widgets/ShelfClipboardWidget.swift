@@ -59,7 +59,7 @@ private struct PaneSwitch: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: pane.symbol)
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: Theme.buttonIconSize, weight: .semibold))
                         Text(pane.title)
                         if pane == .files, !model.shelf.items.isEmpty {
                             Text("\(model.shelf.items.count)")
@@ -67,9 +67,8 @@ private struct PaneSwitch: View {
                                 .contentTransition(.numericText())
                         }
                     }
-                    .font(Theme.label)
+                    .buttonText()
                     .foregroundStyle(selected ? accent.accentText : Theme.textSecondary)
-                    .lineLimit(1)
                     .padding(.horizontal, 9)
                     .frame(height: 20)
                     .background {

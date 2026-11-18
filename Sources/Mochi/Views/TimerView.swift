@@ -138,7 +138,7 @@ struct TimerView: View {
             ForEach(TimerService.presets, id: \.self) { d in
                 Button { Theme.Motion.animate { _ = service.start(d) } } label: {
                     Text("\(Int(d / 60))m")
-                        .font(Theme.time(13))
+                        .buttonText()
                         .foregroundStyle(Theme.text)
                         .frame(width: 48, height: 32)
                 }
@@ -175,7 +175,7 @@ struct TimerView: View {
                 Button { Theme.Motion.animate(Theme.Motion.settle) { service.cancel(t.id) } } label: {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(t.isFinished ? "done" : digits(t.remaining(at: ctx.date)))
-                            .font(Theme.mono).foregroundStyle(Theme.textSecondary)
+                            .buttonText().monospacedDigit().foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)))

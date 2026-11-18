@@ -38,7 +38,7 @@ struct AISettingsView: View {
                     .font(Theme.title)
                 Spacer()
                 Button("Done", action: actions.done)
-                    .font(Theme.label)
+                    .buttonText()
                     .foregroundStyle(Theme.base)
                     .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
             }
@@ -71,7 +71,7 @@ struct AISettingsView: View {
                         actions.preferenceChanged(choice)
                     } label: {
                         Text(choice.title)
-                            .font(Theme.caption)
+                            .buttonText()
                             .foregroundStyle(selected ? Theme.base : Theme.textSecondary)
                     }
                     .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: selected))
@@ -128,7 +128,7 @@ struct AISettingsView: View {
                         keyMessage = nil
                         actions.keyChanged()
                     }
-                    .font(Theme.caption)
+                    .buttonText()
                     .buttonStyle(SurfaceButtonStyle(accent: accent))
                 }
             } else {
@@ -146,7 +146,7 @@ struct AISettingsView: View {
                         )
                         .onSubmit(saveKey)
                     Button("Save", action: saveKey)
-                        .font(Theme.caption)
+                        .buttonText()
                         .buttonStyle(SurfaceButtonStyle(accent: accent))
                         .disabled(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -154,7 +154,7 @@ struct AISettingsView: View {
                     NSWorkspace.shared.open(GeminiBrain.keyPage)
                 } label: {
                     Label("Get a free key at aistudio.google.com", systemImage: "arrow.up.right.square")
-                        .font(Theme.caption)
+                        .buttonText()
                         .foregroundStyle(accent.accentText)
                 }
                 .buttonStyle(.plain)

@@ -114,7 +114,7 @@ struct RecorderSetupView: View {
                         Image(systemName: mode.symbol)
                             .font(.system(size: 15, weight: .medium))
                         Text(mode.title)
-                            .font(Theme.caption)
+                            .buttonText()
                     }
                     .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -291,7 +291,7 @@ struct RecorderSetupView: View {
             HStack(spacing: 7) {
                 Circle().fill(.white).frame(width: 9, height: 9)
                 Text("Start Recording")
-                    .font(.system(size: 13, weight: .semibold))
+                    .buttonText()
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -330,11 +330,11 @@ private struct PermissionHelpCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Button("Open System Settings") { actions.openSettings(permission) }
-                    .font(Theme.caption)
+                    .buttonText()
                     .buttonStyle(SurfaceButtonStyle(accent: accent))
                 if permission == .screen {
                     Button("Quit & Reopen") { actions.relaunch() }
-                        .font(Theme.caption)
+                        .buttonText()
                         .buttonStyle(SurfaceButtonStyle(accent: accent))
                 }
             }
@@ -367,7 +367,7 @@ struct RecorderCountdownView: View {
             .frame(width: 132, height: 132)
             .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
             Button("Cancel") { recorder.cancel() }
-                .font(Theme.caption)
+                .buttonText()
                 .foregroundStyle(Theme.textSecondary)
                 .buttonStyle(SurfaceButtonStyle())
                 .help("Cancel (Esc)")
@@ -441,7 +441,7 @@ struct RecorderResultView: View {
                 Button {
                     actions.revealInFinder(result.url)
                 } label: {
-                    Label("Show in Finder", systemImage: "folder")
+                    Label("Show in Finder", systemImage: "folder").buttonText()
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent))
                 Button {
@@ -449,13 +449,13 @@ struct RecorderResultView: View {
                     Theme.Motion.animate(Theme.Motion.ripple) { copied = true }
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .buttonText()
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: copied))
                 .help("Copy the movie, then paste it into Slack, Mail or Messages")
                 Spacer(minLength: 0)
             }
-            .font(Theme.caption)
             .lineLimit(1)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -509,7 +509,7 @@ struct RecorderResultView: View {
             HStack {
                 Spacer()
                 Button("Try Again") { recorder.openSetup() }
-                    .font(Theme.caption)
+                    .buttonText()
                     .buttonStyle(SurfaceButtonStyle(accent: accent))
             }
         }
