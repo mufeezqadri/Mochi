@@ -37,7 +37,8 @@ struct TimerWidget: View {
                 }
             }
         }
-        .padding(Theme.cardPadding)
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, Theme.cardPaddingCompact)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .card(accent: accent)
         .liquidAnimation(Theme.Motion.gentle, value: service.primary?.id)

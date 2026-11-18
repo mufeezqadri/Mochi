@@ -17,7 +17,8 @@ struct AskAIWidget: View {
             Group {
                 if size == .wide { wide } else { small }
             }
-            .padding(Theme.cardPadding)
+            .padding(.horizontal, Theme.cardPadding)
+            .padding(.vertical, Theme.cardPaddingCompact)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .card(highlighted: hovering && !editing, accent: accent)
         }

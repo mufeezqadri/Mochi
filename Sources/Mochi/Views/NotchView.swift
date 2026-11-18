@@ -96,25 +96,42 @@ struct NotchView: View {
             // ink, grain and drifting accent light rise only when open.
             shape.fill(.black)
             ZStack {
-                LinearGradient(colors: [.black, .black, accent.base], startPoint: .top, endPoint: .bottom)
-                GrainOverlay(opacity: 0.02)
+                // Warm brown-black rising from the notch's pure black.
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.18),
+                        .init(color: accent.panelMid, location: 0.55),
+                        .init(color: accent.panelBottom, location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+                GrainOverlay(opacity: Theme.grain)
                     .mask(LinearGradient(colors: [.clear, .clear, .black], startPoint: .top, endPoint: .bottom))
                 UnderwaterGlow(accent: accent, active: open)
                     .mask(LinearGradient(
                         stops: [.init(color: .clear, location: 0.18), .init(color: .black, location: 0.85)],
                         startPoint: .top, endPoint: .bottom
                     ))
+                // A faint top-down sheen over the cards' zone, below the notch black.
+                LinearGradient(
+                    colors: [Theme.cream.opacity(0.035), .clear],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 70)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 34)
                 // A meniscus of light along the lower rim, so the panel has an
                 // edge on dark wallpapers without a border at the black top.
                 shape.stroke(
                     LinearGradient(
                         stops: [
-                            .init(color: .clear, location: 0.45),
-                            .init(color: (contrast == .increased ? Theme.hairline : accent.hairline), location: 1),
+                            .init(color: .clear, location: 0.55),
+                            .init(color: (contrast == .increased ? Theme.hairline : Theme.cream.opacity(0.14)), location: 1),
                         ],
                         startPoint: .top, endPoint: .bottom
                     ),
-                    lineWidth: contrast == .increased ? 3 : 2
+                    lineWidth: contrast == .increased ? 3 : 1.5
                 )
             }
             .opacity(open ? 1 : 0)
@@ -172,9 +189,14 @@ struct NotchView: View {
         // Over hardware the collapsed island must vanish into the notch; a
         // floating island is its own droplet and always casts a soft shadow.
         .shadow(
-            color: .black.opacity(Theme.PanelShadow.style(open: open, island: island).opacity),
+            color: Theme.shadowInk.opacity(Theme.PanelShadow.style(open: open, island: island).opacity),
             radius: Theme.PanelShadow.style(open: open, island: island).radius,
             y: Theme.PanelShadow.style(open: open, island: island).y
+        )
+        .shadow(
+            color: .black.opacity(open ? Theme.PanelShadow.contact.opacity : 0),
+            radius: Theme.PanelShadow.contact.radius,
+            y: Theme.PanelShadow.contact.y
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.notchNamespace, space)
@@ -791,61 +813,56 @@ private struct NotchHeader: View {
 }
 
 /// The header's quick tools, small and always there: ask the AI, start a
-/// screen recording, and edit the widgets. One soft capsule holds all three
-/// so they read as a set rather than three loose icons.
+/// screen recording, and edit the widgets. Three bare, quiet icons: no
+/// capsule, so the selected tab is the only outlined thing in the row.
 struct HeaderTools: View {
     let model: NotchViewModel
 
     var body: some View {
         let accent = model.accent
-        HStack(spacing: 1) {
+        HStack(spacing: 2) {
             HeaderTool(label: "Ask AI (\(model.askAIShortcut))", accent: accent) {
                 model.onRequestCollapse?()
                 model.onAskAI?()
-            } icon: {
+            } icon: { hovering in
                 Image(systemName: "sparkles")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(accent.accentText)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(hovering ? accent.accentText : Theme.textSecondary)
             }
             HeaderTool(label: "Record screen (\(model.recorder.settings.shortcut.display))", accent: accent) {
                 model.recorder.openSetup()
                 model.onRequestCollapse?()
-            } icon: {
-                ZStack {
-                    Circle().strokeBorder(Theme.textSecondary, lineWidth: 1.2).frame(width: 11, height: 11)
-                    Circle().fill(Color(red: 1.0, green: 0.42, blue: 0.40)).frame(width: 5.5, height: 5.5)
-                }
+            } icon: { _ in
+                Circle().fill(Theme.record).frame(width: 8, height: 8)
             }
             HeaderTool(label: "Edit widgets", accent: accent) {
                 model.beginEditing()
-            } icon: {
+            } icon: { _ in
                 Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
         }
-        .padding(2)
-        .background(Capsule().fill(accent.raised.opacity(0.7)))
-        .overlay(Capsule().strokeBorder(accent.hairline, lineWidth: 0.75))
     }
 }
 
-/// One tool in `HeaderTools`: a 22 pt round hit area that lights on hover.
+/// One tool in `HeaderTools`: a 24 pt round hit area that lights on hover.
 private struct HeaderTool<Icon: View>: View {
     let label: String
     let accent: Accent
     let action: () -> Void
-    @ViewBuilder let icon: () -> Icon
+    @ViewBuilder let icon: (Bool) -> Icon
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            icon()
-                .frame(width: 22, height: 20)
-                .background(Capsule().fill(accent.hover).opacity(hovering ? 1 : 0))
-                .contentShape(Capsule())
+            icon(hovering)
+                .opacity(hovering ? 1 : 0.9)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.white.opacity(0.08)).opacity(hovering ? 1 : 0))
+                .contentShape(Circle())
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(scale: 0.92))
         .onHover { hovering = $0 }
         .liquidAnimation(Theme.Motion.hover, value: hovering)
         .help(label)
@@ -885,14 +902,14 @@ struct TabButton: View {
             .background {
                 if selected {
                     Capsule()
-                        .fill(accent.hover)
-                        .overlay(Capsule().strokeBorder(accent.hairline))
+                        .fill(Color.white.opacity(0.10))
                         .overlay(Capsule().strokeBorder(
-                            LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center)
+                            LinearGradient(colors: [.white.opacity(0.14), .clear], startPoint: .top, endPoint: .center),
+                            lineWidth: 0.5
                         ))
                         .matchedGeometryEffect(id: "tab", in: namespace)
                 } else {
-                    Capsule().fill(accent.raised).opacity(hovering ? 1 : 0)
+                    Capsule().fill(Color.white.opacity(0.05)).opacity(hovering ? 1 : 0)
                 }
             }
             .contentShape(Capsule())
@@ -944,7 +961,7 @@ struct BatteryBadge: View {
             let tint: Color = battery.isPluggedIn ? Theme.charging : (battery.isLow ? Theme.low : Theme.textSecondary)
             HStack(spacing: 5) {
                 Text("\(battery.level)%")
-                    .font(Theme.time(11))
+                    .font(Theme.time(11, weight: .medium))
                     .contentTransition(.numericText(value: Double(battery.level)))
                 Image(systemName: battery.symbolName)
                     .font(.system(size: 14, weight: .regular))

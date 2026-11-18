@@ -102,17 +102,14 @@ private struct SurfaceButtonBody: View {
                 if style.prominent, let accent {
                     shape.fill(accent.accent).brightness(hovering ? 0.05 : 0)
                 } else {
-                    shape.fill(hovering ? (accent?.hover ?? Theme.hover) : (accent?.card ?? Theme.card))
+                    // Quiet tier: a lift of cream, no stroke (borders on small chips are noise).
+                    shape.fill(Theme.cream.opacity(hovering ? 0.13 : 0.08))
                 }
-            }
-            .overlay {
-                shape.strokeBorder(accent?.hairline ?? Theme.hairline, lineWidth: 1)
-                    .opacity(style.prominent ? 0 : (hovering ? 1 : 0.7))
             }
             .overlay {
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(style.prominent ? 0.28 : 0.09), .clear],
+                        colors: [.white.opacity(style.prominent ? 0.28 : 0), .clear],
                         startPoint: .top, endPoint: .center
                     ),
                     lineWidth: 1
@@ -153,15 +150,25 @@ struct DriftingOrb: View {
     var size: CGFloat = 56
     /// A nudge from outside (e.g. a drop hovering) makes the glyph bounce.
     var excited = false
+    /// A soft radial accent halo behind the orb, breathing slowly.
+    var halo = false
 
     @State private var drift = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            Circle().fill(accent.wash(0.12))
+            if halo {
+                RadialGradient(
+                    colors: [accent.from.opacity(0.35), accent.to.opacity(0.10), .clear],
+                    center: .center, startRadius: 0, endRadius: size * 0.9
+                )
+                .frame(width: size * 1.8, height: size * 1.8)
+                .scaleEffect(drift ? 1.04 : 0.98)
+            }
+            Circle().fill(accent.wash(halo ? 0.06 : 0.12))
                 .scaleEffect(drift ? 1.1 : 0.94)
-            Circle().fill(accent.wash(0.18))
+            Circle().fill(accent.wash(halo ? 0.12 : 0.18))
                 .padding(size * 0.17)
                 .scaleEffect(drift ? 0.95 : 1.08)
             Image(systemName: systemName)
@@ -174,7 +181,7 @@ struct DriftingOrb: View {
         .accessibilityHidden(true)
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) { drift = true }
+            withAnimation(.easeInOut(duration: halo ? 6 : 3.6).repeatForever(autoreverses: true)) { drift = true }
         }
         .onDisappear { drift = false }
     }

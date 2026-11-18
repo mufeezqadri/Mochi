@@ -87,7 +87,7 @@ struct NowPlayingWidget: View {
 
     private var emptyState: some View {
         HStack(spacing: 16) {
-            DriftingOrb(systemName: "music.note", accent: accent, size: 72)
+            DriftingOrb(systemName: "music.note", accent: accent, size: 56, halo: true)
                 .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
 
             VStack(alignment: .leading, spacing: 4) {

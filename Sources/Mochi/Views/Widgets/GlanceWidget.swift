@@ -9,25 +9,32 @@ struct GlanceWidget: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(Self.compactDate(context.date))
                     .font(Theme.label)
-                    .tracking(0.7)
-                    .foregroundStyle(accent.accentText)
+                    .tracking(1.0)
+                    .foregroundStyle(accent.accentText.opacity(0.9))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                // Sized for the tall (1-column) card: "12:59" at 30pt plus a
-                // 13pt day period is about 109pt, inside the ~117pt inner width.
+                // The card's one big element. The tall (1-column) card is about
+                // 113pt of inner width, so the hero scales down a little if
+                // "12:59" plus its day period would not fit.
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(Self.clock(context.date))
-                        .font(Theme.time(30))
+                        .font(Theme.hero)
+                        .tracking(-0.5)
                         .contentTransition(.numericText())
                     if let period = Self.dayPeriod(context.date) {
                         Text(period)
-                            .font(Theme.time(13))
-                            .foregroundStyle(Theme.textSecondary)
+                            .font(Theme.time(13, weight: .medium))
+                            .foregroundStyle(Theme.textTertiary)
                     }
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .liquidAnimation(Theme.Motion.gentle, value: Int(context.date.timeIntervalSinceReferenceDate / 60))
+
+                Spacer(minLength: 6)
+
+                // Fills the gap: the week at a glance, today in the accent.
+                WeekStrip(now: context.date, accent: accent)
 
                 Spacer(minLength: 8)
 
@@ -65,6 +72,28 @@ struct GlanceWidget: View {
         formatter.locale = locale
         formatter.dateFormat = "a"
         return formatter.string(from: date)
+    }
+}
+
+/// Seven small dots for the week (locale's first weekday first), today in the
+/// accent and the rest quiet. Decorative; VoiceOver already gets the date.
+struct WeekStrip: View {
+    let now: Date
+    let accent: Accent
+
+    var body: some View {
+        let cal = Calendar.current
+        let today = cal.component(.weekday, from: now)
+        HStack(spacing: 6) {
+            ForEach(0..<7, id: \.self) { i in
+                let weekday = (cal.firstWeekday - 1 + i) % 7 + 1
+                Circle()
+                    .fill(weekday == today ? accent.accent : Theme.cream.opacity(0.18))
+                    .frame(width: weekday == today ? 7 : 5, height: weekday == today ? 7 : 5)
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -106,9 +135,10 @@ struct EventRow: View {
                     }
                 }
             } else {
-                Label("Nothing else today", systemImage: "checkmark.circle")
+                Label("Clear for today", systemImage: "checkmark.circle")
                     .font(Theme.caption)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textSecondary)
+                    .symbolRenderingMode(.hierarchical)
             }
         }
     }

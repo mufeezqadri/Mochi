@@ -160,7 +160,7 @@ struct UnderwaterGlow: View {
                     pool(
                         accent.from, strength * 2.1,
                         x: 0.34 + 0.15 * sin(t / 11.0), y: 1.04 + 0.08 * cos(t / 13.0),
-                        radius: w * 0.50 * breath
+                        radius: w * 0.55 * breath
                     )
                     // Its companion in the second hue, on the other side.
                     pool(
@@ -197,8 +197,9 @@ struct UnderwaterGlow: View {
 
 // MARK: - Card
 
-/// The standard section surface: solid tinted card, top-edge highlight, a
-/// tinted hairline, and an accent wash + gradient rim when highlighted.
+/// The standard section surface: translucent frosted cream over the panel
+/// (so the glow and the time of day show through), a top-lit gradient border,
+/// a soft contact shadow, and an accent wash + rim when highlighted.
 struct CardBackground: ViewModifier {
     var highlighted = false
     var accent: Accent?
@@ -212,22 +213,42 @@ struct CardBackground: ViewModifier {
         content
             .background {
                 ZStack {
-                    shape.fill(accent?.card ?? Theme.card)
-                    shape.fill(highlighted ? (accent?.hover ?? Theme.hover) : .clear)
+                    if firm {
+                        shape.fill(accent?.card ?? Theme.card)
+                    } else {
+                        // Translucent: a lift of cream, brighter at the top.
+                        shape.fill(LinearGradient(
+                            colors: [Theme.cream.opacity(highlighted ? 0.095 : 0.065), Theme.cream.opacity(highlighted ? 0.06 : 0.04)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    }
                     if highlighted, let accent {
                         shape.fill(accent.wash(0.10))
                     }
                     if grain { GrainOverlay(opacity: 0.02).clipShape(shape) }
                 }
+                .shadow(color: .black.opacity(firm ? 0 : 0.35), radius: 8, y: 3)
             }
             .overlay {
                 ZStack {
-                    shape.strokeBorder(firm ? Theme.hairline : (accent?.hairline ?? Theme.hairline), lineWidth: 1)
-                        .opacity(highlighted && accent != nil ? 0 : (firm ? 1 : 0.7))
+                    if firm {
+                        shape.strokeBorder(Theme.hairline, lineWidth: 1)
+                    } else {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Theme.cream.opacity(0.18), location: 0),
+                                    .init(color: Theme.cream.opacity(0.05), location: 0.5),
+                                    .init(color: Theme.cream.opacity(0.07), location: 1),
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                    }
                     if highlighted, let accent {
                         shape.strokeBorder(accent.gradient, lineWidth: firm ? 1.5 : 1).opacity(firm ? 1 : 0.75)
                     }
-                    EdgeHighlight(cornerRadius: radius, intensity: highlighted ? 0.14 : 0.09)
                 }
                 .allowsHitTesting(false)
             }

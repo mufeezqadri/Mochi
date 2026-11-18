@@ -29,7 +29,8 @@ struct AppShortcutsWidget: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(Theme.cardPadding)
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, Theme.cardPaddingCompact)
         .card(accent: accent)
     }
 
