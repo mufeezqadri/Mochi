@@ -377,3 +377,34 @@ extension NSImage {
         dominantAccentPair()?.0.nsColor
     }
 }
+
+extension Theme {
+    /// The shadow under the notch panel, and the room its window leaves
+    /// around the panel so the blur fades out before the window's edge.
+    /// `NotchView` casts it and `NotchController` sizes the window from
+    /// `padding`, so the two can't drift apart.
+    enum PanelShadow {
+        struct Style: Equatable, Sendable {
+            let opacity: Double
+            let radius: CGFloat
+            let y: CGFloat
+            /// How far the blur reaches past the panel's edge on the side
+            /// it is offset toward (about two radii, plus the offset).
+            var reach: CGFloat { radius * 2 + abs(y) }
+        }
+
+        /// The open panel: a subtle lift, not a dark halo.
+        static let open = Style(opacity: 0.28, radius: 14, y: 6)
+        /// The collapsed floating island (over a hardware notch it casts none).
+        static let island = Style(opacity: 0.3, radius: 10, y: 4)
+        static let none = Style(opacity: 0, radius: 10, y: 4)
+
+        /// Room on the window's sides and bottom: the furthest reach plus a
+        /// margin, so the shadow is never cut off by a straight edge.
+        static let padding: CGFloat = max(open.reach, island.reach) + 12
+
+        static func style(open isOpen: Bool, island: Bool) -> Style {
+            isOpen ? open : (island ? Self.island : none)
+        }
+    }
+}

@@ -79,8 +79,10 @@ final class NotchController {
     /// doesn't summon the island.
     private let suppressedOpenDelay: Duration = .milliseconds(380)
     private let closeDelay: Duration = .milliseconds(200)
-    /// Room around the panel so the open shadow isn't clipped.
-    private let shadowPadding: CGFloat = 36
+    /// Room around the panel so its shadow fades out inside the window
+    /// (derived from the shadow itself; the hit areas use `rect(_:)` and
+    /// don't grow with it).
+    private let shadowPadding = Theme.PanelShadow.padding
     /// Points of travel before a horizontal scroll counts as a tab swipe.
     private let swipeThreshold: CGFloat = 38
 

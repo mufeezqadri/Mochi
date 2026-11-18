@@ -172,9 +172,9 @@ struct NotchView: View {
         // Over hardware the collapsed island must vanish into the notch; a
         // floating island is its own droplet and always casts a soft shadow.
         .shadow(
-            color: .black.opacity(open ? 0.4 : (island ? 0.3 : 0)),
-            radius: open ? 24 : 10,
-            y: open ? 10 : 4
+            color: .black.opacity(Theme.PanelShadow.style(open: open, island: island).opacity),
+            radius: Theme.PanelShadow.style(open: open, island: island).radius,
+            y: Theme.PanelShadow.style(open: open, island: island).y
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.notchNamespace, space)

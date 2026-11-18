@@ -429,3 +429,29 @@ struct FormattingTests {
         #expect(Theme.Motion.staggerStep > 0.02 && Theme.Motion.staggerStep < 0.05)
     }
 }
+
+@Suite("Panel shadow")
+struct PanelShadowTests {
+    @Test("The window leaves more room than any shadow reaches, so none is clipped")
+    func paddingCoversEveryShadow() {
+        for style in [Theme.PanelShadow.open, Theme.PanelShadow.island, Theme.PanelShadow.none] {
+            #expect(Theme.PanelShadow.padding >= style.reach + 8, "reach \(style.reach) vs padding \(Theme.PanelShadow.padding)")
+        }
+    }
+
+    @Test("The open shadow is a subtle lift, softer than the old dark halo")
+    func openIsSubtle() {
+        let open = Theme.PanelShadow.open
+        #expect(open.opacity <= 0.3)
+        #expect(open.radius <= 16)
+        #expect(open.y <= 8)
+    }
+
+    @Test("Only the floating island casts a shadow while collapsed")
+    func collapsedStyles() {
+        #expect(Theme.PanelShadow.style(open: false, island: false).opacity == 0)
+        #expect(Theme.PanelShadow.style(open: false, island: true) == Theme.PanelShadow.island)
+        #expect(Theme.PanelShadow.style(open: true, island: false) == Theme.PanelShadow.open)
+        #expect(Theme.PanelShadow.style(open: true, island: true) == Theme.PanelShadow.open)
+    }
+}
