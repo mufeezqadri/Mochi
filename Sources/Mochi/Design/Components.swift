@@ -309,28 +309,19 @@ struct MarqueeText: View {
             .overlay(alignment: .leading) {
                 if running {
                     TimelineView(.animation) { context in
-                        let cycle = Double(textWidth + gap)
-                        // Hold still briefly before gliding.
-                        let elapsed = max(0, context.date.timeIntervalSince(start) - 0.6)
-                        let x = cycle > 0 ? (elapsed * speed).truncatingRemainder(dividingBy: cycle) : 0
+                        let x = Self.offset(elapsed: context.date.timeIntervalSince(start),
+                                            textWidth: textWidth, gap: gap, speed: speed)
                         HStack(spacing: gap) {
                             label.fixedSize()
                             label.fixedSize()
                         }
                         .offset(x: -x)
+                        // The leading edge fades only once text has slid under
+                        // it: at rest the first letters are always readable.
+                        .mask(Self.edgeMask(leadingFade: min(x, Self.fadeWidth), width: boxWidth))
                     }
                     .transition(.opacity)
                 }
-            }
-            .mask {
-                LinearGradient(
-                    stops: running
-                        ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.05),
-                           .init(color: .black, location: 0.92), .init(color: .clear, location: 1)]
-                        : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
             }
             .clipped()
             .onHover { hovering = $0 }
@@ -338,6 +329,33 @@ struct MarqueeText: View {
             .onChange(of: text) { start = .now }
             .accessibilityElement()
             .accessibilityLabel(text)
+    }
+
+    /// Width of the soft edges while scrolling.
+    static let fadeWidth: CGFloat = 12
+    /// Rest at the start of every loop so the beginning can be read.
+    static let hold: Double = 1.6
+
+    /// How far the text has slid: still for `hold`, then one full cycle
+    /// (text plus gap) at `speed`, then still again at the start.
+    nonisolated static func offset(elapsed: Double, textWidth: CGFloat, gap: CGFloat, speed: Double) -> CGFloat {
+        let cycle = Double(textWidth + gap)
+        guard cycle > 0, speed > 0 else { return 0 }
+        let travel = cycle / speed
+        let t = max(0, elapsed).truncatingRemainder(dividingBy: hold + travel)
+        return t <= hold ? 0 : CGFloat((t - hold) * speed)
+    }
+
+    private static func edgeMask(leadingFade: CGFloat, width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: max(leadingFade, 0.01))
+                .opacity(leadingFade > 0.5 ? 1 : 0)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: fadeWidth)
+        }
+        .frame(width: width, alignment: .leading)
     }
 
     private var label: some View {

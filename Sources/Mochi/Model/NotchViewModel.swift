@@ -207,6 +207,12 @@ final class NotchViewModel {
         battery.hasBattery && headerBattery.isVisible(level: battery.level, charging: battery.isPluggedIn)
     }
 
+    /// The closed notch shows the song's name beside the playing bars
+    /// (not just the artwork), gliding when it's too long to fit.
+    var showsSongName: Bool {
+        didSet { defaults.set(showsSongName, forKey: Keys.songName) }
+    }
+
     var brightnessPeeks: Bool {
         didSet {
             defaults.set(brightnessPeeks, forKey: Keys.brightness)
@@ -233,6 +239,7 @@ final class NotchViewModel {
         static let screenshots = "notch.peek.screenshots"
         static let screenshotsShelf = "notch.screenshots.shelf"
         static let brightness = "notch.peek.brightness"
+        static let songName = "notch.media.songName"
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
         static let volume = "notch.peek.volume"
@@ -278,6 +285,7 @@ final class NotchViewModel {
         screenshotPeeks = defaults.object(forKey: Keys.screenshots) as? Bool ?? true
         screenshotsToShelf = defaults.object(forKey: Keys.screenshotsShelf) as? Bool ?? true
         brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
+        showsSongName = defaults.object(forKey: Keys.songName) as? Bool ?? true
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in
@@ -412,13 +420,17 @@ final class NotchViewModel {
         return isExpanded ? 30 : 13
     }
 
+    /// Wing width while music plays with the song name shown.
+    static let songWingWidth: CGFloat = 104
+
     /// The base wing: a square-ish slot as wide as the notch is tall.
     var wingWidth: CGFloat { notchSize.height + 10 }
 
     /// Wings breathe to fit what they hold: glyphs stay compact, names get room.
     func wingWidth(for activity: Activity) -> CGFloat {
         switch activity {
-        case .media, .charging, .lowBattery: wingWidth
+        case .media: showsSongName && nowPlaying.track != nil ? max(wingWidth, Self.songWingWidth) : wingWidth
+        case .charging, .lowBattery: wingWidth
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)

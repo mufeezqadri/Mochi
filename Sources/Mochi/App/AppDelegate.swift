@@ -228,13 +228,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Peeks
 
     private enum Peek: Int {
-        case volume, bluetooth, downloads, brightness, meetings, screenshots, screenshotsToShelf
+        case volume, bluetooth, downloads, brightness, meetings, screenshots, screenshotsToShelf, songName
     }
 
     private func rebuildPeeksMenu() {
         peeksMenu.removeAllItems()
         let model = controller.model
         let rows: [(Peek, String, Bool, String)] = [
+            (.songName, "Song Name in Notch", model.showsSongName, "The playing song's name beside the bars, not just the artwork"),
             (.volume, "Volume", model.volumePeeks, "A brief level bar when the volume changes"),
             (.brightness, "Brightness", model.brightnessPeeks, "A brief level bar when screen or keyboard brightness changes"),
             (.meetings, "Meetings", model.meetingPeeks, "A Join button a few minutes before calls"),
@@ -265,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .meetings: model.meetingPeeks.toggle()
         case .screenshots: model.screenshotPeeks.toggle()
         case .screenshotsToShelf: model.screenshotsToShelf.toggle()
+        case .songName: model.showsSongName.toggle()
         case nil: break
         }
     }

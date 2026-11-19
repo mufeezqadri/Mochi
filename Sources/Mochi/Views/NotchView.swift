@@ -517,8 +517,17 @@ struct CollapsedView: View {
     @ViewBuilder private var trailing: some View {
         switch activity {
         case .media:
-            SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
-                .frame(width: 16, height: 12)
+            if model.showsSongName, let title = model.nowPlaying.track?.title, !title.isEmpty {
+                HStack(spacing: 6) {
+                    MarqueeText(text: title, font: .system(size: 10.5, weight: .semibold, design: .rounded),
+                                color: Theme.text, speed: 24, gap: 24, isActive: true)
+                    SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
+                        .frame(width: 14, height: 10)
+                }
+            } else {
+                SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
+                    .frame(width: 16, height: 12)
+            }
         case .trackChange:
             TrackPeekTitle(track: model.nowPlaying.track, accent: model.accent)
         case .timer:

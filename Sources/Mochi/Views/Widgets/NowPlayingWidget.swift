@@ -33,7 +33,9 @@ struct NowPlayingWidget: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: track.title, isActive: hovering)
+                        // Always glides when too long, so the whole name gets read
+                        // (it rests at the start between passes).
+                        MarqueeText(text: track.title, isActive: true)
                         Text(track.artist.isEmpty ? (nowPlaying.source?.name ?? " ") : track.artist)
                             .font(Theme.body)
                             .foregroundStyle(Theme.textSecondary)
