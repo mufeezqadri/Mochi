@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pillSettings = PillSettings()
     private lazy var pill = PillController(model: PillModel(settings: pillSettings, listener: LiveSpeechListener()))
     private lazy var askHotKey = HotKey(keyCode: pillSettings.shortcut.keyCode, modifiers: pillSettings.shortcut.modifiers)
+    private lazy var clipboardHotKey = HotKey(keyCode: pillSettings.clipboardShortcut.keyCode, modifiers: pillSettings.clipboardShortcut.modifiers)
     private let askGesture = ShortcutGesture()
     private let askItem = NSMenuItem(title: "Ask AI", action: #selector(askAI), keyEquivalent: "")
 
@@ -391,8 +392,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if registerShortcut, !askHotKey.register() {
             pill.shortcutProblem = "\(pillSettings.shortcut.display) is already used by another app. Pick another shortcut."
         }
+        setUpClipboardAI(registerShortcut: registerShortcut)
         pill.applyShortcut = { [weak self] new in
             guard let self else { return nil }
+            if new.sameKeys(as: pillSettings.clipboardShortcut) {
+                return "\(new.display) asks AI about the clipboard. Pick another."
+            }
             if new.sameKeys(as: recorder.recorder.settings.shortcut) {
                 return "\(new.display) starts a screen recording. Pick another."
             }
@@ -408,6 +413,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pill.pauseShortcut = { [weak self] paused in
             guard let self else { return }
             if paused { askHotKey.unregister() } else { askHotKey.register() }
+        }
+    }
+
+    /// "Ask AI about clipboard": its shortcut, and the clipboard cards' AI menu.
+    private func setUpClipboardAI(registerShortcut: Bool) {
+        let store = controller.model.clipboard
+        pill.model.copyText = { [weak store] text in store?.copyText(text) }
+        store.onAskAI = { [weak self] text, action in
+            self?.controller.model.onRequestCollapse?()
+            self?.pill.askAbout(text, action: action)
+        }
+        clipboardHotKey.onPress = { [weak self] in
+            self?.pill.askAbout(self?.controller.model.clipboard.currentText)
+        }
+        if registerShortcut, !clipboardHotKey.register() {
+            NotchMigration.log.notice("Ask AI about clipboard: shortcut unavailable")
         }
     }
 

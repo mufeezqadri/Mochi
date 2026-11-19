@@ -93,6 +93,19 @@ final class PillFlow {
         }
     }
 
+    /// "Ask AI about clipboard", or a card's AI menu: open the pill in typing
+    /// mode with `text` attached (nil: the clipboard has no text, say so), and
+    /// run `action` at once when it's a one-shot one.
+    func askAbout(_ text: String?, action: ClipboardAIAction? = nil) {
+        summon(focus: true)
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            model.showNoClipboardText()
+            return
+        }
+        model.attach(text)
+        if let action, action.isOneShot { model.run(action) }
+    }
+
     /// The shortcut is held: listen, without taking the keyboard.
     func holdBegan() {
         if stage != .pill { summon(focus: false) }

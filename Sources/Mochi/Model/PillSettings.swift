@@ -12,6 +12,9 @@ struct Shortcut: Codable, Equatable, Sendable {
     /// ⌥Space.
     static let askAI = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), keyName: "Space")
 
+    /// ⌥⇧Space.
+    static let askAboutClipboard = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | shiftKey), keyName: "Space")
+
     /// "⌃⌥⇧⌘" order, as macOS menus write it.
     var display: String {
         var text = ""
@@ -63,6 +66,7 @@ final class PillSettings {
     enum Keys {
         static let preference = "notch.ai.brain"
         static let shortcut = "notch.ai.shortcut"
+        static let clipboardShortcut = "notch.ai.clipboardShortcut"
     }
 
     var preference: BrainPreference {
@@ -72,6 +76,14 @@ final class PillSettings {
     var shortcut: Shortcut {
         didSet {
             if let data = try? JSONEncoder().encode(shortcut) { defaults.set(data, forKey: Keys.shortcut) }
+        }
+    }
+
+    /// "Ask AI about clipboard". Never the same keys as `shortcut`: change it
+    /// with `setClipboardShortcut`, which refuses a clash.
+    private(set) var clipboardShortcut: Shortcut {
+        didSet {
+            if let data = try? JSONEncoder().encode(clipboardShortcut) { defaults.set(data, forKey: Keys.clipboardShortcut) }
         }
     }
 
@@ -86,6 +98,17 @@ final class PillSettings {
         preference = defaults.string(forKey: Keys.preference).flatMap(BrainPreference.init(rawValue:)) ?? .automatic
         shortcut = defaults.data(forKey: Keys.shortcut)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .askAI
+        clipboardShortcut = defaults.data(forKey: Keys.clipboardShortcut)
+            .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .askAboutClipboard
+    }
+
+    /// Sets the clipboard shortcut. Refused (false, nothing changed) when it
+    /// has the Ask AI shortcut's keys.
+    @discardableResult
+    func setClipboardShortcut(_ new: Shortcut) -> Bool {
+        guard new.isUsable, !new.sameKeys(as: shortcut) else { return false }
+        clipboardShortcut = new
+        return true
     }
 
     /// The Gemini key, read from the store on first use. A read that failed

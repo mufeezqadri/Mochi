@@ -403,6 +403,7 @@ private struct ClipChip: View {
 
     @State private var hovering = false
     @State private var copied = false
+    @FocusState private var aiFocused: Bool
 
     var body: some View {
         Button(action: recopy) {
@@ -438,7 +439,7 @@ private struct ClipChip: View {
             .frame(width: 152, alignment: .topLeading)
             .frame(minHeight: 64, maxHeight: 100, alignment: .topLeading)
             .card(highlighted: copied || hovering, accent: accent)
-            .overlay(alignment: .topTrailing) { if hovering { actions } }
+            .overlay(alignment: .topTrailing) { actions }
             .scaleEffect(hovering ? 1.015 : 1)
         }
         .buttonStyle(PressableStyle())
@@ -446,6 +447,9 @@ private struct ClipChip: View {
         .contextMenu {
             if item.kind == .text || item.kind == .link {
                 Button("Paste") { _ = store.paste(item) }
+            }
+            if ClipboardAIAction.isOffered(for: item.kind) {
+                Menu("Ask AI") { aiButtons }
             }
             Button(item.pinned ? "Unpin" : "Pin") { store.togglePin(item) }
             Button("Delete", role: .destructive) { store.delete(item) }
@@ -479,15 +483,45 @@ private struct ClipChip: View {
 
     private var actions: some View {
         HStack(spacing: 2) {
-            GlyphButton(systemName: item.pinned ? "pin.slash" : "pin", size: 10, label: item.pinned ? "Unpin" : "Pin") {
-                Theme.Motion.animate(Theme.Motion.ripple) { store.togglePin(item) }
+            // Always in the tree for text so the keyboard can reach it; it
+            // only shows while hovered or focused.
+            if ClipboardAIAction.isOffered(for: item.kind) {
+                Menu {
+                    aiButtons
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(accent.accentText)
+                        .frame(width: 26, height: 22)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .focused($aiFocused)
+                .opacity(hovering || aiFocused ? 1 : 0)
+                .help("Ask AI about this text")
+                .accessibilityLabel("Ask AI about this text")
             }
-            GlyphButton(systemName: "xmark", size: 10, label: "Delete") {
-                Theme.Motion.animate(Theme.Motion.ripple) { store.delete(item) }
+            if hovering {
+                GlyphButton(systemName: item.pinned ? "pin.slash" : "pin", size: 10, label: item.pinned ? "Unpin" : "Pin") {
+                    Theme.Motion.animate(Theme.Motion.ripple) { store.togglePin(item) }
+                }
+                GlyphButton(systemName: "xmark", size: 10, label: "Delete") {
+                    Theme.Motion.animate(Theme.Motion.ripple) { store.delete(item) }
+                }
             }
         }
         .padding(3)
         .transition(.opacity)
+    }
+
+    /// Summarize, Explain, Translate, Fix Grammar and Ask…, each opening the pill.
+    @ViewBuilder private var aiButtons: some View {
+        ForEach(ClipboardAIAction.menuActions, id: \.title) { action in
+            Button(action.title) { store.onAskAI?(item.text, action) }
+        }
+        Divider()
+        Button("Ask…") { store.onAskAI?(item.text, nil) }
     }
 
     private var symbol: String {

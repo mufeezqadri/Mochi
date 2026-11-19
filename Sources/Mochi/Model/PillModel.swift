@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -28,6 +29,8 @@ final class PillModel {
     /// The text field (or the live words while listening).
     var draft = ""
     private(set) var question = ""
+    /// Copied text attached as context (the chip), if any.
+    private(set) var attachment: PillAttachment?
     private(set) var answer = ""
     private(set) var phase: Phase = .idle
     /// Finished turns of this session, the context for follow-ups.
@@ -47,6 +50,14 @@ final class PillModel {
     @ObservationIgnored var makeBrain: @MainActor (BrainKind, PillSettings) -> Brain?
     @ObservationIgnored var listener: SpeechListener?
     @ObservationIgnored var openHandOff: @MainActor (HandOff, String) -> Bool
+    /// Puts text on the pasteboard without recording it as a clip.
+    @ObservationIgnored var copyText: @MainActor (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+    @ObservationIgnored private var lastAction: ClipboardAIAction?
+    /// What the brain was last sent (the display question, or a full prompt).
+    @ObservationIgnored private var lastPrompt: String?
 
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped by every ask, stop and close, so a stale stream can't write.
@@ -117,6 +128,9 @@ final class PillModel {
         isOpen = false
         draft = ""
         question = ""
+        attachment = nil
+        lastAction = nil
+        lastPrompt = nil
         answer = ""
         history = []
         answeringBrain = nil
@@ -135,10 +149,76 @@ final class PillModel {
     }
 
     func ask(_ text: String) {
+        if attachment != nil {
+            run(.ask(text))
+        } else {
+            begin(display: text, prompt: text, action: nil)
+        }
+    }
+
+    // MARK: Attached text
+
+    /// Attaches copied text as context for the next questions (shown as a chip).
+    func attach(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        open()
+        attachment = PillAttachment(text: trimmed)
+        note = nil
+    }
+
+    /// Drops the chip: later questions go out without the text.
+    func removeAttachment() {
+        attachment = nil
+    }
+
+    /// Runs an action on the attached text. A question needs no attachment
+    /// to be sent, but the other actions do nothing without one.
+    func run(_ action: ClipboardAIAction) {
+        guard let attachment else {
+            if case .ask(let text) = action { begin(display: text, prompt: text, action: nil) }
+            return
+        }
+        begin(display: action.title, prompt: action.prompt(for: attachment.text), action: action)
+    }
+
+    /// The clipboard had no text: say so for a moment.
+    func showNoClipboardText() {
+        open()
+        let message = "Nothing to ask about: the clipboard has no text."
+        note = message
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.note == message else { return }
+            self.note = nil
+        }
+    }
+
+    /// Writes the answer to the pasteboard (not recorded as a new clip).
+    func copyAnswer() {
+        guard !answer.isEmpty, !isBusy else { return }
+        copyText(answer)
+        note = "Copied"
+    }
+
+    var canCopyAnswer: Bool { !answer.isEmpty && !isBusy }
+
+    /// Asks again after setup changed, the same way it was first asked.
+    private func reask() {
+        if let lastAction, let attachment {
+            begin(display: question, prompt: lastAction.prompt(for: attachment.text), action: lastAction)
+        } else {
+            begin(display: question, prompt: lastPrompt ?? question, action: nil)
+        }
+    }
+
+    private func begin(display text: String, prompt: String, action: ClipboardAIAction?) {
         open()
         refreshAppleStatus()
         finishCurrent()
         question = text
+        lastPrompt = prompt
+        lastAction = action
         answer = ""
         note = nil
         switch resolution {
@@ -154,7 +234,7 @@ final class PillModel {
             answeringBrain = kind
             note = fallbackNote
             phase = .thinking
-            stream(brain, question: text, history: history)
+            stream(brain, question: prompt, history: history)
         }
     }
 
@@ -170,7 +250,7 @@ final class PillModel {
     func choose(_ preference: BrainPreference) {
         settings.preference = preference
         if case .setup = phase, !question.isEmpty {
-            ask(question)
+            reask()
         } else if !isBusy {
             answeringBrain = nil
             note = nil
@@ -180,7 +260,7 @@ final class PillModel {
     /// Re-checks setup after the key was saved or Apple's model got ready.
     func settingsChanged() {
         refreshAppleStatus()
-        if case .setup = phase, !question.isEmpty { ask(question) }
+        if case .setup = phase, !question.isEmpty { reask() }
     }
 
     func handOff(to target: HandOff) {
@@ -218,7 +298,7 @@ final class PillModel {
         task.cancel()
         self.task = nil
         if isBusy, !answer.isEmpty {
-            history.append(ChatTurn(question: question, answer: answer))
+            history.append(ChatTurn(question: lastPrompt ?? question, answer: answer))
         }
     }
 
