@@ -42,6 +42,18 @@ enum NotchLayout {
     static let artworkSide: CGFloat = 88
     static let wingArtworkSide: CGFloat = 20
     static let wingArtworkRadius: CGFloat = 6
+
+    /// The wing artwork, kept inside the island with 2pt to spare above and
+    /// below: 20pt beside a hardware notch, smaller on a short drawn island
+    /// (16pt on Macs without a notch), where a 20pt cover would spill out.
+    static func wingArtworkSide(notchHeight: CGFloat) -> CGFloat {
+        max(8, min(wingArtworkSide, notchHeight - 4))
+    }
+
+    /// Corner radius for a wing artwork of `side`, in proportion to 6 at 20.
+    static func wingArtworkRadius(side: CGFloat) -> CGFloat {
+        wingArtworkRadius * side / wingArtworkSide
+    }
     /// How far pages (and the artwork riding with them) drift on a page change.
     static let pageDrift: CGFloat = 28
     /// Extra height of the open panel in edit mode: the tray (gallery or
@@ -176,7 +188,8 @@ struct NotchView: View {
             if let slot = artworkSlot {
                 let onArtworkPage = open && page == artworkPage?.id
                 let onHome = !open || onArtworkPage
-                TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open)
+                TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open,
+                                  wingRadius: NotchLayout.wingArtworkRadius(side: NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)))
                     .modifier(LiquidEffect(
                         progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
                         offsetX: reduceMotion ? 0 : artworkDrift
@@ -309,11 +322,13 @@ private struct TravellingArtwork: View {
     let nowPlaying: NowPlayingService
     let accent: Accent
     let expanded: Bool
+    /// Corner radius while resting in the wing (scaled to the island).
+    var wingRadius: CGFloat = NotchLayout.wingArtworkRadius
 
     @State private var hovering = false
 
     var body: some View {
-        let radius = expanded ? Theme.artworkRadius : NotchLayout.wingArtworkRadius
+        let radius = expanded ? Theme.artworkRadius : wingRadius
         let image = nowPlaying.artwork
         let key = (nowPlaying.track?.id ?? "none") + (image == nil ? ".placeholder" : "")
 
@@ -422,10 +437,11 @@ struct CollapsedView: View {
         // per-activity identity above so media ↔ track-change never has two.
         .overlay(alignment: .leading) {
             if showsArtwork {
+                let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
                 Color.clear
-                    .frame(width: NotchLayout.wingArtworkSide, height: NotchLayout.wingArtworkSide)
+                    .frame(width: side, height: side)
                     .matchedIfAvailable(id: ArtworkSlot.wing.rawValue, in: space)
-                    .padding(.leading, wide ? 6 : (width - NotchLayout.wingArtworkSide) / 2)
+                    .padding(.leading, wide ? 6 : (width - side) / 2)
                     .allowsHitTesting(false)
             }
         }
@@ -444,7 +460,8 @@ struct CollapsedView: View {
         switch activity {
         case .media, .trackChange:
             // The travelling artwork (root) rests here; see the overlay above.
-            Color.clear.frame(width: NotchLayout.wingArtworkSide, height: NotchLayout.wingArtworkSide)
+            let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
+            Color.clear.frame(width: side, height: side)
         case .timer:
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 LiquidRing(

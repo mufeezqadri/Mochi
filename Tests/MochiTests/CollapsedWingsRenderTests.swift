@@ -31,3 +31,18 @@ import Testing
         #expect(lit > 20)
     }
 }
+
+/// The wing artwork must fit inside the island, whatever its height.
+@Suite struct WingArtworkSizeTests {
+    @Test func fullSizeBesideAHardwareNotch() {
+        #expect(NotchLayout.wingArtworkSide(notchHeight: 32) == 20)
+        #expect(NotchLayout.wingArtworkSide(notchHeight: 38) == 20)
+    }
+
+    @Test func fitsTheShortDrawnIsland() {
+        // Macs without a notch draw a 16pt island.
+        let side = NotchLayout.wingArtworkSide(notchHeight: 16)
+        #expect(side <= 16 - 4)
+        #expect(NotchLayout.wingArtworkRadius(side: side) < NotchLayout.wingArtworkRadius)
+    }
+}
