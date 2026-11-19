@@ -187,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Peeks
 
     private enum Peek: Int {
-        case volume, bluetooth, downloads
+        case volume, bluetooth, downloads, brightness
     }
 
     private func rebuildPeeksMenu() {
@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let model = controller.model
         let rows: [(Peek, String, Bool, String)] = [
             (.volume, "Volume", model.volumePeeks, "A brief level bar when the volume changes"),
+            (.brightness, "Brightness", model.brightnessPeeks, "A brief level bar when screen or keyboard brightness changes"),
             (.bluetooth, "Headphones Connected", model.bluetoothPeeks, "Asks for Bluetooth access the first time"),
             (.downloads, "Download Finished", model.downloadPeeks, "Asks for access to Downloads the first time"),
         ]
@@ -212,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let model = controller.model
         switch Peek(rawValue: sender.tag) {
         case .volume: model.volumePeeks.toggle()
+        case .brightness: model.brightnessPeeks.toggle()
         case .bluetooth: model.bluetoothPeeks.toggle()
         case .downloads: model.downloadPeeks.toggle()
         case nil: break

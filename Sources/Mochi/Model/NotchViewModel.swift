@@ -23,6 +23,8 @@ final class NotchViewModel {
         case lowBattery(Int)
         case timerDone
         case volume(level: Double, muted: Bool)
+        case brightness(level: Double)
+        case keyboardBacklight(level: Double)
         case device(name: String, symbol: String, connected: Bool)
         case download(URL)
         case transcript(app: String, bundleID: String?, text: String)
@@ -37,7 +39,7 @@ final class NotchViewModel {
             case .transcript: 55
             case .download: 50
             case .trackChange: 40
-            case .volume: 30
+            case .volume, .brightness, .keyboardBacklight: 30
             case .recording: 25
             case .timer: 20
             case .media: 10
@@ -48,7 +50,7 @@ final class NotchViewModel {
         var duration: Double {
             switch self {
             case .lowBattery: 5
-            case .volume: 1.8
+            case .volume, .brightness, .keyboardBacklight: 1.8
             case .charging: 3
             case .timerDone: 3.5
             case .transcript: 3
@@ -69,7 +71,8 @@ final class NotchViewModel {
             switch (self, other) {
             case (.media, .media), (.timer, .timer), (.recording, .recording), (.trackChange, .trackChange),
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
-                 (.volume, .volume), (.device, .device), (.download, .download),
+                 (.volume, .volume), (.brightness, .brightness), (.keyboardBacklight, .keyboardBacklight),
+                 (.device, .device), (.download, .download),
                  (.transcript, .transcript):
                 true
             default:
@@ -89,6 +92,8 @@ final class NotchViewModel {
             case .lowBattery: "low"
             case .timerDone: "timerDone"
             case .volume: "volume"
+            case .brightness: "brightness"
+            case .keyboardBacklight: "keyboard"
             case .device: "device"
             case .download: "download"
             case .transcript: "transcript"
@@ -130,6 +135,7 @@ final class NotchViewModel {
     let clipboard: ClipboardStore
     let timers = TimerService()
     let volume = VolumeService()
+    let brightness = BrightnessService()
     let bluetooth = BluetoothService()
     let downloads = DownloadsWatcher()
     /// Screen recording (setup, capture, the finished movie).
@@ -168,7 +174,15 @@ final class NotchViewModel {
         }
     }
 
+    var brightnessPeeks: Bool {
+        didSet {
+            defaults.set(brightnessPeeks, forKey: Keys.brightness)
+            brightnessPeeks ? brightness.start() : brightness.stop()
+        }
+    }
+
     private enum Keys {
+        static let brightness = "notch.peek.brightness"
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
         static let volume = "notch.peek.volume"
@@ -198,11 +212,15 @@ final class NotchViewModel {
         bluetoothPeeks = defaults.bool(forKey: Keys.bluetooth)
         downloadPeeks = defaults.bool(forKey: Keys.downloads)
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
+        brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in
             guard let self, !isExpanded else { return }
             resetToFirstPage()
+        }
+        brightness.onChange = { [weak self] kind, level in
+            self?.pulse(kind == .display ? .brightness(level: level) : .keyboardBacklight(level: level))
         }
     }
     @ObservationIgnored private var pulseTask: Task<Void, Never>?
@@ -238,6 +256,7 @@ final class NotchViewModel {
         clipboard.start()
         transcriptHistory.start(running: speechApps.running)
         if volumePeeks { volume.start() }
+        if brightnessPeeks { brightness.start() }
         if bluetoothPeeks { bluetooth.start() }
         if downloadPeeks { downloads.start() }
 
@@ -317,7 +336,7 @@ final class NotchViewModel {
     func wingWidth(for activity: Activity) -> CGFloat {
         switch activity {
         case .media, .charging, .lowBattery: wingWidth
-        case .volume: max(wingWidth, 50)
+        case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)
         case .trackChange, .device, .download: max(wingWidth, 92)
