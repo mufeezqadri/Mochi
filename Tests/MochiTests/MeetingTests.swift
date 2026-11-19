@@ -314,3 +314,21 @@ final class FakeEventSource: CalendarEventSource {
         #expect(CalendarMenu.sections(calendars: [], excluded: []).isEmpty)
     }
 }
+
+/// The Tall Glance's one-phrase time: short enough to never need "…".
+@Suite struct EventShortDescriptionTests {
+    private func event(startingIn seconds: TimeInterval, from now: Date) -> CalendarService.UpcomingEvent {
+        CalendarService.UpcomingEvent(title: "Daily Meet", start: now.addingTimeInterval(seconds),
+                                      end: now.addingTimeInterval(seconds + 1800), color: .orange)
+    }
+
+    @Test func countdownWithinTheHourThenClockTime() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 9, minute: 0, second: 0, of: Date(timeIntervalSinceReferenceDate: 800_000_000))!
+        #expect(CalendarService.describeShort(event(startingIn: 12 * 60, from: now), now: now) == "in 12 min")
+        let later = event(startingIn: 10 * 3600 + 30 * 60, from: now)   // 7:30 PM
+        #expect(CalendarService.describeShort(later, now: now) == later.start.formatted(.dateTime.hour().minute()))
+        #expect(CalendarService.describeShort(event(startingIn: -60, from: now), now: now) == "Now")
+        #expect(CalendarService.describeShort(event(startingIn: 20 * 3600, from: now), now: now).hasPrefix("Tomorrow "))
+    }
+}

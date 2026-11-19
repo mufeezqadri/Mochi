@@ -128,13 +128,17 @@ struct EventRow: View {
                         .frame(width: 3, height: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         MarqueeText(text: event.title, font: .system(size: 12, weight: .semibold), speed: 26, gap: 28)
-                        Text(CalendarService.describe(event, now: now))
+                        Text(CalendarService.describeShort(event, now: now))
                             .font(Theme.caption)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
+                            .contentTransition(.numericText())
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if let link = event.meetingLink {
-                        JoinMeetingButton(link: link, accent: accent)
+                        // The Tall card is narrow: a round video button
+                        // leaves the title and time room to be read.
+                        JoinMeetingButton(link: link, accent: accent, compact: true)
                     }
                 }
             } else {
@@ -185,13 +189,22 @@ struct ConnectCalendarButton: View {
 struct JoinMeetingButton: View {
     let link: MeetingLink
     let accent: Accent
+    /// Just the video glyph in a circle, for narrow cards.
+    var compact = false
 
     var body: some View {
         Button { link.open() } label: {
-            Label("Join", systemImage: "video.fill").buttonText()
+            if compact {
+                Image(systemName: "video.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 14, height: 14)
+            } else {
+                Label("Join", systemImage: "video.fill").buttonText()
+            }
         }
         .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true,
-                                        padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
+                                        padding: compact ? EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)
+                                                         : EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
         .fixedSize()
         .help("Join the call")
         .accessibilityLabel("Join meeting")

@@ -167,6 +167,17 @@ final class CalendarService {
         let relative = minutes < 60 ? "in \(max(minutes, 1))m" : "in \(minutes / 60)h \(minutes % 60)m"
         return relative + " · " + time
     }
+
+    /// One short phrase for narrow cards (the Tall Glance): a countdown
+    /// within the hour, the clock time later today, "Tomorrow" + time after.
+    /// Never long enough to need an ellipsis.
+    nonisolated static func describeShort(_ event: CalendarService.UpcomingEvent, now: Date) -> String {
+        let time = event.start.formatted(.dateTime.hour().minute())
+        if event.start <= now { return "Now" }
+        if !Calendar.current.isDate(event.start, inSameDayAs: now) { return "Tomorrow " + time }
+        let minutes = Int(event.start.timeIntervalSince(now) / 60)
+        return minutes < 60 ? "in \(max(minutes, 1)) min" : time
+    }
 }
 
 // MARK: Event source

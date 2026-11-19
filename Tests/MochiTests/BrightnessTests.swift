@@ -129,7 +129,9 @@ struct BrightnessServiceTests {
         s.service.start()
         #expect(s.service.isPolling)
         s.display = 0.9
-        try? await Task.sleep(for: .milliseconds(600))
+        // Waits for the timer rather than a fixed time: a busy Mac can
+        // delay a 0.2s timer well past half a second.
+        await waitUntil(timeout: 5) { s.events.count == 1 }
         #expect(s.events.count == 1)
         s.service.stop()
         #expect(!s.service.isPolling)
