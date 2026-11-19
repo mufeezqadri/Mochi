@@ -466,6 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setUpRecorder() {
         recorder.pillShortcut = { [weak self] in self?.pillSettings.shortcut ?? .askAI }
         recorder.onShortcutChange = { [weak self] in self?.updateRecordItem() }
+        recorder.summarize = { [weak self] text in self?.pill.askAbout(text, action: .summarize) }
         recorder.install()
     }
 

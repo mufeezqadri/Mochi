@@ -56,7 +56,8 @@ enum RecorderDebug {
             recorder.pause()
             save(RecordingControls(recorder: recorder, accent: model.accent), "controls-paused")
             await recorder.stop(note: RecordingInterruption.sourceLost.note)
-            save(RecorderResultView(recorder: recorder, accent: model.accent, actions: RecorderPanelActions()), "result-done")
+            save(RecorderResultView(recorder: recorder, accent: model.accent, actions: RecorderPanelActions(),
+                                        tools: RecordingToolsModel(runners: .live { _ in nil })), "result-done")
             UserDefaults.standard.removePersistentDomain(forName: "notch.recorder.render")
             NSApp.terminate(nil)
         }

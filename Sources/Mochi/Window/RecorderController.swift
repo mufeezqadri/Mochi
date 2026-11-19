@@ -21,6 +21,13 @@ final class RecorderController {
     private var areaContinuation: CheckedContinuation<CaptureArea?, Never>?
     private var resultDismiss: Task<Void, Never>?
     private var resultHovered = false
+    private let trimWindow = TrimWindowController()
+    /// Trim, Export GIF and Transcript for the finished recording.
+    private(set) lazy var tools = RecordingToolsModel(runners: .live { [weak self] url in
+        await self?.trimWindow.choose(from: url)
+    })
+    /// Opens the AI pill with a transcript attached and summarizes it.
+    var summarize: (String) -> Void = { _ in }
 
     /// The AI pill's shortcut, so the two never clash.
     var pillShortcut: () -> Shortcut = { .askAI }
@@ -106,6 +113,7 @@ final class RecorderController {
         default:
             close(&resultPanel)
             resultDismiss?.cancel()
+            tools.reset()
         }
         if recorder.showsCamera {
             bubble.show(deviceID: recorder.settings.cameraID, on: targetScreen())
@@ -133,7 +141,8 @@ final class RecorderController {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.writeObjects([url as NSURL])
-            }
+            },
+            summarize: { [weak self] text in self?.summarize(text) }
         )
     }
 
@@ -195,7 +204,7 @@ final class RecorderController {
             guard let self, let panel else { return }
             place(panel, size: size, under: true)
         }
-        let view = RecorderResultView(recorder: recorder, accent: notch.model.accent, actions: actions) { [weak self] inside in
+        let view = RecorderResultView(recorder: recorder, accent: notch.model.accent, actions: actions, tools: tools) { [weak self] inside in
             self?.resultHovered = inside
             self?.scheduleResultDismiss(after: inside ? nil : .seconds(4))
         }
@@ -211,7 +220,7 @@ final class RecorderController {
         guard let delay else { return }
         resultDismiss = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self, !resultHovered else { return }
+            guard !Task.isCancelled, let self, !resultHovered, !tools.isEngaged else { return }
             // A failure waits to be read and closed.
             if case .done = recorder.phase { recorder.dismissResult() }
         }

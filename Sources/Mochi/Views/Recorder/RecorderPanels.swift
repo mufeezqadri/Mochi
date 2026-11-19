@@ -11,6 +11,8 @@ struct RecorderPanelActions {
     var shortcutRecording: (Bool) -> Void = { _ in }
     var revealInFinder: (URL) -> Void = { _ in }
     var copyFile: (URL) -> Void = { _ in }
+    /// Opens the AI pill with a transcript attached and summarizes it.
+    var summarize: (String) -> Void = { _ in }
     /// The panel's content changed size.
     var resized: (CGSize) -> Void = { _ in }
 }
@@ -418,6 +420,7 @@ struct RecorderResultView: View {
     let recorder: RecorderModel
     let accent: Accent
     let actions: RecorderPanelActions
+    var tools: RecordingToolsModel
     var hovering: (Bool) -> Void = { _ in }
 
     @State private var thumbnail: NSImage?
@@ -488,8 +491,117 @@ struct RecorderResultView: View {
             }
             .lineLimit(1)
             .fixedSize(horizontal: false, vertical: true)
+            extras(result)
         }
         .task(id: result.url) { thumbnail = await Self.thumbnail(of: result.url) }
+    }
+
+    // MARK: Trim, GIF, Transcript
+
+    private func extras(_ result: RecordingResult) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(RecordingToolAction.allCases, id: \.self) { action in
+                    Button {
+                        tools.start(action, for: result.url)
+                    } label: {
+                        Label(action.title, systemImage: action.symbol).buttonText()
+                    }
+                    .buttonStyle(SurfaceButtonStyle(accent: accent))
+                    .disabled(tools.state(action).isRunning)
+                    .help(Self.help(for: action, duration: result.duration))
+                }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: true)
+            if GIFPlan.isCapped(duration: result.duration) {
+                Text("A GIF covers the first \(Int(GIFPlan.maxSeconds)) seconds.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            ForEach(RecordingToolAction.allCases, id: \.self) { action in
+                toolStatus(action, duration: result.duration)
+            }
+        }
+    }
+
+    private static func help(for action: RecordingToolAction, duration: TimeInterval) -> String {
+        switch action {
+        case .trim: "Keep part of the recording, as a new file"
+        case .gif:
+            GIFPlan.isCapped(duration: duration)
+                ? "Make a GIF of the first \(Int(GIFPlan.maxSeconds)) seconds"
+                : "Make a GIF of the recording"
+        case .transcript: "Write down what was said, on this Mac"
+        }
+    }
+
+    @ViewBuilder
+    private func toolStatus(_ action: RecordingToolAction, duration: TimeInterval) -> some View {
+        switch tools.state(action) {
+        case .idle:
+            EmptyView()
+        case .running(let progress):
+            HStack(spacing: 8) {
+                Text(action.working)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+                    .tint(accent.accentText)
+                Button("Cancel") { tools.cancel(action) }
+                    .buttonText()
+                    .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 9, bottom: 3, trailing: 9)))
+            }
+        case .done(let url):
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.charging)
+                    Text(url.lastPathComponent)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    GlyphButton(systemName: "xmark", size: 8, tint: Theme.textTertiary, label: "Dismiss") {
+                        tools.clear(action)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        actions.revealInFinder(url)
+                    } label: {
+                        Label("Show in Finder", systemImage: "folder").buttonText()
+                    }
+                    .buttonStyle(SurfaceButtonStyle(accent: accent))
+                    if action == .transcript, let text = tools.transcript {
+                        Button {
+                            actions.summarize(text)
+                        } label: {
+                            Label("Summarize", systemImage: "sparkles").buttonText()
+                        }
+                        .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        case .failed(let message):
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                Text(message)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                GlyphButton(systemName: "xmark", size: 8, tint: Theme.textTertiary, label: "Dismiss") {
+                    tools.clear(action)
+                }
+            }
+        }
     }
 
     private func preview(_ url: URL) -> some View {
