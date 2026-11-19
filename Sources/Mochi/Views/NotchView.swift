@@ -7,10 +7,10 @@ import SwiftUI
 /// artwork) and the pages (which leave room for it).
 enum NotchLayout {
     /// Inset of the pages from the silhouette's inner edge.
-    static let pageInset: CGFloat = 16
+    static let pageInset: CGFloat = 14
     /// Gap between the header row and the page.
-    static let headerGap: CGFloat = 8
-    static let bottomInset: CGFloat = 16
+    static let headerGap: CGFloat = 6
+    static let bottomInset: CGFloat = 14
     /// Home card artwork (11 grid units).
     static let artworkSide: CGFloat = 88
     static let wingArtworkSide: CGFloat = 20

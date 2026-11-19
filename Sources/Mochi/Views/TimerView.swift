@@ -66,7 +66,8 @@ struct WaveShape: Shape {
     }
 }
 
-/// Expanded-content timer page (fits ~600x150).
+/// The timer at Full size: the ring beside presets and controls (a page of
+/// about 550 x 124).
 struct TimerView: View {
     @Bindable var service: TimerService
     var accent: Accent = Theme.daylight(at: .now)
@@ -100,6 +101,9 @@ struct TimerView: View {
 
     // MARK: Hero ring + digits
 
+    /// The ring fills the two-row card's height inside its compact inset.
+    static let heroSide: CGFloat = 100
+
     private var hero: some View {
         TimelineView(.animation(minimumInterval: 0.25, paused: !service.isRunning)) { ctx in
             let t = service.primary
@@ -117,7 +121,7 @@ struct TimerView: View {
                         .contentTransition(.opacity)
                 }
             }
-            .frame(width: 104, height: 104)
+            .frame(width: Self.heroSide, height: Self.heroSide)
             .accentGlow(accent, intensity: service.isRunning ? 0.7 : 0.3, spread: 20, offsetY: 4)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 4).onChanged { v in

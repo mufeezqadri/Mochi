@@ -190,7 +190,7 @@ final class NotchViewModelTests {
 
     @Test("Expanded size and currentSize follow isExpanded")
     func expandedSize() {
-        #expect(model.expandedSize == CGSize(width: 660, height: 32 + 152))
+        #expect(model.expandedSize == CGSize(width: 620, height: 32 + 144))
         #expect(model.currentSize == model.collapsedSize)
         model.isExpanded = true
         #expect(model.currentSize == model.expandedSize)
@@ -198,11 +198,13 @@ final class NotchViewModelTests {
 
     @Test("Page area: the open panel's real page size, collapsed or not")
     func pageSize() {
-        #expect(model.pageSize == CGSize(width: 588, height: 128))
+        // 620 less the corners (20) and page insets (14) a side; 144 less
+        // the header gap (6) and the bottom inset (14).
+        #expect(model.pageSize == CGSize(width: 552, height: 124))
         model.isExpanded = true
-        #expect(model.pageSize == CGSize(width: 588, height: 128))
+        #expect(model.pageSize == CGSize(width: 552, height: 124))
         model.isFloatingIsland = true
-        #expect(model.pageSize == CGSize(width: 604, height: 128))
+        #expect(model.pageSize == CGSize(width: 568, height: 124))
     }
 
     @Test("Corner radii: notch vs floating island")

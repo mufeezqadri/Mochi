@@ -15,7 +15,7 @@ struct GlanceWidget: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 // The card's one big element. The tall (1-column) card is about
-                // 113pt of inner width, so the hero scales down a little if
+                // 106pt of inner width, so the hero scales down a little if
                 // "12:59" plus its day period would not fit.
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(Self.clock(context.date))
@@ -32,12 +32,12 @@ struct GlanceWidget: View {
                 .minimumScaleFactor(0.8)
                 .liquidAnimation(Theme.Motion.gentle, value: Int(context.date.timeIntervalSinceReferenceDate / 60))
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
 
                 // Fills the gap: the week at a glance, today in the accent.
                 WeekStrip(now: context.date, accent: accent)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 EventRow(calendar: calendar, accent: accent, now: context.date)
             }

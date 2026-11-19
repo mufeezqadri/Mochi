@@ -9,7 +9,10 @@ struct NextEventWidget: View {
             EventRow(calendar: calendar, accent: accent, now: context.date)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .padding(Theme.cardPadding)
+        // Next Event is one row tall: the compact vertical inset leaves the
+        // Join button room.
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, Theme.cardPaddingCompact)
         .card(accent: accent)
     }
 }

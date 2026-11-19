@@ -98,12 +98,13 @@ enum Theme {
     static let cardRadius: CGFloat = 22
     static let artworkRadius: CGFloat = 12
     static let chipRadius: CGFloat = 9
-    static let cardPadding: CGFloat = 14
-    /// Vertical inset for one-row (60 pt) cards, where 14 would not leave room for a 34 pt control.
-    static let cardPaddingCompact: CGFloat = 12
+    static let cardPadding: CGFloat = 13
+    /// Vertical inset for one-row (58 pt) cards, where 13 would leave a 34 pt
+    /// control barely any room.
+    static let cardPaddingCompact: CGFloat = 11
     /// Grain over the panel: a touch of paper.
     static let grain: Double = 0.035
-    /// The grid unit. Gaps are 8 (or 4 / 16); card insets are 14.
+    /// The grid unit. Gaps are 8 (or 4 / 16); card insets are 13.
     static let grid: CGFloat = 8
     static let spacing: CGFloat = 8
 

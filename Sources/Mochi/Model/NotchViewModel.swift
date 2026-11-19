@@ -567,9 +567,15 @@ final class NotchViewModel {
     /// less than the tabs need (a drawn notch on a Mac without one is short).
     var headerHeight: CGFloat { max(notchSize.height, 28) }
 
+    /// Width of the open panel.
+    static let expandedWidth: CGFloat = 620
+    /// The open panel below its header row: the gap, the page, the bottom inset.
+    static let expandedBodyHeight: CGFloat = 144
+
     /// The open panel. Edit mode adds the tray (gallery or inspector) below the page.
     var expandedSize: CGSize {
-        CGSize(width: 660, height: headerHeight + 152 + (isEditing ? NotchLayout.trayHeight : 0))
+        CGSize(width: Self.expandedWidth,
+               height: headerHeight + Self.expandedBodyHeight + (isEditing ? NotchLayout.trayHeight : 0))
     }
 
     var currentSize: CGSize { isExpanded ? expandedSize : collapsedSize }
@@ -585,7 +591,7 @@ final class NotchViewModel {
         let pageTop = headerHeight + NotchLayout.headerGap
         return CGSize(
             width: expandedSize.width - 2 * (expandedContentInset + NotchLayout.pageInset),
-            height: headerHeight + 152 - pageTop - NotchLayout.bottomInset
+            height: headerHeight + Self.expandedBodyHeight - pageTop - NotchLayout.bottomInset
         )
     }
 

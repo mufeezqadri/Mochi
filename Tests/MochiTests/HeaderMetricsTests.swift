@@ -4,23 +4,33 @@ import Testing
 
 @Suite("Header metrics")
 struct HeaderMetricsTests {
-    /// Beside a 185 pt hardware notch in the 660 pt panel.
-    private let hardware = HeaderMetrics.available(panelWidth: 660, notchWidth: 185, contentInset: 20, island: false)
-    private let island = HeaderMetrics.available(panelWidth: 660, notchWidth: 185, contentInset: 12, island: true)
+    /// Beside a 185 pt hardware notch in the 620 pt panel.
+    private let hardware = HeaderMetrics.available(panelWidth: 620, notchWidth: 185, contentInset: 20, island: false)
+    /// Beside the 150 pt notch Mochi draws on a Mac without one.
+    private let drawn = HeaderMetrics.available(panelWidth: 620, notchWidth: 150, contentInset: 20, island: false)
+    private let island = HeaderMetrics.available(panelWidth: 620, notchWidth: 185, contentInset: 12, island: true)
     /// "Clipboard", the widest default page title, measured in `Theme.caption`.
     private let clipboard: CGFloat = 53
 
     @Test func availableBesideTheNotch() {
-        #expect(hardware == 237.5 - (20 + 16 + 4) - 2)   // 195.5
+        #expect(hardware == 217.5 - (20 + 14 + 4) - 2)   // 177.5
+        #expect(drawn == 235.0 - (20 + 14 + 4) - 2)      // 195
         #expect(island > hardware)
     }
 
-    @Test func fourPagesKeepTodaysLook() {
+    @Test func threePagesKeepTodaysLookBesideAnyNotch() {
         for title in [clipboard, 32] {
-            #expect(HeaderMetrics.fit(pageCount: 4, selectedTitleWidth: title, available: hardware) == .standard)
+            #expect(HeaderMetrics.fit(pageCount: 3, selectedTitleWidth: title, available: hardware) == .standard)
+            #expect(HeaderMetrics.fit(pageCount: 4, selectedTitleWidth: title, available: drawn) == .standard)
         }
         // Today's widths: 30 pt per unselected tab, 39 pt plus title selected, 4 pt gaps.
         #expect(HeaderMetrics.width(pageCount: 4, padding: 8, titleWidth: clipboard) == 3 * 30 + 39 + clipboard + 3 * 4)
+    }
+
+    @Test func fourPagesBesideACameraKeepTheirTitle() {
+        let fit = HeaderMetrics.fit(pageCount: 4, selectedTitleWidth: clipboard, available: hardware)
+        #expect(fit.titleMaxWidth == nil)
+        #expect(fit.tabPadding >= HeaderMetrics.minPadding)
     }
 
     @Test func sixPagesFitBesideTheNotch() {

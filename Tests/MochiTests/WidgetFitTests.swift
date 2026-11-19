@@ -5,7 +5,7 @@ import Testing
 
 /// Every widget must fit the grid cells its size spans. A widget whose
 /// content needs more height than its cells is drawn past them and covers
-/// the widget in the next row (one grid row is 60 pt tall).
+/// the widget in the next row (one grid cell is 132 x 58 pt).
 @Suite("Widgets fit their cells")
 @MainActor
 final class WidgetFitTests {
@@ -99,8 +99,8 @@ final class WidgetFitTests {
         #expect(wide.width + 20 <= cell(.wide).width - 2 * Theme.cardPadding)
     }
 
-    @Test func oneRowIsSixtyPointsTall() {
-        #expect(cell(.small).height == 60)
+    @Test func oneCellIs132By58Points() {
+        #expect(cell(.small) == CGSize(width: 132, height: 58))
     }
 
     @Test(arguments: WidgetKind.allCases.filter(\.isAvailable))
@@ -235,6 +235,71 @@ final class WidgetFitTests {
             model.clipboard.poll()
         }
         check("filled")
+    }
+
+    /// Now Playing with a long title and artist, playing, at every size.
+    @Test func nowPlayingFitsWithALongTrack() {
+        model.nowPlaying.backend = .universal
+        model.nowPlaying.apply(remoteUpdate(title: "Samar Jafri | All Trending Songs | Chalo Na (Extended Mix)",
+                                            artist: "Audivo Studio and the Long Named Orchestra", playing: true,
+                                            duration: 3 * 3600 + 59))
+        for size in WidgetKind.nowPlaying.sizes {
+            expectFits(widget(.nowPlaying, size), in: size, "now playing \(size)")
+        }
+    }
+
+    /// The big times shrink only as far as they allow: Glance's "12:59" and
+    /// its day period in the one-column card (0.8), the small Clock's
+    /// "12:59 PM" (0.7). Beyond that they would truncate.
+    @Test func bigTimesFitTheirCardsAtTheirMinimumScale() {
+        let glanceRoom = cell(.tall).width - 2 * Theme.cardPadding
+        let hero = HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text("12:59").font(Theme.hero).tracking(-0.5)
+            Text("PM").font(Theme.time(13, weight: .medium))
+        }
+        let heroWidth = NSHostingView(rootView: hero).fittingSize.width
+        #expect(heroWidth * 0.8 <= glanceRoom, "Glance hero needs \(heroWidth) pt in \(glanceRoom)")
+        let clockRoom = cell(.small).width - 2 * Theme.cardPadding
+        let clockWidth = NSHostingView(rootView: Text("12:59 PM").font(Theme.time(23))).fittingSize.width
+        #expect(clockWidth * 0.7 <= clockRoom, "small Clock needs \(clockWidth) pt in \(clockRoom)")
+        let line = NSHostingView(rootView: Text("WED 30 SEP · -100°").font(Theme.label).tracking(1.0)).fittingSize.width
+        #expect(line * 0.8 <= glanceRoom, "Glance date line needs \(line) pt in \(glanceRoom)")
+    }
+
+    /// The edit tray below the page, as wide as the page: the gallery, and
+    /// the inspector of every kind (App Shortcuts' app picker included).
+    @Test func editTrayFitsThePanel() throws {
+        let tray = CGSize(width: model.pageSize.width, height: NotchLayout.trayHeight - NotchLayout.trayGap)
+        func expectTrayFits(_ model: NotchViewModel, _ what: String) throws {
+            let editor = try #require(model.editor)
+            let taken = NSHostingController(rootView: EditTray(model: model, editor: editor, drag: EditDrag())
+                .environment(\.colorScheme, .dark)).sizeThatFits(in: tray)
+            #expect(taken.width <= tray.width + 0.5 && taken.height <= tray.height + 0.5, "\(what): \(taken) in \(tray)")
+        }
+        model.beginEditing()
+        try expectTrayFits(model, "gallery")
+        model.endEditing()
+        for kind in WidgetKind.allCases where kind.isAvailable {
+            let scratch = ScratchDefaults()
+            defer { scratch.tearDown() }
+            let model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .denied)
+            model.beginEditing()
+            let editor = try #require(model.editor)
+            // A page of its own, so there is room for it (or the one it is
+            // already on: the default layout holds Shelf & Clipboard).
+            if let blocker = editor.store.layout.blocker(of: kind), blocker.kind != kind {
+                editor.remove(widget: blocker.id)   // Shelf & Clipboard holds the Shelf's role
+            }
+            editor.addWidgetPage()
+            editor.add(kind: kind)
+            let widget = try #require(editor.store.layout.pages.flatMap(\.widgets).first { $0.kind == kind },
+                                      "\(kind) was not added")
+            editor.selectPage(try #require(editor.store.layout.page(of: widget.id)).id)
+            editor.select(widget: widget.id)
+            #expect(editor.widget?.kind == kind)
+            try expectTrayFits(model, "inspector \(kind)")
+            model.endEditing()
+        }
     }
 
     /// The gallery shows each kind at each size, App Shortcuts with sample apps.

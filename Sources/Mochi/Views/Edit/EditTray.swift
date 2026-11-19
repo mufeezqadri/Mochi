@@ -455,7 +455,9 @@ private struct WidgetInspector: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(10)
+        // Tight enough that the App Shortcuts picker (label, chosen apps,
+        // suggestions) stays inside the tray above the status line.
+        .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(SurfaceShape(radius: Theme.chipRadius + 3).fill(accent.raised))
         .overlay(SurfaceShape(radius: Theme.chipRadius + 3).strokeBorder(accent.hairline, lineWidth: 1))
@@ -540,7 +542,7 @@ private struct AppPicker: View {
         let accent = model.accent
         let limit = widget.kind.appLimit(for: widget.size)
         let canAdd = editor.canAddApps(to: widget.id)
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 SectionLabel("Apps \(min(widget.apps.count, limit)) of \(limit)")
                 Spacer(minLength: 4)
@@ -582,7 +584,7 @@ private struct AppPicker: View {
             .frame(height: 32)
             .background(SurfaceShape(radius: 8).fill(Theme.base.opacity(0.5)))
         }
-        .padding(4)
+        .padding(3)
         .background(SurfaceShape(radius: 10).strokeBorder(targeted ? accent.accent : Color.clear, lineWidth: 1.5))
         .frame(maxWidth: .infinity, alignment: .leading)
         .dropDestination(for: URL.self) { urls, _ in

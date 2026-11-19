@@ -71,7 +71,9 @@ struct NowPlayingWidget: View {
                     .foregroundStyle(Theme.textTertiary)
                 }
 
-                HStack(spacing: 24) {
+                // 30 + 36 + 30 pt of buttons: with 20 pt gaps they fit the
+                // Large card's column (about 142 pt) with room to spare.
+                HStack(spacing: 20) {
                     GlyphButton(systemName: "backward.fill", size: 14, label: "Previous") { nowPlaying.previous() }
                     GlyphButton(
                         systemName: nowPlaying.isPlaying ? "pause.fill" : "play.fill", size: 20,

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The time and day. A one-row cell is only 60 pt tall, so Small stacks a
+/// The time and day. A one-row cell is only 58 pt tall, so Small stacks a
 /// smaller time over the weekday, and Wide puts the weekday and date beside a
-/// full-size time.
+/// full-size time; both keep the one-row card's compact vertical inset.
 struct ClockWidget: View {
     let size: WidgetSize
     let accent: Accent
@@ -30,7 +30,8 @@ struct ClockWidget: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .padding(Theme.cardPadding)
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, Theme.cardPaddingCompact)
         .card(accent: accent)
     }
 
