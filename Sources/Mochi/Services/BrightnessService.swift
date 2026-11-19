@@ -23,6 +23,15 @@ final class BrightnessService {
     /// A level must move by more than this to count as a change.
     nonisolated static let threshold = 0.005
     nonisolated static let interval: TimeInterval = 0.2
+    /// What a deliberate change looks like between two readings (0.2s apart):
+    /// a brightness key moves the level by 1/16 (1/64 with ⌥⇧) at once,
+    /// while auto-brightness fades it over seconds. Slower moves are taken
+    /// in silently, so the peek never pops up on its own as the room's
+    /// light changes.
+    nonisolated static let jump = 0.012
+    /// After a reported change, keep reporting for this long without needing
+    /// a jump, so the bar follows the rest of the key press's fade.
+    nonisolated static let followWindow: TimeInterval = 1.2
 
     @ObservationIgnored private let readDisplay: () -> Double?
     @ObservationIgnored private let readKeyboard: () -> Double?
@@ -30,11 +39,19 @@ final class BrightnessService {
     /// The level last reported (or first seen): jitter is measured against it.
     @ObservationIgnored private var baseDisplay: Double?
     @ObservationIgnored private var baseKeyboard: Double?
+    /// The previous reading, to tell a jump from a fade.
+    @ObservationIgnored private var lastDisplay: Double?
+    @ObservationIgnored private var lastKeyboard: Double?
+    @ObservationIgnored private var reportedDisplayAt: Date?
+    @ObservationIgnored private var reportedKeyboardAt: Date?
+    @ObservationIgnored private let now: () -> Date
 
     init(readDisplay: @escaping () -> Double? = SystemBrightness.display,
-         readKeyboard: @escaping () -> Double? = SystemBrightness.keyboard) {
+         readKeyboard: @escaping () -> Double? = SystemBrightness.keyboard,
+         now: @escaping () -> Date = Date.init) {
         self.readDisplay = readDisplay
         self.readKeyboard = readKeyboard
+        self.now = now
     }
 
     var isDisplayAvailable: Bool { readDisplay() != nil }
@@ -46,6 +63,10 @@ final class BrightnessService {
         guard timer == nil else { return }
         baseDisplay = nil
         baseKeyboard = nil
+        lastDisplay = nil
+        lastKeyboard = nil
+        reportedDisplayAt = nil
+        reportedKeyboardAt = nil
         poll() // the baseline: never reported
         let t = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
@@ -62,27 +83,37 @@ final class BrightnessService {
 
     /// One reading of both levels; reports those that moved.
     func poll() {
+        let time = now()
         if let level = readDisplay() {
             displayLevel = level
-            if let moved = Self.moved(level, from: baseDisplay) {
-                baseDisplay = level
-                if moved { onChange?(.display, level) }
+            if Self.track(level, base: &baseDisplay, last: &lastDisplay, reportedAt: &reportedDisplayAt, at: time) {
+                onChange?(.display, level)
             }
         }
         if let level = readKeyboard() {
             keyboardLevel = level
-            if let moved = Self.moved(level, from: baseKeyboard) {
-                baseKeyboard = level
-                if moved { onChange?(.keyboard, level) }
+            if Self.track(level, base: &baseKeyboard, last: &lastKeyboard, reportedAt: &reportedKeyboardAt, at: time) {
+                onChange?(.keyboard, level)
             }
         }
     }
 
-    /// nil: nothing to update (no baseline change); otherwise whether to report.
-    /// The first reading sets the baseline silently.
-    private static func moved(_ level: Double, from base: Double?) -> Bool? {
-        guard let base else { return false }
-        return abs(level - base) > threshold ? true : nil
+    /// Takes one reading; true when it is a deliberate change to report.
+    /// The first reading sets the baseline silently; a slow fade moves the
+    /// baseline silently; a jump (or anything soon after a report) reports.
+    private static func track(_ level: Double, base: inout Double?, last: inout Double?,
+                              reportedAt: inout Date?, at time: Date) -> Bool {
+        defer { last = level }
+        guard let currentBase = base, let previous = last else {
+            base = level
+            return false
+        }
+        guard abs(level - currentBase) > threshold else { return false }
+        let following = reportedAt.map { time.timeIntervalSince($0) < followWindow } ?? false
+        base = level
+        guard following || abs(level - previous) >= jump else { return false }
+        reportedAt = time
+        return true
     }
 
     // MARK: Glyphs

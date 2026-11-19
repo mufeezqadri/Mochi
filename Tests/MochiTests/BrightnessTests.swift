@@ -9,8 +9,10 @@ private final class Script {
     var display: Double?
     var keyboard: Double?
     var events: [(BrightnessService.Kind, Double)] = []
+    var time = Date(timeIntervalSinceReferenceDate: 800_000_000)
     lazy var service: BrightnessService = {
-        let s = BrightnessService(readDisplay: { [unowned self] in display }, readKeyboard: { [unowned self] in keyboard })
+        let s = BrightnessService(readDisplay: { [unowned self] in display }, readKeyboard: { [unowned self] in keyboard },
+                                  now: { [unowned self] in time })
         s.onChange = { [unowned self] kind, level in events.append((kind, level)) }
         return s
     }()
@@ -44,15 +46,51 @@ struct BrightnessServiceTests {
         #expect(s.events[0].1 == 0.6)
     }
 
-    @Test("Slow drift is measured against the last report, so it eventually fires")
-    func drift() {
+    @Test("Auto-brightness fading slowly never pops the peek")
+    func slowFadeIsSilent() {
         let s = Script()
         s.display = 0.5
         s.service.poll()
-        for step in 1...2 {
-            s.display = 0.5 + Double(step) * 0.003
+        // Down to 0.3 over 4 seconds, 0.01 per reading: a fade, not a key.
+        for step in 1...20 {
+            s.time += 0.2
+            s.display = 0.5 - Double(step) * 0.01
             s.service.poll()
         }
+        #expect(s.events.isEmpty)
+        // A key press afterwards still shows, from where the fade left off.
+        s.time += 0.2
+        s.display = 0.3625
+        s.service.poll()
+        #expect(s.events.map(\.1) == [0.3625])
+    }
+
+    @Test("A key press that fades in over a few readings is followed to the end")
+    func followsAKeyPress() {
+        let s = Script()
+        s.display = 0.5
+        s.service.poll()
+        for level in [0.53, 0.555, 0.5625] {   // a 1/16 step animating in
+            s.time += 0.2
+            s.display = level
+            s.service.poll()
+        }
+        #expect(s.events.map(\.1) == [0.53, 0.555, 0.5625])
+        // Long after, a small creep is a fade again: silent.
+        s.time += 5
+        s.display = 0.57
+        s.service.poll()
+        #expect(s.events.count == 3)
+    }
+
+    @Test("The fine ⌥⇧ step (1/64) counts as a key press")
+    func fineStep() {
+        let s = Script()
+        s.keyboard = 0.5
+        s.service.poll()
+        s.time += 0.2
+        s.keyboard = 0.5 + 1.0 / 64
+        s.service.poll()
         #expect(s.events.count == 1)
     }
 
