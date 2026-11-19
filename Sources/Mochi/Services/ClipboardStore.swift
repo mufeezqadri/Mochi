@@ -21,10 +21,12 @@ final class ClipboardStore {
         var isTranscript: Bool = false
         /// For transcripts: the app that was frontmost when it landed (where it was pasted).
         var pastedInto: SourceApp? = nil
+        /// Images only: text Vision found in the picture (nil when none or not yet read).
+        var ocrText: String? = nil
 
         static func == (a: Item, b: Item) -> Bool {
             a.id == b.id && a.pinned == b.pinned && a.date == b.date && a.key == b.key
-                && a.source == b.source && a.isTranscript == b.isTranscript
+                && a.source == b.source && a.isTranscript == b.isTranscript && a.ocrText == b.ocrText
         }
     }
 
@@ -43,6 +45,10 @@ final class ClipboardStore {
         var source: SourceApp?
         var transcript: Bool?
         var pastedInto: SourceApp?
+        // Added with Pin/Search/OCR: only images that are pinned or have text are saved.
+        var key: String?
+        var ocrText: String?
+        var thumbnail: Data?
     }
 
     private(set) var items: [Item] = []
@@ -64,6 +70,11 @@ final class ClipboardStore {
     @ObservationIgnored var onRequestCollapse: (() -> Void)?
     /// The app a "Paste" should land in.
     @ObservationIgnored var pasteTarget: @MainActor () -> NSRunningApplication? = { nil }
+
+    /// Reads the text in an image (off the main thread). Injectable for tests.
+    @ObservationIgnored private let recognizeText: @Sendable (Data) -> String?
+    @ObservationIgnored private var ocrQueue: [(key: String, data: Data)] = []
+    @ObservationIgnored private var ocrRunning = false
 
     @ObservationIgnored private var timer: Timer?
     private(set) var currentInterval: TimeInterval = ClipboardStore.idleInterval
@@ -93,7 +104,9 @@ final class ClipboardStore {
     init(pasteboard: NSPasteboard = .general, defaults: UserDefaults = .standard,
          runningSpeechApps: @escaping @MainActor () -> [RunningSpeechApp] = { [] },
          frontmostApp: @escaping @MainActor () -> SourceApp? = { nil },
-         now: @escaping @MainActor () -> Date = { Date() }) {
+         now: @escaping @MainActor () -> Date = { Date() },
+         recognizeText: @escaping @Sendable (Data) -> String? = { ImageTextRecognizer.recognize(imageData: $0) }) {
+        self.recognizeText = recognizeText
         self.pasteboard = pasteboard
         self.defaults = defaults
         self.runningSpeechApps = runningSpeechApps
@@ -285,8 +298,14 @@ final class ClipboardStore {
         item.isTranscript = transcript
         item.pastedInto = transcript ? who.pastedInto : nil
 
+        var isNewImage = item.kind == .image
+        var insertAt = pinnedCount
         if let idx = items.firstIndex(where: { $0.key == item.key }) {
             item.pinned = items[idx].pinned
+            item.ocrText = items[idx].ocrText
+            if items[idx].kind == .image, items[idx].ocrText != nil { isNewImage = false }
+            // A pinned item keeps its place in the pinned block.
+            if item.pinned { insertAt = idx }
             if items[idx].isTranscript, !item.isTranscript {
                 // Copying a transcript again keeps it a transcript.
                 item.isTranscript = true
@@ -295,9 +314,10 @@ final class ClipboardStore {
             }
             items.remove(at: idx)
         }
-        items.insert(item, at: 0)
+        items.insert(item, at: insertAt)
         trim()
         save()
+        if isNewImage, let data = item.imageData, item.ocrText == nil { enqueueOCR(key: item.key, data: data) }
         if transcript {
             pendingRestore = previousKey.map { ($0, now.addingTimeInterval(8)) }
             onTranscript?(item)
@@ -335,7 +355,7 @@ final class ClipboardStore {
         let item = Item(id: UUID(), kind: Self.isLink(text) ? .link : .text, text: String(text.prefix(10_000)),
                         thumbnail: nil, imageData: nil, pinned: false, date: date, key: key,
                         source: source, isTranscript: true, pastedInto: nil)
-        let index = items.firstIndex { $0.date < date } ?? items.count
+        let index = items.indices.first { !items[$0].pinned && items[$0].date < date } ?? items.count
         items.insert(item, at: index)
         trim()
         guard items.contains(where: { $0.id == item.id }) else { save(); return false }
@@ -381,10 +401,75 @@ final class ClipboardStore {
         return .pasted
     }
 
+    /// Pinned items sit first, in the order they were pinned. Unpinning drops
+    /// the item back among the others by date.
     func togglePin(_ item: Item) {
         guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[i].pinned.toggle()
+        var moved = items.remove(at: i)
+        moved.pinned.toggle()
+        if moved.pinned {
+            items.insert(moved, at: pinnedCount)
+        } else {
+            let at = items.indices.first { !items[$0].pinned && items[$0].date < moved.date } ?? items.count
+            items.insert(moved, at: at)
+        }
         save()
+    }
+
+    private var pinnedCount: Int { items.prefix { $0.pinned }.count }
+
+    // MARK: Text from images
+
+    private func enqueueOCR(key: String, data: Data) {
+        ocrQueue.append((key, data))
+        runNextOCR()
+    }
+
+    /// One image at a time, off the main thread, so the poll never waits on Vision.
+    private func runNextOCR() {
+        guard !ocrRunning, !ocrQueue.isEmpty else { return }
+        ocrRunning = true
+        let job = ocrQueue.removeFirst()
+        let recognize = recognizeText
+        Task { [weak self] in
+            let text = await Task.detached(priority: .utility) { recognize(job.data) }.value
+            guard let self else { return }
+            self.ocrRunning = false
+            let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let trimmed, !trimmed.isEmpty, let i = self.items.firstIndex(where: { $0.key == job.key }) {
+                self.items[i].ocrText = trimmed
+                self.save()
+            }
+            self.runNextOCR()
+        }
+    }
+
+    /// Copies the text found in an image (not a new history item).
+    func copyRecognizedText(_ item: Item) {
+        guard let text = item.ocrText, !text.isEmpty else { return }
+        let pb = pasteboard
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        ignoreChange = pb.changeCount
+        lastChange = pb.changeCount
+        lastPasteboardKey = "t:" + text
+    }
+
+    // MARK: Search
+
+    /// Lowercased with diacritics folded, for forgiving matching.
+    nonisolated static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// Every word of `query` must appear (case- and diacritic-insensitive) in
+    /// the item's text or file names, its source app, or its recognized text.
+    nonisolated static func matches(_ item: Item, query: String) -> Bool {
+        let words = fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return true }
+        let haystack = fold([item.text, item.source?.name, item.pastedInto?.name, item.ocrText]
+            .compactMap { $0 }.joined(separator: "\n"))
+        return words.allSatisfy { haystack.contains($0) }
     }
 
     func delete(_ item: Item) {
@@ -392,6 +477,7 @@ final class ClipboardStore {
         save()
     }
 
+    /// Clear keeps pins.
     func clearUnpinned() {
         items.removeAll { !$0.pinned }
         save()
@@ -425,9 +511,13 @@ final class ClipboardStore {
     // MARK: Persistence (text, links, files)
 
     private func save() {
-        let stored = items.filter { $0.kind != .image }.map {
+        // Images are kept only when pinned or read for text; their picture is
+        // a small thumbnail (the full data is never saved).
+        let stored = items.filter { $0.kind != .image || $0.pinned || $0.ocrText != nil }.map {
             Stored(id: $0.id, kind: $0.kind, text: $0.text, pinned: $0.pinned, date: $0.date,
-                   source: $0.source, transcript: $0.isTranscript ? true : nil, pastedInto: $0.pastedInto)
+                   source: $0.source, transcript: $0.isTranscript ? true : nil, pastedInto: $0.pastedInto,
+                   key: $0.kind == .image ? $0.key : nil, ocrText: $0.ocrText,
+                   thumbnail: $0.kind == .image ? $0.thumbnail.flatMap(Self.pngData) : nil)
         }
         if let data = try? JSONEncoder().encode(stored) {
             defaults.set(data, forKey: Self.defaultsKey)
@@ -437,11 +527,19 @@ final class ClipboardStore {
     private func load() {
         guard let data = defaults.data(forKey: Self.defaultsKey),
               let stored = try? JSONDecoder().decode([Stored].self, from: data) else { return }
-        items = stored.map {
+        let loaded = stored.map {
             let prefix = $0.kind == .file ? "f:" : "t:"
-            return Item(id: $0.id, kind: $0.kind, text: $0.text, thumbnail: nil, imageData: nil,
-                        pinned: $0.pinned, date: $0.date, key: prefix + $0.text,
-                        source: $0.source, isTranscript: $0.transcript ?? false, pastedInto: $0.pastedInto)
+            return Item(id: $0.id, kind: $0.kind, text: $0.text, thumbnail: $0.thumbnail.flatMap { NSImage(data: $0) },
+                        imageData: nil, pinned: $0.pinned, date: $0.date, key: $0.key ?? (prefix + $0.text),
+                        source: $0.source, isTranscript: $0.transcript ?? false, pastedInto: $0.pastedInto,
+                        ocrText: $0.ocrText)
         }
+        // Pinned first (stable), whatever order an older save had.
+        items = loaded.filter(\.pinned) + loaded.filter { !$0.pinned }
+    }
+
+    private static func pngData(_ image: NSImage) -> Data? {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
     }
 }

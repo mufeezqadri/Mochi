@@ -160,6 +160,31 @@ final class WidgetFitTests {
         }
     }
 
+    /// The clipboard with a pin (the Pinned chip) and with the search field
+    /// open, at every size it can have, and in the half tile Shelf & Clipboard gives it.
+    @Test func clipboardFitsWithPinnedChipAndSearchOpen() throws {
+        for text in ["First clip", "https://example.com/a/long/link", "A third clip that runs on for a while"] {
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            model.clipboard.poll()
+        }
+        model.clipboard.togglePin(try #require(model.clipboard.items.first))
+        for size in WidgetKind.clipboard.sizes {
+            expectFits(widget(.clipboard, size), in: size, "pinned clipboard \(size)")
+            let open = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: size == .full, startsSearching: true)
+            expectFits(open, in: size, "clipboard with search \(size)")
+            let pinned = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: size == .full,
+                                       startsSearching: true, startsFilter: .pinned)
+            expectFits(pinned, in: size, "pinned filter with search \(size)")
+        }
+        for size in WidgetKind.shelfAndClipboard.sizes {
+            let half = (cell(size).width - Theme.grid) / 2
+            let view = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true,
+                                     startsSearching: true).frame(width: half)
+            expectFits(view, in: size, "half-tile clipboard with search \(size)")
+        }
+    }
+
     /// Shelf & Clipboard at every size, with each pane of the Large switch,
     /// empty and then holding files and clips.
     @Test func shelfAndClipboardFits() throws {

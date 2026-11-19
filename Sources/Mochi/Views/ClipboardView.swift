@@ -7,8 +7,24 @@ struct ClipboardView: View {
     var showsHero = true
     /// Inside Shelf & Clipboard: a smaller empty state that fits half a tile.
     var compact = false
+    /// Asks the panel to take keyboard focus (for the search field).
+    var requestKeyboard: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filter: ClipFilter = .all
+    @State private var searching: Bool
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    init(store: ClipboardStore, accent: Accent, showsHero: Bool = true, compact: Bool = false,
+         requestKeyboard: (() -> Void)? = nil, startsSearching: Bool = false, startsFilter: ClipFilter = .all) {
+        self.store = store
+        self.accent = accent
+        self.showsHero = showsHero
+        self.compact = compact
+        self.requestKeyboard = requestKeyboard
+        _searching = State(initialValue: startsSearching)
+        _filter = State(initialValue: startsFilter)
+    }
 
     var body: some View {
         let hero = heroItem
@@ -42,34 +58,44 @@ struct ClipboardView: View {
             // An app filter whose last clip went away falls back to All.
             if case .app(let key) = filter, !keys.contains(key) { filter = .all }
         }
+        .onChange(of: store.items.contains(where: \.pinned)) { _, any in
+            if !any, filter == .pinned { filter = .all }
+        }
     }
 
     // MARK: Pieces
 
     /// The newest transcript of the last day, unless an app filter hides its app.
     private var heroItem: ClipboardStore.Item? {
-        guard showsHero, let latest = store.latestTranscript() else { return nil }
+        guard showsHero, !isSearching, let latest = store.latestTranscript() else { return nil }
         if case .app(let key) = filter, latest.source?.key != key { return nil }
         return latest
     }
+
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private func visible(excluding heroID: UUID?) -> [ClipboardStore.Item] {
         store.items.filter { item in
             guard item.id != heroID else { return false }
             switch filter {
-            case .all: return true
-            case .transcripts: return item.isTranscript
-            case .app(let key): return item.source?.key == key
+            case .all: break
+            case .pinned: if !item.pinned { return false }
+            case .transcripts: if !item.isTranscript { return false }
+            case .app(let key): if item.source?.key != key { return false }
             }
+            return ClipboardStore.matches(item, query: query)
         }
     }
 
     @ViewBuilder private func clips(excluding heroID: UUID?) -> some View {
         let shown = visible(excluding: heroID)
         if shown.isEmpty {
-            Text(filter == .transcripts ? "No other transcripts yet" : "Nothing else here yet")
+            Text(isSearching ? "No matches for “\(query.trimmingCharacters(in: .whitespaces))”"
+                 : filter == .transcripts ? "No other transcripts yet" : "Nothing else here yet")
                 .font(Theme.caption)
                 .foregroundStyle(Theme.textTertiary)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .card(accent: accent)
                 .transition(.opacity)
@@ -95,6 +121,10 @@ struct ClipboardView: View {
                     FilterChip(title: "All", count: store.items.count, selected: filter == .all, accent: accent) {
                         filter = .all
                     }
+                    if store.items.contains(where: \.pinned) {
+                        FilterChip(title: "Pinned", symbol: "pin.fill", selected: filter == .pinned,
+                                   accent: accent) { filter = .pinned }
+                    }
                     if store.items.contains(where: \.isTranscript) {
                         FilterChip(title: "Transcripts", symbol: "waveform", selected: filter == .transcripts,
                                    accent: accent) { filter = .transcripts }
@@ -111,6 +141,7 @@ struct ClipboardView: View {
                                        .init(color: .clear, location: 1)],
                                startPoint: .leading, endPoint: .trailing)
             )
+            searchControl
             if store.items.contains(where: { !$0.pinned }) {
                 Button { Theme.Motion.animate(Theme.Motion.settle) { store.clearUnpinned() } } label: {
                     Text("Clear")
@@ -119,14 +150,65 @@ struct ClipboardView: View {
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
                 .transition(.opacity)
+                .help("Clear unpinned")
                 .accessibilityLabel("Clear unpinned clipboard items")
             }
         }
     }
+
+    /// A magnifier that opens into a small field (so the chips keep fitting).
+    /// Esc closes and clears; ⌘F opens it while the panel has the keyboard.
+    @ViewBuilder private var searchControl: some View {
+        if searching {
+            HStack(spacing: 4) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: Theme.buttonIconSize, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                TextField("Search", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text)
+                    .focused($searchFocused)
+                    .onExitCommand(perform: closeSearch)
+                    .accessibilityLabel("Search clipboard")
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 120, height: 20)
+            .background(Capsule(style: .continuous).fill(accent.hover)
+                .overlay(Capsule(style: .continuous).strokeBorder(searchFocused ? accent.accent : Theme.hairline, lineWidth: 1)))
+            .transition(.opacity)
+            .onAppear { focusSearch() }
+        } else {
+            Button(action: openSearch) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: Theme.buttonIconSize, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 7, bottom: 3, trailing: 7)))
+            .keyboardShortcut("f", modifiers: .command)
+            .help("Search clipboard (⌘F)")
+            .accessibilityLabel("Search clipboard")
+        }
+    }
+
+    private func openSearch() {
+        Theme.Motion.animate(Theme.Motion.ripple) { searching = true }
+    }
+
+    private func focusSearch() {
+        requestKeyboard?()
+        Task { @MainActor in searchFocused = true }
+    }
+
+    private func closeSearch() {
+        query = ""
+        searchFocused = false
+        Theme.Motion.animate(Theme.Motion.ripple) { searching = false }
+    }
 }
 
 enum ClipFilter: Hashable {
-    case all, transcripts, app(String)
+    case all, pinned, transcripts, app(String)
 }
 
 // MARK: - Filter chip
@@ -423,6 +505,12 @@ private struct ClipChip: View {
                         Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(accent.accentText)
                     }
+                    if item.kind == .image, item.ocrText != nil {
+                        Text("Aa").font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(accent.accentText)
+                            .help("Has text you can copy")
+                            .accessibilityLabel("Contains text")
+                    }
                     if item.pinned {
                         Image(systemName: "pin.fill").font(.system(size: 9))
                             .foregroundStyle(accent.accentText)
@@ -446,11 +534,14 @@ private struct ClipChip: View {
             if item.kind == .text || item.kind == .link {
                 Button("Paste") { _ = store.paste(item) }
             }
+            if item.kind == .image, item.ocrText != nil {
+                Button("Copy Text") { store.copyRecognizedText(item) }
+            }
             Button(item.pinned ? "Unpin" : "Pin") { store.togglePin(item) }
             Button("Delete", role: .destructive) { store.delete(item) }
         }
         .help(item.source.map { "From \($0.name)" } ?? "")
-        .accessibilityLabel("\(label): \(item.text.prefix(80))")
+        .accessibilityLabel("\(label): \(item.text.prefix(80))\(item.pinned ? ", pinned" : "")")
         .accessibilityHint("Copies this item again")
     }
 
