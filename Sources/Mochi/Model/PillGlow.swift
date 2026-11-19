@@ -35,7 +35,7 @@ enum PillGlow: Equatable {
         case .listening(let level):
             reduceMotion
                 ? Look(opacity: 0.55, radius: 14, travels: false, shimmers: false)
-                : Look(opacity: 0.35 + 0.45 * level, radius: 10 + 10 * level, travels: false, shimmers: false)
+                : Look(opacity: 0.35 + 0.45 * level, radius: 8 + 8 * level, travels: false, shimmers: false)
         case .thinking:
             reduceMotion
                 ? Look(opacity: 0.4, radius: 14, travels: false, shimmers: false)

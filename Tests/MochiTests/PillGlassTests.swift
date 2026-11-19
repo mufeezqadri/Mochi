@@ -98,6 +98,11 @@ struct PillLayoutTests {
         #expect(PillMetrics.margin.leading == PillMetrics.margin.trailing)
         // Leaner than the tilted pill's 34pt sides.
         #expect(PillMetrics.margin.leading <= 40)
+        // The widest state glow fades out before the window's edge (about two radii).
+        let glows: [PillGlow] = [.listening(level: 1), .thinking, .answering]
+        let widest = glows.map { $0.look(reduceMotion: false).radius }.max()!
+        #expect(PillMetrics.margin.top >= widest * 2)
+        #expect(PillMetrics.margin.leading >= widest * 2)
     }
 
     @Test func draggingLiftsThePillAndLettingGoSettlesIt() {

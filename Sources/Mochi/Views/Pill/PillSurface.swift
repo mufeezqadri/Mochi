@@ -34,6 +34,13 @@ enum PillMetrics {
     static func cornerRadius(forHeight height: CGFloat) -> CGFloat {
         min(height / 2, maxCornerRadius)
     }
+
+    /// The glass's outline. Circular corners: at full radius that's a true
+    /// capsule (a continuous-cornered one squares off its ends, and its
+    /// stroke drew a stray line down the edge of the frame).
+    static func shape(cornerRadius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
+    }
 }
 
 /// The glass's layers and ink. Over the system material (which blurs what's
@@ -140,10 +147,10 @@ struct GlassSurface: View {
     @Environment(\.pillMaterial) private var material
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shape = PillMetrics.shape(cornerRadius: cornerRadius)
         let firm = contrast == .increased
         ZStack {
-            OutsideShadow(shape: shape, lift: lift, scale: style.shadowScale)
+            OutsideShadow(cornerRadius: cornerRadius, lift: lift, scale: style.shadowScale)
             if reduceTransparency {
                 shape.fill(PillGlass.tintColor)
             } else {
@@ -169,18 +176,31 @@ struct GlassSurface: View {
 }
 
 /// The shadow under the glass, with the glass's own area cut out of it.
-private struct OutsideShadow<S: Shape>: View {
-    var shape: S
+private struct OutsideShadow: View {
+    var cornerRadius: CGFloat
     var lift: PillLift
     var scale: CGFloat
 
     var body: some View {
-        ZStack {
-            shape.fill(Theme.shadowInk)
-                .shadow(color: Theme.shadowInk.opacity(lift.shadowOpacity), radius: lift.shadowRadius * scale, y: lift.shadowY * scale)
-            shape.fill(.black).blendMode(.destinationOut)
-        }
-        .compositingGroup()
+        PillMetrics.shape(cornerRadius: cornerRadius)
+            .fill(Theme.shadowInk)
+            .shadow(color: Theme.shadowInk.opacity(lift.shadowOpacity), radius: lift.shadowRadius * scale, y: lift.shadowY * scale)
+            .mask { OutsideOf(cornerRadius: cornerRadius).fill(style: FillStyle(eoFill: true)) }
+    }
+}
+
+/// Everything around a rounded rectangle (out to `reach`), but not inside
+/// it: a mask for light that should only fall outside the glass. (A
+/// destination-out cut-out isn't reliably confined to its group, and could
+/// punch through whatever is behind.)
+struct OutsideOf: Shape {
+    var cornerRadius: CGFloat
+    var reach: CGFloat = 120
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -reach, dy: -reach))
+        path.addPath(PillMetrics.shape(cornerRadius: cornerRadius).path(in: rect))
+        return path
     }
 }
 
@@ -215,15 +235,15 @@ private struct SystemGlass: NSViewRepresentable {
         }
     }
 
-    /// The continuous corner reaches about 1.53 radii along each edge.
-    private static func cap(_ radius: CGFloat) -> CGFloat { (radius * 1.53).rounded(.up) }
+    /// The corners fit inside a radius of each edge.
+    private static func cap(_ radius: CGFloat) -> CGFloat { radius.rounded(.up) + 1 }
 
     /// A stretchable rounded-rectangle mask with the same corners as the tint.
     private static func mask(cornerRadius: CGFloat) -> NSImage {
         let cap = cap(cornerRadius)
         let side = cap * 2 + 1
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            let path = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: rect).cgPath
+            let path = PillMetrics.shape(cornerRadius: cornerRadius).path(in: rect).cgPath
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.addPath(path)
             context.setFillColor(NSColor.black.cgColor)
