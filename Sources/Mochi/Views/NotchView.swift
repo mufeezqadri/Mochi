@@ -503,6 +503,8 @@ struct CollapsedView: View {
             DevicePeekGlyph(symbolName: symbol, connected: connected, accent: model.accent)
         case .download:
             DownloadPeekGlyph(accent: model.accent)
+        case .screenshot(let url):
+            ScreenshotPeekGlyph(url: url, accent: model.accent)
         case .transcript(let app, let bundleID, _):
             TranscriptPeekGlyph(source: SourceApp(bundleID: bundleID, name: app), accent: model.accent)
         case .meeting:
@@ -545,6 +547,8 @@ struct CollapsedView: View {
             DevicePeekName(name: name, connected: connected, battery: battery, accent: model.accent)
         case .download(let url):
             DownloadPeekName(url: url)
+        case .screenshot(let url):
+            ScreenshotPeekName(url: url, accent: model.accent)
         case .transcript(let app, _, let text):
             TranscriptPeekText(app: app, text: text, accent: model.accent)
         case .meeting(let title, let minutes, _, _):

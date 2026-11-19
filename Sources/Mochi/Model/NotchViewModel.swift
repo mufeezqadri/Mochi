@@ -27,6 +27,8 @@ final class NotchViewModel {
         case keyboardBacklight(level: Double)
         case device(name: String, symbol: String, connected: Bool, battery: BluetoothBattery? = nil)
         case download(URL)
+        /// A new screenshot or screen recording file.
+        case screenshot(URL)
         case transcript(app: String, bundleID: String?, text: String)
         /// A call is about to start (`minutes` 0 = now): one click joins.
         case meeting(title: String, minutes: Int, link: MeetingLink, id: String)
@@ -41,6 +43,7 @@ final class NotchViewModel {
             case .device: 60
             case .transcript: 55
             case .download: 50
+            case .screenshot: 45
             case .trackChange: 40
             case .volume, .brightness, .keyboardBacklight: 30
             case .recording: 25
@@ -57,6 +60,7 @@ final class NotchViewModel {
             case .charging: 3
             case .timerDone: 3.5
             case .meeting: 6
+            case .screenshot: 4
             case .transcript: 3
             default: 2.5
             }
@@ -70,13 +74,21 @@ final class NotchViewModel {
             }
         }
 
+        /// Peeks a click on the collapsed island acts on.
+        var isClickable: Bool {
+            switch self {
+            case .meeting, .screenshot: true
+            default: false
+            }
+        }
+
         /// Same kind, ignoring payload (a volume peek may replace a volume peek).
         func isSameKind(as other: Activity) -> Bool {
             switch (self, other) {
             case (.media, .media), (.timer, .timer), (.recording, .recording), (.trackChange, .trackChange),
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
                  (.volume, .volume), (.brightness, .brightness), (.keyboardBacklight, .keyboardBacklight),
-                 (.device, .device), (.download, .download),
+                 (.device, .device), (.download, .download), (.screenshot, .screenshot),
                  (.transcript, .transcript), (.meeting, .meeting):
                 true
             default:
@@ -100,6 +112,7 @@ final class NotchViewModel {
             case .keyboardBacklight: "keyboard"
             case .device: "device"
             case .download: "download"
+            case .screenshot: "screenshot"
             case .transcript: "transcript"
             case .meeting: "meeting"
             }
@@ -143,6 +156,7 @@ final class NotchViewModel {
     let brightness = BrightnessService()
     let bluetooth = BluetoothService()
     let downloads = DownloadsWatcher()
+    let screenshots = ScreenshotWatcher()
     /// Screen recording (setup, capture, the finished movie).
     let recorder: RecorderModel
     /// The user's pages, in header order.
@@ -153,6 +167,8 @@ final class NotchViewModel {
     let transcriptHistory: TranscriptHistory
     /// Set by the window controller: closes the panel (before a Paste lands).
     @ObservationIgnored var onRequestCollapse: (() -> Void)?
+    /// Set by the window controller: opens the panel (a click on a screenshot peek).
+    @ObservationIgnored var onRequestExpand: (() -> Void)?
     /// Set by the app: the Ask AI widget summons the AI pill.
     @ObservationIgnored var onAskAI: (() -> Void)?
     /// The AI pill's shortcut as text, shown on the Ask AI widget.
@@ -197,6 +213,15 @@ final class NotchViewModel {
         }
     }
 
+    /// A thumbnail peek when a screenshot or recording is saved.
+    var screenshotPeeks: Bool {
+        didSet { defaults.set(screenshotPeeks, forKey: Keys.screenshots); updateScreenshotWatcher() }
+    }
+    /// New screenshots also land on the Shelf (as references, never copies).
+    var screenshotsToShelf: Bool {
+        didSet { defaults.set(screenshotsToShelf, forKey: Keys.screenshotsShelf); updateScreenshotWatcher() }
+    }
+
     /// A Join peek shortly before calls that carry a video link.
     var meetingPeeks: Bool {
         didSet { defaults.set(meetingPeeks, forKey: Keys.meetings) }
@@ -204,6 +229,8 @@ final class NotchViewModel {
 
     private enum Keys {
         static let meetings = "notch.peek.meetings"
+        static let screenshots = "notch.peek.screenshots"
+        static let screenshotsShelf = "notch.screenshots.shelf"
         static let brightness = "notch.peek.brightness"
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
@@ -245,6 +272,8 @@ final class NotchViewModel {
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
         headerBattery = HeaderBatteryMode.load(from: defaults)
         meetingPeeks = defaults.object(forKey: Keys.meetings) as? Bool ?? true
+        screenshotPeeks = defaults.object(forKey: Keys.screenshots) as? Bool ?? true
+        screenshotsToShelf = defaults.object(forKey: Keys.screenshotsShelf) as? Bool ?? true
         brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
@@ -308,6 +337,8 @@ final class NotchViewModel {
         if brightnessPeeks { brightness.start() }
         if bluetoothPeeks { bluetooth.start() }
         if downloadPeeks { downloads.start() }
+        updateScreenshotWatcher()
+        screenshots.onScreenshot = { [weak self] url in self?.screenshotTaken(url) }
 
         battery.onPluggedIn = { [weak self] in
             guard let self else { return }
@@ -388,7 +419,7 @@ final class NotchViewModel {
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)
-        case .trackChange, .device, .download, .meeting: max(wingWidth, 92)
+        case .trackChange, .device, .download, .meeting, .screenshot: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }
     }
@@ -463,6 +494,38 @@ final class NotchViewModel {
         pulseTask?.cancel()
         Theme.Motion.animate(Theme.Motion.settle) { transientActivity = nil }
         return true
+    }
+
+    /// The collapsed island was clicked (see `NotchController`): acts on the
+    /// peek it shows. A meeting joins the call; a screenshot opens the Shelf.
+    /// False when the peek has no click action.
+    @discardableResult
+    func handleCollapsedClick() -> Bool {
+        switch transientActivity {
+        case .meeting?:
+            return joinShownMeeting()
+        case .screenshot?:
+            pulseTask?.cancel()
+            Theme.Motion.animate(Theme.Motion.settle) { transientActivity = nil }
+            selectShelf()
+            onRequestExpand?()
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: Screenshots
+
+    /// Only watches while a screenshot setting needs it.
+    private func updateScreenshotWatcher() {
+        screenshotPeeks || screenshotsToShelf ? screenshots.start() : screenshots.stop()
+    }
+
+    /// A screenshot or recording was saved: park it on the Shelf and/or peek.
+    func screenshotTaken(_ url: URL) {
+        if screenshotsToShelf { shelf.add([url]) }
+        if screenshotPeeks { pulse(.screenshot(url)) }
     }
 
     // MARK: Bluetooth battery
