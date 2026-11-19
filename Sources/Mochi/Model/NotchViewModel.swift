@@ -211,8 +211,9 @@ final class NotchViewModel {
         battery.hasBattery && headerBattery.isVisible(level: battery.level, charging: battery.isPluggedIn)
     }
 
-    /// The closed notch shows the song's name beside the playing bars
-    /// (not just the artwork), gliding when it's too long to fit.
+    /// Optionally, the closed notch keeps the song's name beside the playing
+    /// bars. Off by default: the notch stays small while music plays, and
+    /// the whole name shows once, across the notch, when a song starts.
     var showsSongName: Bool {
         didSet { defaults.set(showsSongName, forKey: Keys.songName) }
     }
@@ -292,7 +293,7 @@ final class NotchViewModel {
         screenshotPeeks = defaults.object(forKey: Keys.screenshots) as? Bool ?? true
         screenshotsToShelf = defaults.object(forKey: Keys.screenshotsShelf) as? Bool ?? true
         brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
-        showsSongName = defaults.object(forKey: Keys.songName) as? Bool ?? true
+        showsSongName = defaults.object(forKey: Keys.songName) as? Bool ?? false
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in

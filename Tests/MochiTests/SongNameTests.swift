@@ -29,8 +29,12 @@ import Testing
     @Test func wideWingsWithASongAndTheSettingOn() {
         let scratch = ScratchDefaults(); defer { scratch.tearDown() }
         let m = model(scratch)
-        #expect(m.showsSongName)
-        #expect(m.wingWidth(for: .media) == m.wingWidth)          // nothing playing yet
+        #expect(!m.showsSongName)                                   // small by default
+        m.nowPlaying.backend = .universal
+        m.nowPlaying.apply(remoteUpdate(title: "Chalo", playing: true))
+        #expect(m.wingWidth(for: .media) == m.wingWidth)          // playing, still small
+        m.showsSongName = true
+        m.nowPlaying.apply(remoteUpdate(title: "Other", playing: true))
         m.nowPlaying.backend = .universal
         m.nowPlaying.apply(remoteUpdate(title: "Samar Jafri | All Trending Songs | Chalo Na", playing: true))
         #expect(m.wingWidth(for: .media) == NotchViewModel.songWingWidth)
@@ -40,13 +44,14 @@ import Testing
 
     @Test func settingPersists() {
         let scratch = ScratchDefaults(); defer { scratch.tearDown() }
-        model(scratch).showsSongName = false
-        #expect(model(scratch).showsSongName == false)
+        model(scratch).showsSongName = true
+        #expect(model(scratch).showsSongName == true)
     }
 
     @Test func songNameIsDrawnInTheClosedNotch() throws {
         let scratch = ScratchDefaults(); defer { scratch.tearDown() }
         let m = model(scratch)
+        m.showsSongName = true
         m.nowPlaying.backend = .universal
         m.nowPlaying.apply(remoteUpdate(title: "Chalo", playing: true))
         let lit = { () throws -> Int in
