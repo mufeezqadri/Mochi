@@ -457,8 +457,13 @@ final class NotchViewModel {
 
     /// Top corner radius of the open panel.
     static let expandedTopRadius: CGFloat = 20
+    /// Top corner radius (the ears) of the closed island.
+    static let collapsedTopRadius: CGFloat = 8
 
-    var topRadius: CGFloat { isExpanded ? Self.expandedTopRadius : 8 }
+    var topRadius: CGFloat { isExpanded ? Self.expandedTopRadius : Self.collapsedTopRadius }
+
+    /// Inset of the closed island's wings from its side edges: the ears.
+    var wingEdgeInset: CGFloat { Self.collapsedTopRadius }
     var bottomRadius: CGFloat {
         if isFloatingIsland { return isExpanded ? 30 : notchSize.height / 2 }
         return isExpanded ? 30 : 13
@@ -514,6 +519,23 @@ final class NotchViewModel {
         case .device, .download, .meeting, .screenshot, .mochi: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }
+    }
+
+    /// Wings wider than the base slot hug the island's outer edge instead
+    /// of centring their content.
+    func hasWideWings(_ activity: Activity) -> Bool {
+        wingWidth(for: activity) > wingWidth + 4
+    }
+
+    /// Where the album artwork rests in the closed island (island
+    /// coordinates): in the leading wing, centred in a compact wing or
+    /// `NotchLayout.wideWingInset` in from a wide one's edge, and centred
+    /// in the island's height. The wing's own layout leaves this room.
+    func wingArtworkFrame(for activity: Activity) -> CGRect {
+        let side = NotchLayout.wingArtworkSide(notchHeight: notchSize.height)
+        let width = wingWidth(for: activity)
+        let x = wingEdgeInset + (hasWideWings(activity) ? NotchLayout.wideWingInset : (width - side) / 2)
+        return CGRect(x: x, y: (notchSize.height - side) / 2, width: side, height: side)
     }
 
     var collapsedSize: CGSize {

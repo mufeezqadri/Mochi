@@ -1,33 +1,6 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Shared namespace
-
-private struct NotchNamespaceKey: EnvironmentKey {
-    static var defaultValue: Namespace.ID? { nil }
-}
-
-extension EnvironmentValues {
-    /// The root namespace for morphs that cross states (wing artwork ↔ card
-    /// artwork). Use with `matchedGeometryEffect(id: "artwork", in:)`.
-    var notchNamespace: Namespace.ID? {
-        get { self[NotchNamespaceKey.self] }
-        set { self[NotchNamespaceKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// `matchedGeometryEffect` when a namespace is available, otherwise a no-op.
-    @ViewBuilder
-    func matchedIfAvailable(id: String, in namespace: Namespace.ID?, isSource: Bool = true) -> some View {
-        if let namespace {
-            matchedGeometryEffect(id: id, in: namespace, isSource: isSource)
-        } else {
-            self
-        }
-    }
-}
-
 // MARK: - Layout
 
 /// The open panel's grid, shared by the root (which places the travelling
@@ -54,6 +27,9 @@ enum NotchLayout {
     static func wingArtworkRadius(side: CGFloat) -> CGFloat {
         wingArtworkRadius * side / wingArtworkSide
     }
+    /// In a wing wider than its square slot, content hugs the island's outer
+    /// edge, this far in from the corner.
+    static let wideWingInset: CGFloat = 6
     /// How far pages (and the artwork riding with them) drift on a page change.
     static let pageDrift: CGFloat = 28
     /// Extra height of the open panel in edit mode: the tray (gallery or
@@ -62,7 +38,8 @@ enum NotchLayout {
     static let trayGap: CGFloat = 10
 }
 
-/// Where the one travelling artwork currently rests.
+/// Where the one travelling artwork currently rests (its identity under
+/// Reduce Motion, where it cross-fades between the two).
 private enum ArtworkSlot: String {
     case wing = "wing.artwork"
     case card = "card.artwork"
@@ -73,7 +50,6 @@ private enum ArtworkSlot: String {
 /// Root view: the animated notch silhouette plus whichever content fits its state.
 struct NotchView: View {
     let model: NotchViewModel
-    @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -161,7 +137,7 @@ struct NotchView: View {
                     .zIndex(1)
             } else if let activity = model.activity {
                 CollapsedView(model: model, activity: activity)
-                    .padding(.horizontal, model.topRadius)
+                    .padding(.horizontal, model.wingEdgeInset)
                     .transition(.asymmetric(
                         insertion: reduceMotion ? .opacity : .liquid(blur: 4, scale: 0.96, anchor: .top, offsetY: 0),
                         removal: .liquidExit(reduceMotion: reduceMotion)
@@ -169,37 +145,37 @@ struct NotchView: View {
                     .zIndex(1)
             }
         }
-        // Where the artwork rests on the Now Playing card. Always laid out (it
-        // is empty, and an overlay never disturbs the silhouette's layout) so
-        // the travelling artwork has a destination the instant the panel opens.
+        // Signature move: one artwork, two resting places, the left wing and
+        // the Home card. It is laid out in the island's own frame from the
+        // same numbers as its resting place, so it rides inside the notch on
+        // every frame of a resize and flows between the two on the
+        // silhouette's spring. Under Reduce Motion it cross-fades instead.
         .overlay(alignment: .topLeading) {
-            let slot = cardArtworkOrigin()
-            Color.clear
-                .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
-                .matchedGeometryEffect(id: ArtworkSlot.card.rawValue, in: space)
-                .padding(.leading, slot.x)
-                .padding(.top, slot.y)
-                .allowsHitTesting(false)
-        }
-        // Signature move: one artwork, two resting places. It flows from the
-        // wing to the Home card and back on the same spring as the silhouette.
-        // Under Reduce Motion it cross-fades between them instead.
-        .overlay {
-            if let slot = artworkSlot {
-                let onArtworkPage = open && page == artworkPage?.id
-                let onHome = !open || onArtworkPage
-                TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open,
-                                  wingRadius: NotchLayout.wingArtworkRadius(side: NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)))
-                    .modifier(LiquidEffect(
-                        progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
-                        offsetX: reduceMotion ? 0 : artworkDrift
-                    ))
-                    .matchedGeometryEffect(id: slot.rawValue, in: space, isSource: false)
-                    .id(reduceMotion ? slot.rawValue : "artwork")
-                    .transition(reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.7, anchor: .center, offsetY: 0))
-                    .allowsHitTesting(onArtworkPage)
-                    .accessibilityHidden(!onArtworkPage)
+            let frame = artworkFrame
+            ZStack {
+                if let slot = artworkSlot {
+                    let onArtworkPage = open && page == artworkPage?.id
+                    let onHome = !open || onArtworkPage
+                    TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open,
+                                      wingRadius: NotchLayout.wingArtworkRadius(side: NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)))
+                        .modifier(LiquidEffect(
+                            progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
+                            offsetX: reduceMotion ? 0 : artworkDrift
+                        ))
+                        .id(reduceMotion ? slot.rawValue : "artwork")
+                        .transition(reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.7, anchor: .center, offsetY: 0))
+                        .allowsHitTesting(onArtworkPage)
+                        .accessibilityHidden(!onArtworkPage)
+                }
             }
+            .frame(width: frame.width, height: frame.height)
+            // The resting place is always laid out, and its frame animates
+            // as one piece with the silhouette; an artwork arriving mid-resize
+            // (music starting) lands in it, not at the end state's spot
+            // (which the growing island's ear would sweep across).
+            .geometryGroup()
+            .padding(.leading, frame.minX)
+            .padding(.top, frame.minY)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
@@ -216,7 +192,6 @@ struct NotchView: View {
             y: Theme.PanelShadow.contact.y
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.notchNamespace, space)
         .environment(\.colorScheme, .dark)
         // Reduce Motion: whatever spring asked for this change, answer with a
         // short fade instead.
@@ -272,6 +247,20 @@ struct NotchView: View {
         }
     }
 
+    /// Where the artwork is laid out (island coordinates): on the Home card
+    /// while open, else in the left wing. While a peek has the wings, it
+    /// stays (fading) where the music's wing keeps it.
+    private var artworkFrame: CGRect {
+        if model.isExpanded {
+            let origin = cardArtworkOrigin()
+            return CGRect(origin: origin, size: CGSize(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide))
+        }
+        if let activity = model.activity, case .trackChange = activity, !model.showsTrackBanner {
+            return model.wingArtworkFrame(for: activity)
+        }
+        return model.wingArtworkFrame(for: .media)
+    }
+
     /// Swaps the visible page with a sense of direction.
     private func turnPage(from old: Page.ID, to new: Page.ID) {
         var still = Transaction()
@@ -319,7 +308,8 @@ struct NotchView: View {
 // MARK: - Travelling artwork
 
 /// The now-playing artwork. One instance lives at the root and is sized by
-/// whichever slot it is matched to (20pt in the wing, 88pt on the Home card).
+/// the resting place the root lays it out in (12–20pt in the wing, 88pt on
+/// the Home card).
 private struct TravellingArtwork: View {
     let nowPlaying: NowPlayingService
     let accent: Accent
@@ -415,23 +405,23 @@ struct ArtworkFace: View {
 struct CollapsedView: View {
     let model: NotchViewModel
     let activity: NotchViewModel.Activity
-    @Environment(\.notchNamespace) private var space
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let width = model.wingWidth(for: activity)
-        let wide = width > model.wingWidth + 4
+        let wide = model.hasWideWings(activity)
+        let inset = wide ? NotchLayout.wideWingInset : 0
         Group {
             if case .trackChange = activity, !model.hasHardwareNotch {
                 trackBanner
             } else {
                 HStack(spacing: 0) {
                     leading
-                        .padding(.leading, wide ? 6 : 0)
+                        .padding(.leading, inset)
                         .frame(width: width, height: model.notchSize.height, alignment: wide ? .leading : .center)
                     Spacer(minLength: 0)
                     trailing
-                        .padding(.trailing, wide ? 6 : 0)
+                        .padding(.trailing, inset)
                         .frame(width: width, height: model.notchSize.height, alignment: wide ? .trailing : .center)
                 }
             }
@@ -442,18 +432,6 @@ struct CollapsedView: View {
             insertion: reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.9, anchor: .center, offsetY: 0),
             removal: .liquidExit(reduceMotion: reduceMotion)
         ))
-        // The artwork's resting place in the left wing. It sits outside the
-        // per-activity identity above so media ↔ track-change never has two.
-        .overlay(alignment: .leading) {
-            if showsArtwork {
-                let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
-                Color.clear
-                    .frame(width: side, height: side)
-                    .matchedIfAvailable(id: ArtworkSlot.wing.rawValue, in: space)
-                    .padding(.leading, wide ? 6 : (width - side) / 2)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     /// A new song on a drawn notch: its name fills the notch at its usual
@@ -469,20 +447,13 @@ struct CollapsedView: View {
             .accessibilityLabel("Now playing: \(model.trackBannerText)")
     }
 
-    private var showsArtwork: Bool {
-        switch activity {
-        case .media: true
-        case .trackChange: !model.showsTrackBanner
-        default: false
-        }
-    }
-
     // MARK: Leading
 
     @ViewBuilder private var leading: some View {
         switch activity {
         case .media, .trackChange:
-            // The travelling artwork (root) rests here; see the overlay above.
+            // Room for the artwork, which the root lays out at the same
+            // place (`NotchViewModel.wingArtworkFrame(for:)`).
             let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
             Color.clear.frame(width: side, height: side)
         case .timer:
