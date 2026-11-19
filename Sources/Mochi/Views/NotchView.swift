@@ -429,6 +429,7 @@ struct CollapsedView: View {
                 .frame(width: width, height: model.notchSize.height, alignment: wide ? .trailing : .center)
         }
         .id(activity.kindID)
+        .environment(\.wingHeight, model.notchSize.height)
         .transition(.asymmetric(
             insertion: reduceMotion ? .opacity : .liquid(blur: 6, scale: 0.9, anchor: .center, offsetY: 0),
             removal: .liquidExit(reduceMotion: reduceMotion)
@@ -560,6 +561,7 @@ struct CollapsedView: View {
 private struct TrackPeekTitle: View {
     let track: TrackInfo?
     let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
@@ -571,7 +573,7 @@ private struct TrackPeekTitle: View {
                 gap: 24,
                 isActive: true
             )
-            if let artist = track?.artist, !artist.isEmpty {
+            if !PeekViews.isCompact(notchHeight: wingHeight), let artist = track?.artist, !artist.isEmpty {
                 Text(artist)
                     .font(Theme.wingCaption)
                     .foregroundStyle(accent.accentText)

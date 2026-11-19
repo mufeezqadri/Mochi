@@ -46,3 +46,26 @@ import Testing
         #expect(NotchLayout.wingArtworkRadius(side: side) < NotchLayout.wingArtworkRadius)
     }
 }
+
+/// Wing text must fit the island's height: one line on a 16pt island (Macs
+/// without a notch), name over caption beside a hardware notch.
+@MainActor
+@Suite struct WingTextHeightTests {
+    private func height(_ view: some View, wing: CGFloat) -> CGFloat {
+        NSHostingView(rootView: view.environment(\.wingHeight, wing)).fittingSize.height
+    }
+
+    @Test func peeksFitAShortIsland() {
+        let accent = Theme.daylight(at: .now)
+        #expect(height(TranscriptPeekText(app: "Zoom", text: "the LinkedIn post and launch", accent: accent), wing: 16) <= 16)
+        #expect(height(DevicePeekName(name: "AirPods Pro", connected: true, accent: accent), wing: 16) <= 16)
+        #expect(height(TranscriptPeekGlyph(source: SourceApp(bundleID: "com.apple.finder", name: "Finder"), accent: accent), wing: 16) <= 12)
+    }
+
+    @Test func peeksKeepTheirCaptionBesideANotch() {
+        let accent = Theme.daylight(at: .now)
+        let tall = height(DevicePeekName(name: "AirPods Pro", connected: true, accent: accent), wing: 32)
+        let short = height(DevicePeekName(name: "AirPods Pro", connected: true, accent: accent), wing: 16)
+        #expect(tall > short)
+    }
+}

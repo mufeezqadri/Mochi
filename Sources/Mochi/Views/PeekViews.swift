@@ -2,7 +2,24 @@ import SwiftUI
 
 /// Compact wing content for system "peeks". Each peek has a `leading` glyph and a `trailing` readout,
 /// sized for the ~40pt wings beside the hardware notch. Everything flows with Theme.Motion springs.
-enum PeekViews {}
+enum PeekViews {
+    /// Below this island height (design points) the wings hold one line, not
+    /// a name over a caption: Macs without a notch draw a 16pt island, too
+    /// short for two lines, so the caption would spill out of it.
+    static let twoLineMinHeight: CGFloat = 24
+
+    static func isCompact(notchHeight: CGFloat) -> Bool { notchHeight < twoLineMinHeight }
+
+    /// An icon side that fits the island with 2pt to spare above and below.
+    static func iconSide(_ preferred: CGFloat, notchHeight: CGFloat) -> CGFloat {
+        max(8, min(preferred, notchHeight - 4))
+    }
+}
+
+extension EnvironmentValues {
+    /// The island's height (design points), for wing content that must fit it.
+    @Entry var wingHeight: CGFloat = 32
+}
 
 // MARK: Volume
 
@@ -62,13 +79,16 @@ struct DevicePeekName: View {
     let name: String
     let connected: Bool
     let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             MarqueeText(text: name, font: Theme.label, speed: 26, gap: 24, isActive: true)
-            Text(connected ? "Connected" : "Disconnected")
-                .font(Theme.wingCaption)
-                .foregroundStyle(connected ? accent.accentText : Theme.textTertiary)
+            if !PeekViews.isCompact(notchHeight: wingHeight) {
+                Text(connected ? "Connected" : "Disconnected")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(connected ? accent.accentText : Theme.textTertiary)
+            }
         }
         .frame(maxWidth: 74, alignment: .trailing)
     }
@@ -110,6 +130,7 @@ struct TranscriptPeekGlyph: View {
     let source: SourceApp
     let accent: Accent
     @State private var landed = false
+    @Environment(\.wingHeight) private var wingHeight
 
     var body: some View {
         Group {
@@ -117,7 +138,8 @@ struct TranscriptPeekGlyph: View {
                 Image(nsImage: icon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 17, height: 17)
+                    .frame(width: PeekViews.iconSide(17, notchHeight: wingHeight),
+                           height: PeekViews.iconSide(17, notchHeight: wingHeight))
             } else {
                 Image(systemName: "waveform")
                     .font(.system(size: 13, weight: .semibold))
@@ -137,14 +159,17 @@ struct TranscriptPeekText: View {
     let app: String
     let text: String
     let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
             MarqueeText(text: text, font: Theme.label, color: Theme.text, speed: 30, gap: 24, isActive: true)
-            Text("Transcript")
-                .font(Theme.wingCaption)
-                .foregroundStyle(accent.accentText)
-                .lineLimit(1)
+            if !PeekViews.isCompact(notchHeight: wingHeight) {
+                Text("Transcript")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(accent.accentText)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: 80, alignment: .trailing)
         .accessibilityElement(children: .ignore)
