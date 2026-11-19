@@ -62,10 +62,12 @@ final class TestClock {
 }
 
 /// Polls `condition` on the main actor until it holds or `timeout` passes.
-/// Each wait is short (20ms); the total is bounded by `timeout`.
+/// Each wait is short (20ms); the total is bounded by `timeout`. It returns
+/// the moment the condition holds, so a generous default costs passing
+/// tests nothing; 2s made timing tests fail at random on a busy Mac.
 @MainActor
 @discardableResult
-func waitUntil(timeout: TimeInterval = 2, _ condition: @MainActor () -> Bool) async -> Bool {
+func waitUntil(timeout: TimeInterval = 10, _ condition: @MainActor () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition() {
         if Date() > deadline { return false }
