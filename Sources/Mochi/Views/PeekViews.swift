@@ -90,19 +90,42 @@ struct DevicePeekGlyph: View {
 struct DevicePeekName: View {
     let name: String
     let connected: Bool
+    var battery: BluetoothBattery?
     let accent: Accent
     @Environment(\.wingHeight) private var wingHeight
 
+    private var summary: String? { connected && battery?.isEmpty == false ? battery?.summaryText : nil }
+
+    private var batteryTint: Color {
+        (battery?.lowest ?? 100) <= 20 ? Theme.low : accent.accentText
+    }
+
     var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            MarqueeText(text: name, font: Theme.label, speed: 26, gap: 24, isActive: true)
-            if !PeekViews.isCompact(notchHeight: wingHeight) {
-                Text(connected ? "Connected" : "Disconnected")
-                    .font(Theme.wingCaption)
-                    .foregroundStyle(connected ? accent.accentText : Theme.textTertiary)
+        if let summary, PeekViews.isCompact(notchHeight: wingHeight) {
+            // One line: the level says more than the name.
+            Text(summary)
+                .font(Theme.wingCaption)
+                .foregroundStyle(batteryTint)
+                .lineLimit(1)
+                .frame(maxWidth: 74, alignment: .trailing)
+        } else {
+            VStack(alignment: .trailing, spacing: 0) {
+                MarqueeText(text: name, font: Theme.label, speed: 26, gap: 24, isActive: true)
+                if !PeekViews.isCompact(notchHeight: wingHeight) {
+                    if let summary {
+                        Text(summary)
+                            .font(Theme.wingCaption)
+                            .foregroundStyle(batteryTint)
+                            .lineLimit(1)
+                    } else {
+                        Text(connected ? "Connected" : "Disconnected")
+                            .font(Theme.wingCaption)
+                            .foregroundStyle(connected ? accent.accentText : Theme.textTertiary)
+                    }
+                }
             }
+            .frame(maxWidth: 74, alignment: .trailing)
         }
-        .frame(maxWidth: 74, alignment: .trailing)
     }
 }
 
