@@ -114,13 +114,17 @@ struct NotchView: View {
                         startPoint: .top, endPoint: .bottom
                     ))
                 // A faint top-down sheen over the cards' zone, below the notch black.
-                LinearGradient(
-                    colors: [Theme.cream.opacity(0.035), .clear],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .frame(height: 70)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 34)
+                // An overlay, so its fixed height never sizes the silhouette (the
+                // collapsed island is only ~32pt tall; a taller stack would be
+                // centred in it and push the wings' content out of the clip).
+                Color.clear.overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Theme.cream.opacity(0.035), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 70)
+                    .padding(.top, 34)
+                }
                 // A meniscus of light along the lower rim, so the panel has an
                 // edge on dark wallpapers without a border at the black top.
                 shape.stroke(
@@ -184,7 +188,7 @@ struct NotchView: View {
                     .accessibilityHidden(!onArtworkPage)
             }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(shape)
         // Over hardware the collapsed island must vanish into the notch; a
         // floating island is its own droplet and always casts a soft shadow.
