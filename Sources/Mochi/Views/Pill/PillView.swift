@@ -9,8 +9,18 @@ final class PillChrome {
     var shown = false
     /// Bumped to put the cursor in the text field.
     var focusRequests = 0
-    /// The pill's laid-out size (before the tilt), reported by the view.
+    /// The pill's laid-out size, reported by the view.
     var size = CGSize(width: PillMetrics.width, height: PillMetrics.restingHeight)
+    /// The pointer is on the pill.
+    var hovering = false
+    /// Picked up and being dragged.
+    var lifted = false
+    /// How bright the backdrop probably is (0…1), for the adaptive dim.
+    var backdropLuminance = PillGlass.estimatedLuminance(dark: true)
+
+    /// Settings, minimize and close: only while the pointer is on the pill
+    /// (the keyboard reaches them with ⌘, ⌘M and ⌘W).
+    var showsWindowControls: Bool { hovering }
 }
 
 /// What the pill asks of its window.
@@ -38,19 +48,19 @@ struct PillView: View {
 
     var body: some View {
         content
-            .padding(.horizontal, PillMetrics.horizontalPadding)
+            .padding(.leading, PillMetrics.leadingPadding)
+            .padding(.trailing, PillMetrics.trailingPadding)
             .padding(.vertical, PillMetrics.verticalPadding)
             .frame(width: PillMetrics.width, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { chrome.size = $0 }
-            .background { PillSurface(height: chrome.size.height, glow: glow) }
+            .background { GlassSurface(cornerRadius: PillMetrics.cornerRadius(forHeight: chrome.size.height), dim: PillGlass.dim(forLuminance: chrome.backdropLuminance)) }
             .contentShape(RoundedRectangle(cornerRadius: PillMetrics.cornerRadius(forHeight: chrome.size.height), style: .continuous))
             // Dragging is handled by `PillPanel.sendEvent` (window level).
             .onHover {
                 hovering = $0
                 actions.hovered($0)
             }
-            .rotationEffect(PillMetrics.tilt)
             // Emerge from the notch: swell from a drop at the top, unblur.
             .scaleEffect(chrome.shown ? 1 : (reduceMotion ? 0.96 : 0.22), anchor: .top)
             .blur(radius: chrome.shown || reduceMotion ? 0 : 10)
