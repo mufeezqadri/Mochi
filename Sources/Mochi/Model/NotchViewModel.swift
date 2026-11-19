@@ -557,9 +557,17 @@ final class NotchViewModel {
         }
     }
 
-    /// A wake, unlock or launch: the first of the day (from 5am) gets a sleepy good morning.
+    /// Whether the login screen is up. A greeting then would go unseen and
+    /// use up the day's, so wakes wait for the unlock. Injectable for tests.
+    @ObservationIgnored var isScreenLocked: () -> Bool = {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    /// A wake, unlock or launch: the first of the day (from 5am) gets a sleepy
+    /// good morning, once it can be seen (unlocked, notch not hidden or open).
     func reactToWake() {
-        guard mochiReactions else { return }
+        guard mochiReactions, !isScreenLocked(), !isSuppressed, !isExpanded else { return }
         if reactions.greetingDue() {
             pulse(.mochi(mood: .sleepy, text: "Good morning"))
         }

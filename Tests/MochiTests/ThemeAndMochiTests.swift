@@ -147,7 +147,25 @@ import Testing
     private func makeModel(_ scratch: ScratchDefaults, hour: Int = 9) -> NotchViewModel {
         let model = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
         model.reactions = MochiReactions(defaults: scratch.defaults, now: { self.date(10, hour) }, calendar: calendar())
+        model.isScreenLocked = { false }
         return model
+    }
+
+    @Test func greetingWaitsForTheUnlockAndAVisibleNotch() {
+        let scratch = ScratchDefaults()
+        defer { scratch.tearDown() }
+        let model = makeModel(scratch)
+        var locked = true
+        model.isScreenLocked = { locked }
+        model.reactToWake()                       // wake on the lock screen: not yet
+        #expect(model.transientActivity == nil)
+        model.isExpanded = true
+        locked = false
+        model.reactToWake()                       // panel open: not yet either
+        #expect(model.transientActivity == nil)
+        model.isExpanded = false
+        model.reactToWake()                       // unlocked and visible: good morning
+        #expect(model.transientActivity == .mochi(mood: .sleepy, text: "Good morning"))
     }
 
     @Test func reactionsDefaultOnAndPersist() {
