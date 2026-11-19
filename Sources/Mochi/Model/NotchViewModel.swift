@@ -168,6 +168,17 @@ final class NotchViewModel {
         }
     }
 
+    /// When the header shows the battery (status menu, or the edit header).
+    var headerBattery: HeaderBatteryMode {
+        didSet { defaults.set(headerBattery.rawValue, forKey: HeaderBatteryMode.defaultsKey) }
+    }
+
+    /// Whether the header draws the battery now: the setting allows it for
+    /// the current charge, and the Mac has a battery.
+    var showsHeaderBattery: Bool {
+        battery.hasBattery && headerBattery.isVisible(level: battery.level, charging: battery.isPluggedIn)
+    }
+
     private enum Keys {
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
@@ -198,6 +209,7 @@ final class NotchViewModel {
         bluetoothPeeks = defaults.bool(forKey: Keys.bluetooth)
         downloadPeeks = defaults.bool(forKey: Keys.downloads)
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
+        headerBattery = HeaderBatteryMode.load(from: defaults)
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in

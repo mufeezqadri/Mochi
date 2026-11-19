@@ -28,14 +28,33 @@ struct EditTray: View {
         }
         .animation(Theme.Motion.gentle, value: editor.selectedWidget)
         .animation(Theme.Motion.gentle, value: editor.message)
+        .animation(Theme.Motion.gentle, value: editor.madeRoomNote)
     }
 
     @ViewBuilder private var statusLine: some View {
         if let message = editor.message {
-            Label(message, systemImage: "exclamationmark.circle.fill")
-                .foregroundStyle(Theme.warning)
+            HStack(spacing: 8) {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(Theme.warning)
+                    .modifier(StatusText())
+                    .help(message)
+                    .accessibilityAddTraits(.updatesFrequently)
+                if editor.newPageOffer != nil {
+                    // The page is full and nothing can shrink: offer a fresh one.
+                    Button("Add to a new page") {
+                        Theme.Motion.animate(Theme.Motion.gentle) { editor.addToNewPage() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(model.accent.accentText)
+                    .fixedSize()
+                }
+            }
+        } else if let made = editor.madeRoomNote {
+            Label(made, systemImage: "arrow.down.right.and.arrow.up.left")
+                .foregroundStyle(Theme.textSecondary)
                 .modifier(StatusText())
-                .help(message)
+                .help(made)
                 .accessibilityAddTraits(.updatesFrequently)
         } else if editor.widget == nil, let note = editor.note {
             Label(note, systemImage: "tray")

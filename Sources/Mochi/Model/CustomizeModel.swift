@@ -19,6 +19,18 @@ final class CustomizeModel {
     private(set) var message: String?
     /// Said after the Shelf widget is removed (where dropped files go now).
     private(set) var note: String?
+    /// Said after an add shrank other widgets to fit (shown even while the
+    /// new widget is selected, unlike `note`). Cleared by the next action.
+    private(set) var madeRoomNote: String?
+    /// Set when the edited page is full and shrinking can't make room: the
+    /// tray offers "Add to a new page" for this widget. Cleared by the next
+    /// action.
+    private(set) var newPageOffer: NewPageOffer?
+
+    struct NewPageOffer: Equatable {
+        var kind: WidgetKind
+        var size: WidgetSize?
+    }
 
     /// Starts on `page` when given (the page the notch was showing), else
     /// on the first page with room for a widget, else the first page.
@@ -97,6 +109,8 @@ final class CustomizeModel {
 
     func selectPage(_ id: Page.ID) {
         message = nil
+        newPageOffer = nil
+        madeRoomNote = nil
         guard selectedPage != id else { return }
         selectedPage = id
         selectedWidget = nil
@@ -104,13 +118,18 @@ final class CustomizeModel {
 
     /// Adds an empty page named "Page N" (the first N not already taken).
     func addWidgetPage() {
-        let names = Set(pages.map(\.name))
-        let n = ((pages.count + 1)...).first { !names.contains("Page \($0)") } ?? pages.count + 1
+        let name = nextPageName()
         edit { layout in
-            let id = try layout.addPage(name: "Page \(n)", symbol: Self.newPageSymbol)
+            let id = try layout.addPage(name: name, symbol: Self.newPageSymbol)
             selectedPage = id
             selectedWidget = nil
         }
+    }
+
+    private func nextPageName() -> String {
+        let names = Set(pages.map(\.name))
+        let n = ((pages.count + 1)...).first { !names.contains("Page \($0)") } ?? pages.count + 1
+        return "Page \(n)"
     }
 
     func removePage(_ id: Page.ID) {
@@ -155,25 +174,66 @@ final class CustomizeModel {
     func drop(kind: WidgetKind, at position: GridPosition) {
         guard let page else { return }
         let items = page.widgets
-        edit { layout in
+        addMakingRoom(kind, size: nil, to: page.id) { layout in
             for size in kind.sizes.reversed() {
                 let origin = WidgetGrid.clampedOrigin(position, for: size)
                 if WidgetGrid.fits(size, at: origin, among: items) {
-                    selectedWidget = try layout.addWidget(kind, size: size, at: origin, to: page.id)
-                    return
+                    return try layout.addWidget(kind, size: size, at: origin, to: page.id)
                 }
             }
-            selectedWidget = try layout.addWidget(kind, to: page.id)
+            return try layout.addWidget(kind, to: page.id)
         }
     }
 
     /// Adds `kind` wherever it fits on the edited page: at `size` when given
     /// (a click on one of the gallery's miniatures), else the largest size
-    /// with room.
+    /// with room. A full page shrinks other widgets to make room when that
+    /// works (see `PageLayout.makeRoomPlan`) and says so in `note`; when it
+    /// can't, `newPageOffer` lets the tray add the widget to a new page.
     func add(kind: WidgetKind, size: WidgetSize? = nil) {
         guard let pageID = page?.id else { return }
+        addMakingRoom(kind, size: size, to: pageID) { try $0.addWidget(kind, size: size, to: pageID) }
+    }
+
+    /// Runs `direct` (a plain add); when it throws `.pageFull`, falls back to
+    /// making room in the same single edit. Singleton and size errors come
+    /// out of `direct` first, so they still win.
+    private func addMakingRoom(_ kind: WidgetKind, size: WidgetSize?, to pageID: Page.ID,
+                               direct: (inout PageLayout) throws -> WidgetItem.ID) {
+        var madeRoom: String?
         edit { layout in
-            selectedWidget = try layout.addWidget(kind, size: size, to: pageID)
+            do {
+                selectedWidget = try direct(&layout)
+            } catch LayoutError.pageFull {
+                let (id, plan) = try layout.addWidgetMakingRoom(kind, size: size, to: pageID)
+                selectedWidget = id
+                madeRoom = Self.madeRoomText(plan, adding: kind)
+            }
+        }
+        if let madeRoom, message == nil {
+            madeRoomNote = madeRoom
+        } else if message == LayoutError.pageFull.message, canAddPage {
+            newPageOffer = NewPageOffer(kind: kind, size: size)
+        }
+    }
+
+    /// "Made Now Playing smaller to fit Clock."
+    static func madeRoomText(_ plan: PageLayout.MakeRoomPlan, adding kind: WidgetKind) -> String {
+        var names: [String] = []
+        for title in plan.resizes.map(\.kind.title) where !names.contains(title) { names.append(title) }
+        let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1] : names.first ?? ""
+        return "Made \(list) smaller to fit \(kind.title)."
+    }
+
+    /// Takes the offer in `newPageOffer`: a new page holding the widget,
+    /// selected. One edit, so a failure leaves everything as it was.
+    func addToNewPage() {
+        guard let offer = newPageOffer else { return }
+        let name = nextPageName()
+        edit { layout in
+            let id = try layout.addPage(name: name, symbol: Self.newPageSymbol)
+            selectedWidget = try layout.addWidget(offer.kind, size: offer.size, to: id)
+            selectedPage = id
         }
     }
 
@@ -223,6 +283,8 @@ final class CustomizeModel {
     /// action, it clears the last rejection's reason.
     func select(widget id: WidgetItem.ID?) {
         message = nil
+        newPageOffer = nil
+        madeRoomNote = nil
         selectedWidget = id
     }
 
@@ -344,6 +406,8 @@ final class CustomizeModel {
     /// Runs `change` transactionally; a thrown `LayoutError` becomes `message`.
     private func edit(_ change: (inout PageLayout) throws -> Void) {
         message = nil
+        newPageOffer = nil
+        madeRoomNote = nil
         do {
             try store.update(change)
             if store.layout.contains(.shelf) { note = nil }

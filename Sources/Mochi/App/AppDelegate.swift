@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
+    private let batteryMenu = NSMenu(title: "Battery in Header")
 
     // The AI pill.
     private let pillSettings = PillSettings()
@@ -133,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         peeksItem.submenu = peeksMenu
         menu.addItem(peeksItem)
 
+        let batteryItem = NSMenuItem(title: "Battery in Header", action: nil, keyEquivalent: "")
+        batteryMenu.delegate = self
+        batteryItem.submenu = batteryMenu
+        menu.addItem(batteryItem)
+
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -154,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildDisplayMenu()
         } else if menu === peeksMenu {
             rebuildPeeksMenu()
+        } else if menu === batteryMenu {
+            rebuildBatteryMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -232,6 +240,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .downloads: model.downloadPeeks.toggle()
         case nil: break
         }
+    }
+
+    // MARK: Header battery
+
+    private func rebuildBatteryMenu() {
+        batteryMenu.removeAllItems()
+        let current = controller.model.headerBattery
+        for mode in HeaderBatteryMode.allCases {
+            let item = NSMenuItem(title: mode.title, action: #selector(chooseHeaderBattery(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = mode == current ? .on : .off
+            batteryMenu.addItem(item)
+        }
+    }
+
+    @objc private func chooseHeaderBattery(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let mode = HeaderBatteryMode(rawValue: raw) else { return }
+        controller.model.headerBattery = mode
     }
 
     // MARK: AI pill

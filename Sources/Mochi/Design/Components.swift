@@ -345,6 +345,48 @@ struct MarqueeText: View {
     }
 }
 
+/// A horizontal scroller whose cut-off edges dissolve instead of ending in a
+/// hard line: the trailing edge fades while more lies beyond it, the leading
+/// edge once it has scrolled. A strip that fits shows no fade at all. Same
+/// gradient-mask style as `MarqueeText`.
+struct EdgeFadeScroll<Content: View>: View {
+    /// How far into the viewport each fade reaches.
+    var fade: CGFloat = 18
+    @ViewBuilder var content: Content
+
+    @State private var contentFrame = CGRect.zero
+    @State private var viewport: CGFloat = 0
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("edgeFadeScroll")) } action: { contentFrame = $0 }
+        }
+        .coordinateSpace(name: "edgeFadeScroll")
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
+        .mask {
+            LinearGradient(stops: Self.stops(offset: contentFrame.minX, contentEnd: contentFrame.maxX,
+                                             viewport: viewport, fade: fade),
+                           startPoint: .leading, endPoint: .trailing)
+        }
+    }
+
+    /// Mask stops for a viewport `viewport` wide showing content that spans
+    /// `offset`...`contentEnd` in it (offset is negative once scrolled).
+    nonisolated static func stops(offset: CGFloat, contentEnd: CGFloat, viewport: CGFloat, fade: CGFloat) -> [Gradient.Stop] {
+        guard viewport > 0 else { return [.init(color: .black, location: 0), .init(color: .black, location: 1)] }
+        let edge = min(max(fade / viewport, 0), 0.5)
+        let fadesLeading = offset < -1
+        let fadesTrailing = contentEnd > viewport + 1
+        return [
+            .init(color: fadesLeading ? .clear : .black, location: 0),
+            .init(color: .black, location: fadesLeading ? edge : 0),
+            .init(color: .black, location: fadesTrailing ? 1 - edge : 1),
+            .init(color: fadesTrailing ? .clear : .black, location: 1),
+        ]
+    }
+}
+
 enum TimeFormat {
     static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }

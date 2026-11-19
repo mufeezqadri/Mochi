@@ -12,6 +12,8 @@ struct EditHeader: View {
 
     /// Room for the + and page-menu buttons beside the tabs.
     private static let controlsWidth: CGFloat = 52
+    /// Room for the battery menu beside Done.
+    private static let batteryMenuWidth: CGFloat = 26
 
     var body: some View {
         let pages = editor.pages
@@ -25,7 +27,7 @@ struct EditHeader: View {
                 notchWidth: model.notchSize.width,
                 contentInset: model.expandedContentInset,
                 island: model.isFloatingIsland
-            ) - Self.controlsWidth
+            ) - Self.controlsWidth - Self.batteryMenuWidth
         )
         HStack(spacing: 0) {
             HStack(spacing: HeaderMetrics.tabSpacing) {
@@ -55,6 +57,7 @@ struct EditHeader: View {
                 .help("Add a page")
             }
             Spacer(minLength: model.isFloatingIsland ? HeaderMetrics.islandGap : model.notchSize.width + 12)
+            batteryMenu
             Button {
                 commitRename()
                 model.endEditing()
@@ -69,6 +72,33 @@ struct EditHeader: View {
             .help("Finish editing")
         }
         .padding(.horizontal, HeaderMetrics.headerPadding)
+    }
+
+    /// Picks when the header shows the battery; the same setting as the
+    /// status menu's "Battery in Header". Lives here because the header
+    /// itself is replaced by this one while editing.
+    private var batteryMenu: some View {
+        @Bindable var model = model
+        return Menu {
+            Picker("Battery in Header", selection: $model.headerBattery) {
+                ForEach(HeaderBatteryMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: model.battery.symbolName)
+                .font(.system(size: 13, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(model.headerBattery == .never ? Theme.textQuaternary : Theme.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 22, height: 22)
+        .help("Battery in the header: \(model.headerBattery.title)")
+        .accessibilityLabel("Battery in header")
+        .accessibilityValue(model.headerBattery.title)
     }
 
     private func pageMenu(_ page: Page) -> some View {

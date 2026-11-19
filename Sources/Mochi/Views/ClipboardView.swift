@@ -74,7 +74,8 @@ struct ClipboardView: View {
                 .card(accent: accent)
                 .transition(.opacity)
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
+            // The edges fade so a card cut by the panel dissolves rather than ending mid-word.
+            EdgeFadeScroll(fade: 24) {
                 LazyHStack(spacing: Theme.spacing) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                         ClipChip(item: item, store: store, accent: accent)
@@ -90,7 +91,8 @@ struct ClipboardView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
+            // Clear stays pinned outside the scroller; the chips scroll and fade at both edges.
+            EdgeFadeScroll(fade: 14) {
                 HStack(spacing: 4) {
                     FilterChip(title: "All", count: store.items.count, selected: filter == .all, accent: accent) {
                         filter = .all
@@ -106,11 +108,8 @@ struct ClipboardView: View {
                 }
                 .padding(.horizontal, 1)
             }
-            .mask(
-                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9),
-                                       .init(color: .clear, location: 1)],
-                               startPoint: .leading, endPoint: .trailing)
-            )
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .layoutPriority(0)
             if store.items.contains(where: { !$0.pinned }) {
                 Button { Theme.Motion.animate(Theme.Motion.settle) { store.clearUnpinned() } } label: {
                     Text("Clear")
@@ -118,6 +117,8 @@ struct ClipboardView: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
+                .fixedSize()
+                .layoutPriority(1)
                 .transition(.opacity)
                 .accessibilityLabel("Clear unpinned clipboard items")
             }

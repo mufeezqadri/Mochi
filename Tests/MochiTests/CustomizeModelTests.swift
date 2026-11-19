@@ -74,8 +74,17 @@ final class CustomizeModelTests {
         #expect(model.message == nil)
     }
 
-    @Test func dropOnFullPageShowsMessage() {
+    @Test func dropOnFullPageShowsMessage() throws {
         model.selectedPage = page(named: "Home").id
+        // Nothing here can shrink, so there is no room to make.
+        try store.update { layout in
+            layout.pages[0].widgets = [
+                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 0, row: 0)),
+                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 1, row: 0)),
+                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 2, row: 0)),
+                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 3, row: 0)),
+            ]
+        }
         let before = store.layout
         model.drop(kind: .battery, at: GridPosition(column: 0, row: 0))
         #expect(model.message == LayoutError.pageFull.message)
@@ -493,8 +502,11 @@ final class CustomizeModelTests {
         #expect(items.map(\.kind) == [.nowPlaying, .clock])
         #expect(items.map(\.size) == [.extraLarge, .small])
         #expect(model.selectedWidget == items.last?.id)
+        // Full, but Now Playing can shrink to Large to make room.
         model.add(kind: .glance)
-        #expect(model.message == LayoutError.pageFull.message)
+        #expect(model.message == nil)
+        #expect(model.madeRoomNote == "Made Now Playing smaller to fit Glance.")
+        #expect(widgets(on: model.selectedPage).map(\.kind) == [.nowPlaying, .clock, .glance])
     }
 
     @Test func removingSelectedPageSelectsFirst() {

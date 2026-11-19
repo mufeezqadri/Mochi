@@ -447,6 +447,89 @@ struct PageLayout: Codable, Hashable, Sendable {
         return item.id
     }
 
+    /// What making room for a new widget on a full page does: some widgets
+    /// drop to a smaller size (each keeps its top-left origin) and the new
+    /// one takes the freed cells.
+    struct MakeRoomPlan: Equatable, Sendable {
+        struct Resize: Equatable, Sendable {
+            var id: WidgetItem.ID
+            var kind: WidgetKind
+            var from: WidgetSize
+            var to: WidgetSize
+        }
+        var resizes: [Resize]
+        var size: WidgetSize
+        var position: GridPosition
+    }
+
+    /// The smallest change that makes room for `kind` on the page by
+    /// shrinking others to sizes their kind supports, or nil when even
+    /// shrinking everything leaves no room. A shrunk widget keeps its
+    /// top-left origin and only gives up cells (never needs to move). Fewest
+    /// widgets shrunk first, then the fewest cells given up, then the new
+    /// widget at its smallest size (`size` when given), so the page is
+    /// disturbed least; ties go to the earliest spot, then to the earlier
+    /// widgets staying larger. Doesn't check singleton rules.
+    func makeRoomPlan(adding kind: WidgetKind, size: WidgetSize? = nil, on page: Page.ID) -> MakeRoomPlan? {
+        guard let items = self.page(page)?.widgets else { return nil }
+        if let size, !kind.sizes.contains(size) { return nil }
+        let wanted = size.map { [$0] } ?? kind.sizes.sorted { $0.area < $1.area }
+        // Per widget: its own size first, then each smaller size whose
+        // cells lie inside the current ones.
+        let options: [[WidgetSize]] = items.map { item in
+            [item.size] + item.kind.sizes
+                .filter { $0.columns <= item.size.columns && $0.rows <= item.size.rows && $0.area < item.size.area }
+                .sorted { $0.area > $1.area }
+        }
+        var best: (key: [Int], plan: MakeRoomPlan)?
+        var chosen = items.map(\.size)
+        func search(_ i: Int) {
+            if i == items.count {
+                var trial = items
+                var shrunk = 0, lost = 0
+                for (n, size) in chosen.enumerated() {
+                    trial[n].size = size
+                    if size != items[n].size { shrunk += 1; lost += items[n].size.area - size.area }
+                }
+                for candidate in wanted {
+                    guard let spot = WidgetGrid.firstFree(candidate, among: trial) else { continue }
+                    let key = [shrunk, lost, candidate.area, spot.row, spot.column] + chosen.map { -$0.area }
+                    if best.map({ key.lexicographicallyPrecedes($0.key) }) ?? true {
+                        let resizes = items.indices.filter { chosen[$0] != items[$0].size }.map {
+                            MakeRoomPlan.Resize(id: items[$0].id, kind: items[$0].kind, from: items[$0].size, to: chosen[$0])
+                        }
+                        best = (key, MakeRoomPlan(resizes: resizes, size: candidate, position: spot))
+                    }
+                    break
+                }
+                return
+            }
+            for option in options[i] {
+                chosen[i] = option
+                search(i + 1)
+            }
+        }
+        search(0)
+        return best?.plan
+    }
+
+    /// Adds `kind` the way `makeRoomPlan` says, resizing and placing in one
+    /// change. Throws `.pageFull` when there is no plan and the singleton
+    /// error first, like `addWidget`; the layout is unchanged on failure.
+    @discardableResult
+    mutating func addWidgetMakingRoom(_ kind: WidgetKind, size: WidgetSize? = nil, to page: Page.ID) throws -> (id: WidgetItem.ID, plan: MakeRoomPlan) {
+        guard let pi = pages.firstIndex(where: { $0.id == page }) else { throw LayoutError.notFound }
+        if let size, !kind.sizes.contains(size) { throw LayoutError.unsupportedSize }
+        if let blocker = blocker(of: kind) { throw Self.singletonError(adding: kind, blocker: blocker.kind) }
+        guard let plan = makeRoomPlan(adding: kind, size: size, on: page) else { throw LayoutError.pageFull }
+        for resize in plan.resizes {
+            if let wi = pages[pi].widgets.firstIndex(where: { $0.id == resize.id }) { pages[pi].widgets[wi].size = resize.to }
+        }
+        let item = WidgetItem(kind: kind, size: plan.size, position: plan.position)
+        pages[pi].widgets.append(item)
+        return (item.id, plan)
+    }
+
     mutating func removeWidget(_ id: WidgetItem.ID) {
         for pi in pages.indices where pages[pi].widgets.contains(where: { $0.id == id }) {
             pages[pi].widgets.removeAll { $0.id == id }

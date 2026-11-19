@@ -828,7 +828,9 @@ private struct NotchHeader: View {
                     .transition(.liquid(blur: 4, scale: 0.94, anchor: .trailing, offsetY: 0))
             } else {
                 HeaderTools(model: model)
-                BatteryBadge(battery: model.battery)
+                if model.showsHeaderBattery {
+                    BatteryBadge(battery: model.battery)
+                }
             }
         }
         .padding(.horizontal, HeaderMetrics.headerPadding)
