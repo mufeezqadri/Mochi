@@ -143,6 +143,7 @@ enum PillDebug {
             case .camera: .notDetermined
             case .calendar: .denied
             case .speech: .granted
+            case .location: .notDetermined
             }
         }
         func request(_ permission: OnboardingPermission) async {}

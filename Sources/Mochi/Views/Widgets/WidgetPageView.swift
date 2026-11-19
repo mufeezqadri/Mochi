@@ -91,7 +91,7 @@ struct WidgetView: View {
     @ViewBuilder private var content: some View {
         switch item.kind {
         case .nowPlaying: NowPlayingWidget(nowPlaying: model.nowPlaying, accent: model.accent)
-        case .glance: GlanceWidget(calendar: model.calendar, accent: model.accent)
+        case .glance: GlanceWidget(calendar: model.calendar, weather: model.weather, accent: model.accent)
         case .clock: ClockWidget(size: item.size, accent: model.accent)
         case .nextEvent: NextEventWidget(calendar: model.calendar, accent: model.accent)
         case .timer:
@@ -113,6 +113,8 @@ struct WidgetView: View {
         case .shelf: ShelfView(model: model)
         case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full)
         case .shelfAndClipboard: ShelfClipboardWidget(model: model, size: item.size)
+        case .weather:
+            WeatherWidget(weather: model.weather, model: model, size: item.size, accent: model.accent, live: !standIn)
         case .askAI:
             AskAIWidget(size: item.size, accent: model.accent, shortcut: model.askAIShortcut,
                         editing: model.isEditing, onAsk: { model.onAskAI?() })

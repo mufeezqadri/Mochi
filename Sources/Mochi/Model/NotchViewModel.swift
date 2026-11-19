@@ -136,6 +136,7 @@ final class NotchViewModel {
     let nowPlaying = NowPlayingService()
     let battery = BatteryService()
     let calendar: CalendarService
+    let weather: WeatherService
     let shelf: ShelfStore
     let clipboard: ClipboardStore
     let timers = TimerService()
@@ -225,7 +226,8 @@ final class NotchViewModel {
     /// `defaults`, `pasteboard` and `calendarAccess` are injectable so tests
     /// never touch the user's settings, clipboard or calendar.
     init(defaults: UserDefaults = .standard, pasteboard: NSPasteboard = .general,
-         calendarAccess: CalendarService.Access? = nil, recorder: RecorderModel? = nil) {
+         calendarAccess: CalendarService.Access? = nil, recorder: RecorderModel? = nil,
+         weatherFetcher: any WeatherFetching = LiveWeatherFetcher(), locationProvider: (any LocationProviding)? = nil) {
         self.defaults = defaults
         // Inert until a recording is set up: no permission is asked here.
         self.recorder = recorder ?? Self.makeRecorder(defaults: defaults)
@@ -233,6 +235,7 @@ final class NotchViewModel {
         self.layout = layout
         pageID = layout.layout.pages[0].id
         calendar = CalendarService(access: calendarAccess, defaults: defaults)
+        weather = WeatherService(defaults: defaults, fetcher: weatherFetcher, locations: locationProvider)
         shelf = ShelfStore(defaults: defaults)
         let speech = SpeechAppMonitor()
         speechApps = speech

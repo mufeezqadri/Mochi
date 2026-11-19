@@ -32,6 +32,10 @@
     <string>Mochi shows a brief peek when a download finishes.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Mochi shows your next calendar event.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>Mochi uses your approximate location to show the weather where you are. It is never stored or shared.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Mochi uses your approximate location to show the weather where you are. It is never stored or shared.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Mochi listens while you hold the AI shortcut, so you can ask a question by voice, and records your voice in screen recordings when you turn the microphone on.</string>
     <key>NSCameraUsageDescription</key>

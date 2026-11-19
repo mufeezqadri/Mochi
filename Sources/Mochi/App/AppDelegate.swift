@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let peeksMenu = NSMenu(title: "Peeks")
     private let calendarsMenu = NSMenu(title: "Calendars")
     private let batteryMenu = NSMenu(title: "Battery in Header")
+    private let weatherMenu = NSMenu(title: "Weather")
 
     // The AI pill.
     private let pillSettings = PillSettings()
@@ -145,6 +146,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         batteryItem.submenu = batteryMenu
         menu.addItem(batteryItem)
 
+        let weatherItem = NSMenuItem(title: "Weather", action: nil, keyEquivalent: "")
+        weatherMenu.delegate = self
+        weatherItem.submenu = weatherMenu
+        menu.addItem(weatherItem)
+
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -170,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildCalendarsMenu()
         } else if menu === batteryMenu {
             rebuildBatteryMenu()
+        } else if menu === weatherMenu {
+            rebuildWeatherMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -303,6 +311,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func addCalendars() {
         CalendarService.openInternetAccounts()
+    }
+
+    // MARK: Weather
+
+    private func rebuildWeatherMenu() {
+        weatherMenu.removeAllItems()
+        let weather = controller.model.weather
+        let location = NSMenuItem(title: "Use My Location", action: #selector(useMyLocation), keyEquivalent: "")
+        location.target = self
+        location.state = weather.city == nil ? .on : .off
+        weatherMenu.addItem(location)
+        let city = NSMenuItem(title: weather.city.map { "Set City… (\($0.name))" } ?? "Set City…",
+                              action: #selector(setWeatherCity), keyEquivalent: "")
+        city.target = self
+        city.state = weather.city == nil ? .off : .on
+        weatherMenu.addItem(city)
+        weatherMenu.addItem(.separator())
+        let units = NSMenuItem(title: "Units", action: nil, keyEquivalent: "")
+        let unitsMenu = NSMenu(title: "Units")
+        for setting in WeatherService.UnitSetting.allCases {
+            let item = NSMenuItem(title: setting.title, action: #selector(chooseWeatherUnit(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = setting.rawValue
+            item.state = setting == weather.unitSetting ? .on : .off
+            unitsMenu.addItem(item)
+        }
+        units.submenu = unitsMenu
+        weatherMenu.addItem(units)
+    }
+
+    @objc private func useMyLocation() { controller.model.weather.useMyLocation() }
+
+    @objc private func setWeatherCity() {
+        NSApp.activate(ignoringOtherApps: true)
+        WeatherCityPrompt.present(weather: controller.model.weather)
+    }
+
+    @objc private func chooseWeatherUnit(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let setting = WeatherService.UnitSetting(rawValue: raw) else { return }
+        controller.model.weather.setUnitSetting(setting)
     }
 
     // MARK: Header battery

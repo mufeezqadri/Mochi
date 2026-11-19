@@ -7,7 +7,7 @@ import Speech
 
 /// One of the things Mochi can ask macOS for. Every one is optional.
 enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
-    case screen, microphone, camera, calendar, speech
+    case screen, microphone, camera, calendar, speech, location
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
         case .camera: "Camera"
         case .calendar: "Calendar"
         case .speech: "Speech Recognition"
+        case .location: "Location"
         }
     }
 
@@ -29,6 +30,7 @@ enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
         case .camera: "For the round camera bubble in recordings."
         case .calendar: "To show your next event in the notch."
         case .speech: "To turn your voice into text, on this Mac."
+        case .location: "To show local weather. Approximate only."
         }
     }
 
@@ -39,6 +41,7 @@ enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
         case .camera: "camera.fill"
         case .calendar: "calendar"
         case .speech: "waveform"
+        case .location: "location.fill"
         }
     }
 
@@ -50,6 +53,7 @@ enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
         case .camera: "Privacy_Camera"
         case .calendar: "Privacy_Calendars"
         case .speech: "Privacy_SpeechRecognition"
+        case .location: "Privacy_LocationServices"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
     }
@@ -173,6 +177,7 @@ final class OnboardingModel {
 @MainActor
 final class LivePermissionProbe: PermissionProbing {
     private let recorder = LiveRecorderPermissions()
+    private let location = LiveLocationProvider()
 
     func status(of permission: OnboardingPermission) -> OnboardingPermissionStatus {
         switch permission {
@@ -191,6 +196,12 @@ final class LivePermissionProbe: PermissionProbing {
             case .notDetermined: .notDetermined
             default: .denied
             }
+        case .location:
+            switch location.authorization {
+            case .authorized: .granted
+            case .notDetermined: .notDetermined
+            case .denied: .denied
+            }
         }
     }
 
@@ -201,6 +212,7 @@ final class LivePermissionProbe: PermissionProbing {
         case .camera: _ = await recorder.request(.camera)
         case .calendar: _ = try? await EKEventStore().requestFullAccessToEvents()
         case .speech: _ = await LiveSpeechListener().requestAccess()
+        case .location: location.requestAuthorization()
         }
     }
 

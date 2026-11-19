@@ -15,5 +15,9 @@
          Needed for the camera bubble in screen recordings. -->
     <key>com.apple.security.device.camera</key>
     <true/>
+    <!-- Hardened runtime blocks Core Location unless this is declared.
+         Needed for the approximate location behind the Weather widget. -->
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
 </dict>
 </plist>

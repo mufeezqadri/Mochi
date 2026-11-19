@@ -2,12 +2,13 @@ import SwiftUI
 
 struct GlanceWidget: View {
     let calendar: CalendarService
+    let weather: WeatherService
     let accent: Accent
 
     var body: some View {
         TimelineView(.everyMinute) { context in
             VStack(alignment: .leading, spacing: 0) {
-                Text(Self.compactDate(context.date))
+                Text(Self.dateLine(context.date, temperature: weather.glanceTemperature))
                     .font(Theme.label)
                     .tracking(1.0)
                     .foregroundStyle(accent.accentText.opacity(0.9))
@@ -44,6 +45,15 @@ struct GlanceWidget: View {
         }
         .padding(Theme.cardPadding)
         .card(accent: accent)
+        // Glance never asks for the location; it shows what the service has.
+        .onAppear { weather.activate() }
+    }
+
+    /// The date line, with " · 18°" after it when there is a temperature.
+    nonisolated static func dateLine(_ date: Date, temperature: String?, locale: Locale = .current) -> String {
+        let day = compactDate(date, locale: locale)
+        guard let temperature else { return day }
+        return "\(day) · \(temperature)"
     }
 
     /// "WED 18 NOV": weekday, day and month, short enough for a one-column card.
