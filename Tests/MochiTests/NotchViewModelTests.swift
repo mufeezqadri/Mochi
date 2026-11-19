@@ -160,28 +160,32 @@ final class NotchViewModelTests {
 
     @Test("Wings breathe per activity")
     func wingWidths() {
-        #expect(model.wingWidth == 42)
-        #expect(model.wingWidth(for: .media) == 42)
-        #expect(model.wingWidth(for: .charging(1)) == 42)
-        #expect(model.wingWidth(for: .lowBattery(1)) == 42)
-        #expect(model.wingWidth(for: .volume(level: 0, muted: false)) == 50)
-        #expect(model.wingWidth(for: .timer) == 58)
-        #expect(model.wingWidth(for: .timerDone) == 58)
-        #expect(model.wingWidth(for: .trackChange("")) == 92)
-        #expect(model.wingWidth(for: .device(name: "", symbol: "", connected: true)) == 92)
-        #expect(model.wingWidth(for: .download(URL(fileURLWithPath: "/x"))) == 92)
+        // Beside a 32 pt camera housing: the base wing is the 20 pt artwork
+        // with 7 pt either side.
+        #expect(model.wingWidth == 34)
+        #expect(model.wingWidth(for: .media) == 34)
+        #expect(model.wingWidth(for: .charging(1)) == 40)
+        #expect(model.wingWidth(for: .lowBattery(1)) == 40)
+        #expect(model.wingWidth(for: .volume(level: 0, muted: false)) == 46)
+        #expect(model.wingWidth(for: .timer) == 54)
+        #expect(model.wingWidth(for: .timerDone) == 54)
+        #expect(model.wingWidth(for: .trackChange("")) == 84)
+        #expect(model.wingWidth(for: .device(name: "", symbol: "", connected: true)) == 84)
+        #expect(model.wingWidth(for: .download(URL(fileURLWithPath: "/x"))) == 84)
+        #expect(model.wingWidth(for: .screenshot(URL(fileURLWithPath: "/x"))) == 88)
+        #expect(model.wingWidth(for: .transcript(app: "", bundleID: nil, text: "")) == 88)
         // A tall notch widens the base wing past the minimums.
         model.notchSize = CGSize(width: 200, height: 60)
-        #expect(model.wingWidth(for: .volume(level: 0, muted: false)) == 70)
+        #expect(model.wingWidth(for: .volume(level: 0, muted: false)) == 62)
     }
 
-    @Test("Collapsed size: notch + two wings + padding; just the notch when idle")
+    @Test("Collapsed size: notch + two wings + the ears; just the notch when idle")
     func collapsedSize() {
         #expect(model.collapsedSize == CGSize(width: 185 + 16, height: 32))
         model.pulse(.trackChange("x"))
-        #expect(model.collapsedSize == CGSize(width: 185 + 92 * 2 + 16, height: 32))
+        #expect(model.collapsedSize == CGSize(width: 185 + 84 * 2 + 16, height: 32))
         model.pulse(.lowBattery(3))
-        #expect(model.collapsedSize == CGSize(width: 185 + 42 * 2 + 16, height: 32))
+        #expect(model.collapsedSize == CGSize(width: 185 + 40 * 2 + 16, height: 32))
     }
 
     @Test("Expanded size and currentSize follow isExpanded")

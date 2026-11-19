@@ -30,6 +30,13 @@ enum NotchLayout {
     /// In a wing wider than its square slot, content hugs the island's outer
     /// edge, this far in from the corner.
     static let wideWingInset: CGFloat = 6
+
+    /// The playing bars opposite the artwork: no wider than the artwork (the
+    /// base wing is sized to it), 16 x 12 beside a camera housing.
+    static func wingBarsSize(notchHeight: CGFloat) -> CGSize {
+        let side = wingArtworkSide(notchHeight: notchHeight)
+        return CGSize(width: min(16, side), height: min(12, side - 2))
+    }
     /// How far pages (and the artwork riding with them) drift on a page change.
     static let pageDrift: CGFloat = 28
     /// Extra height of the open panel in edit mode: the tray (gallery or
@@ -449,7 +456,8 @@ struct CollapsedView: View {
 
     // MARK: Leading
 
-    @ViewBuilder private var leading: some View {
+    /// The leading wing's content (internal so tests can measure it).
+    @ViewBuilder var leading: some View {
         switch activity {
         case .media, .trackChange:
             // Room for the artwork, which the root lays out at the same
@@ -513,7 +521,8 @@ struct CollapsedView: View {
 
     // MARK: Trailing
 
-    @ViewBuilder private var trailing: some View {
+    /// The trailing wing's content (internal so tests can measure it).
+    @ViewBuilder var trailing: some View {
         switch activity {
         case .media:
             if model.showsSongName, let title = model.nowPlaying.track?.title, !title.isEmpty {
@@ -524,8 +533,9 @@ struct CollapsedView: View {
                         .frame(width: 14, height: 10)
                 }
             } else {
+                let bars = NotchLayout.wingBarsSize(notchHeight: model.notchSize.height)
                 SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
-                    .frame(width: 16, height: 12)
+                    .frame(width: bars.width, height: bars.height)
             }
         case .trackChange:
             TrackPeekTitle(track: model.nowPlaying.track, accent: model.accent)

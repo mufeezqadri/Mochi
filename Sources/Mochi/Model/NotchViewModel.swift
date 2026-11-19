@@ -470,7 +470,7 @@ final class NotchViewModel {
     }
 
     /// Wing width while music plays with the song name shown.
-    static let songWingWidth: CGFloat = 104
+    static let songWingWidth: CGFloat = 96
 
     /// What the song-start banner reads: the title, then the artist.
     var trackBannerText: String {
@@ -487,7 +487,7 @@ final class NotchViewModel {
     /// middle can't carry text, so the right wing holds the name instead.
     var trackBannerWingWidth: CGFloat {
         if !hasHardwareNotch { return wingWidth(for: .media) }
-        return max(wingWidth, 92)
+        return max(wingWidth, Self.textWingWidth)
     }
 
     /// Whether the song-start peek is the name filling the whole notch.
@@ -504,20 +504,39 @@ final class NotchViewModel {
         return ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
-    /// The base wing: a square-ish slot as wide as the notch is tall.
-    var wingWidth: CGFloat { notchSize.height + 10 }
+    /// The base wing: a square slot as wide as the notch is tall, plus a
+    /// hair, so the artwork (and the bars opposite) sit a point further from
+    /// the island's side than from its top and bottom.
+    var wingWidth: CGFloat { notchSize.height + 2 }
+
+    /// Wings sized to the longest thing they show, plus the inset a wide
+    /// wing keeps from the island's edge (`NotchLayout.wideWingInset`).
+    /// "100%" beside the charging bolt.
+    static let percentWingWidth: CGFloat = 40
+    /// The level bar beside the speaker or sun.
+    static let levelWingWidth: CGFloat = 46
+    /// A timer's "1:39:00", its ring, "Done".
+    static let timeWingWidth: CGFloat = 54
+    /// A recording's "10:00:00".
+    static let recordingWingWidth: CGFloat = 62
+    /// Wings for peeks that carry a name: device, download, meeting, and a
+    /// new song's name beside a camera housing.
+    static let textWingWidth: CGFloat = 84
+    /// Wings for the longer lines: a screenshot's "Click to open Shelf",
+    /// Mochi's line, a transcript.
+    static let wideTextWingWidth: CGFloat = 88
 
     /// Wings breathe to fit what they hold: glyphs stay compact, names get room.
     func wingWidth(for activity: Activity) -> CGFloat {
         switch activity {
         case .media: showsSongName && nowPlaying.track != nil ? max(wingWidth, Self.songWingWidth) : wingWidth
-        case .charging, .lowBattery: wingWidth
-        case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
-        case .timer, .timerDone: max(wingWidth, 58)
-        case .recording: max(wingWidth, 62)
+        case .charging, .lowBattery: max(wingWidth, Self.percentWingWidth)
+        case .volume, .brightness, .keyboardBacklight: max(wingWidth, Self.levelWingWidth)
+        case .timer, .timerDone: max(wingWidth, Self.timeWingWidth)
+        case .recording: max(wingWidth, Self.recordingWingWidth)
         case .trackChange: trackBannerWingWidth
-        case .device, .download, .meeting, .screenshot, .mochi: max(wingWidth, 92)
-        case .transcript: max(wingWidth, 96)
+        case .device, .download, .meeting: max(wingWidth, Self.textWingWidth)
+        case .screenshot, .mochi, .transcript: max(wingWidth, Self.wideTextWingWidth)
         }
     }
 
@@ -538,9 +557,10 @@ final class NotchViewModel {
         return CGRect(x: x, y: (notchSize.height - side) / 2, width: side, height: side)
     }
 
+    /// The notch, its two wings, and the ears either side.
     var collapsedSize: CGSize {
         let wings = activity.map { wingWidth(for: $0) * 2 } ?? 0
-        return CGSize(width: notchSize.width + wings + 8 * 2, height: notchSize.height)
+        return CGSize(width: notchSize.width + wings + 2 * wingEdgeInset, height: notchSize.height)
     }
 
     /// Height of the open panel's header row: the notch's height, but never

@@ -61,7 +61,8 @@ import Testing
         let text = MeetingPeekText(title: "A very long meeting title that scrolls", minutes: 0, accent: Theme.daylight(at: .now))
         let fitted = NSHostingView(rootView: text.environment(\.wingHeight, height)).fittingSize
         #expect(fitted.height <= height)
-        #expect(fitted.width <= 86)
+        #expect(fitted.width <= MeetingPeekText.maxWidth)
+        #expect(MeetingPeekText.maxWidth + NotchLayout.wideWingInset <= NotchViewModel.textWingWidth)
     }
 }
 

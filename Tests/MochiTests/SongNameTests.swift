@@ -110,7 +110,7 @@ import Testing
         let m = model(scratch, island: false, title: "Chalo", artist: "")
         m.pulse(.trackChange("id"))
         #expect(!m.showsTrackBanner)
-        #expect(m.wingWidth(for: .trackChange("x")) == 92)
+        #expect(m.wingWidth(for: .trackChange("x")) == NotchViewModel.textWingWidth)
     }
 
     @Test func holdsLongEnoughToRead() {

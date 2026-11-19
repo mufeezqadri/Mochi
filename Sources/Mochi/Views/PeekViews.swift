@@ -69,7 +69,7 @@ struct MochiPeekText: View {
             .foregroundStyle(accent.accentText)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .frame(maxWidth: 84, alignment: .trailing)
+            .frame(maxWidth: NotchViewModel.wideTextWingWidth - NotchLayout.wideWingInset, alignment: .trailing)
     }
 }
 
@@ -371,6 +371,9 @@ struct MeetingPeekText: View {
 
     private var compact: Bool { PeekViews.isCompact(notchHeight: wingHeight) }
 
+    /// All the room its wing has beside the edge inset.
+    static let maxWidth = NotchViewModel.textWingWidth - NotchLayout.wideWingInset
+
     private var capsule: some View {
         Text("Join")
             .font(.system(size: compact ? 8.5 : 9.5, weight: .bold, design: .rounded))
@@ -395,11 +398,11 @@ struct MeetingPeekText: View {
                         .foregroundStyle(accent.accentText)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: 44, alignment: .trailing)
+                .frame(maxWidth: 41, alignment: .trailing)
             }
             capsule
         }
-        .frame(maxWidth: 86, alignment: .trailing)
+        .frame(maxWidth: Self.maxWidth, alignment: .trailing)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(MeetingReminder.caption(minutes: minutes)). Click to join.")
     }

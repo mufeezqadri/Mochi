@@ -190,7 +190,7 @@ final class FakeMeetingOpener: MeetingOpening {
         #expect(NotchViewModel.Activity.meeting(title: "", minutes: 0, link: MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"])!, id: "").priority
                 > NotchViewModel.Activity.charging(1).priority)
         #expect(meeting().duration == 6)
-        #expect(model.wingWidth(for: meeting()) == max(model.wingWidth, 92))
+        #expect(model.wingWidth(for: meeting()) == max(model.wingWidth, NotchViewModel.textWingWidth))
         scratch.tearDown()
     }
 

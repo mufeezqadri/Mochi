@@ -194,7 +194,7 @@ struct ScreenshotModelTests {
         let activity = NotchViewModel.Activity.screenshot(file)
         #expect(activity.priority == 45)
         #expect(activity.duration == 4)
-        #expect(model.wingWidth(for: activity) == max(model.wingWidth, 92))
+        #expect(model.wingWidth(for: activity) == max(model.wingWidth, NotchViewModel.wideTextWingWidth))
     }
 
     @Test func shelfSettingOffKeepsTheShelfEmpty() {
