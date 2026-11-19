@@ -32,7 +32,11 @@ final class PillModel {
     /// Copied text attached as context (the chip), if any.
     private(set) var attachment: PillAttachment?
     private(set) var answer = ""
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase = .idle {
+        didSet { if phase != .listening, micLevel != 0 { micLevel = 0 } }
+    }
+    /// How loud the microphone is while listening (0…1), for the glow.
+    private(set) var micLevel: Double = 0
     /// Finished turns of this session, the context for follow-ups.
     private(set) var history: [ChatTurn] = []
     /// The brain that's answering (or answered) the current question.
@@ -360,7 +364,13 @@ final class PillModel {
             try listener.start { [weak self] words in
                 guard let self, self.phase == .listening else { return }
                 self.draft = words
+            } onLevel: { [weak self] level in
+                guard let self, self.phase == .listening else { return }
+                let clamped = min(max(level, 0), 1)
+                // Small wobbles aren't worth a redraw.
+                if abs(clamped - self.micLevel) >= 0.02 || (clamped == 0) != (self.micLevel == 0) { self.micLevel = clamped }
             }
+            micLevel = 0
             phase = .listening
         } catch {
             phase = .failed(BrainError.describe(error))
