@@ -87,28 +87,30 @@ import Testing
         return m
     }
 
-    @Test func islandGrowsToFitTheWholeName() {
+    @Test func theNotchKeepsItsPlayingSize() {
+        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
+        for title in ["Chalo Na", String(repeating: "Samar Jafri | All Trending Songs | ", count: 4)] {
+            let m = model(scratch, island: true, title: title)
+            #expect(m.wingWidth(for: .trackChange("x")) == m.wingWidth(for: .media))
+            #expect(m.trackBannerText.hasPrefix(title))
+        }
+    }
+
+    @Test func theNameReplacesTheArtworkWhileItShows() {
         let scratch = ScratchDefaults(); defer { scratch.tearDown() }
         let m = model(scratch, island: true, title: "Chalo Na")
-        let text = NotchViewModel.bannerTextWidth(m.trackBannerText)
-        let island = m.notchSize.width + 2 * m.wingWidth(for: .trackChange("x")) + 16
-        // Room for artwork, the full text and the bars.
-        #expect(island >= text + NotchLayout.wingArtworkSide + 8 + 8 + 14 + 24 - 0.5)
+        #expect(!m.showsTrackBanner)
+        m.pulse(.trackChange("id"))
+        #expect(m.showsTrackBanner)
         #expect(m.trackBannerText == "Chalo Na · Audivo Studio")
     }
 
-    @Test func veryLongNamesAreCappedAndGlide() {
-        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
-        let m = model(scratch, island: true, title: String(repeating: "Samar Jafri | All Trending Songs | ", count: 4))
-        let island = m.notchSize.width + 2 * m.wingWidth(for: .trackChange("x")) + 16
-        #expect(abs(island - NotchViewModel.maxBannerIslandWidth) < 0.5)
-    }
-
-    @Test func besideAHardwareNotchTheRightWingFitsTheName() {
+    @Test func besideAHardwareNotchTheNameStaysInTheRightWing() {
         let scratch = ScratchDefaults(); defer { scratch.tearDown() }
         let m = model(scratch, island: false, title: "Chalo", artist: "")
-        #expect(m.wingWidth(for: .trackChange("x")) >= NotchViewModel.bannerTextWidth("Chalo") + 16 - 0.5)
-        #expect(m.wingWidth(for: .trackChange("x")) <= 220)
+        m.pulse(.trackChange("id"))
+        #expect(!m.showsTrackBanner)
+        #expect(m.wingWidth(for: .trackChange("x")) == 92)
     }
 
     @Test func holdsLongEnoughToRead() {

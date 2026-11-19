@@ -265,7 +265,9 @@ struct NotchView: View {
             return model.nowPlaying.track != nil ? .card : nil
         }
         switch model.activity {
-        case .media, .trackChange: return .wing
+        case .media: return .wing
+        // The song-start name fills the whole notch; the artwork steps aside.
+        case .trackChange: return model.showsTrackBanner ? nil : .wing
         default: return nil
         }
     }
@@ -454,29 +456,23 @@ struct CollapsedView: View {
         }
     }
 
-    /// A new song on a floating island: its whole name across the island's
-    /// middle (no camera housing there), artwork on the left, bars on the
-    /// right. It fades back to the compact wings when the peek ends.
+    /// A new song on a drawn notch: its name fills the notch at its usual
+    /// size, gliding through when it's longer than the notch, then the peek
+    /// fades back to the artwork and bars.
     private var trackBanner: some View {
-        let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
-        return HStack(spacing: 8) {
-            Color.clear.frame(width: side, height: side)
-            MarqueeText(text: model.trackBannerText,
-                        font: .system(size: NotchViewModel.trackBannerFontSize, weight: .semibold, design: .rounded),
-                        color: Theme.text, speed: 28, gap: 28, isActive: true)
-                .frame(maxWidth: .infinity)
-            SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
-                .frame(width: 14, height: 10)
-        }
-        .padding(.horizontal, 6)
-        .frame(height: model.notchSize.height)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Now playing: \(model.trackBannerText)")
+        MarqueeText(text: model.trackBannerText,
+                    font: .system(size: NotchViewModel.trackBannerFontSize, weight: .semibold, design: .rounded),
+                    color: Theme.text, speed: 30, gap: 32, isActive: true)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
+            .frame(height: model.notchSize.height)
+            .accessibilityLabel("Now playing: \(model.trackBannerText)")
     }
 
     private var showsArtwork: Bool {
         switch activity {
-        case .media, .trackChange: true
+        case .media: true
+        case .trackChange: !model.showsTrackBanner
         default: false
         }
     }

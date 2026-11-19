@@ -439,22 +439,20 @@ final class NotchViewModel {
 
     /// Font of the song-start banner (shared by the view and the sizing).
     static let trackBannerFontSize: CGFloat = 11.5
-    /// The widest the whole island grows for a song's name; longer names glide.
-    static let maxBannerIslandWidth: CGFloat = 560
 
-    /// Wings wide enough to show the whole song name when it starts. A
-    /// drawn notch (no camera housing) spans the name across its middle;
-    /// beside a hardware notch the name lives in the right wing.
+    /// The song-start peek never widens the notch on a drawn notch: the name
+    /// fills the notch at its playing size (gliding through when it's long),
+    /// then fades back to the artwork and bars. Beside a camera housing the
+    /// middle can't carry text, so the right wing holds the name instead.
     var trackBannerWingWidth: CGFloat {
-        let text = Self.bannerTextWidth(trackBannerText)
-        if !hasHardwareNotch {
-            // artwork + gaps + text + bars + side padding
-            let content = NotchLayout.wingArtworkSide + 8 + text + 8 + 14 + 24
-            let wing = (content - notchSize.width - 16) / 2
-            let maxWing = (Self.maxBannerIslandWidth - notchSize.width - 16) / 2
-            return min(max(wingWidth, 92, wing), maxWing)
-        }
-        return min(max(wingWidth, 92, text + 16), 220)
+        if !hasHardwareNotch { return wingWidth(for: .media) }
+        return max(wingWidth, 92)
+    }
+
+    /// Whether the song-start peek is the name filling the whole notch.
+    var showsTrackBanner: Bool {
+        if case .trackChange? = activity { return !hasHardwareNotch }
+        return false
     }
 
     /// Rendered width of `text` in the banner font.
