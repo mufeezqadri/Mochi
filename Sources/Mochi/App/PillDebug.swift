@@ -97,6 +97,58 @@ enum PillDebug {
         return true
     }
 
+    /// `NOTCH_RENDER_WELCOME=<folder>` draws every Welcome Tour step to
+    /// `welcome-<step>.png` there (offscreen, mixed permission states from a
+    /// fake probe, scratch defaults), then quits.
+    static func renderWelcome() -> Bool {
+        guard let folder = ProcessInfo.processInfo.environment["NOTCH_RENDER_WELCOME"] else { return false }
+        // A suite named by a temporary path stays out of ~/Library/Preferences.
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("mochi-welcome-\(UUID().uuidString)").path
+        guard let defaults = UserDefaults(suiteName: path) else { return true }
+        defer {
+            defaults.removePersistentDomain(forName: path)
+            try? FileManager.default.removeItem(atPath: path + ".plist")
+        }
+        let model = OnboardingModel(
+            defaults: defaults,
+            probe: SampleProbe(),
+            pillSettings: PillSettings(defaults: defaults, secrets: EmptySecrets()),
+            recorderSettings: RecorderSettings(defaults: defaults)
+        )
+        for step in OnboardingModel.Step.allCases {
+            let view = OnboardingView(model: model, onFinish: {}, onClose: {}, showcase: true)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            if let image = renderer.cgImage {
+                let rep = NSBitmapImageRep(cgImage: image)
+                let url = URL(fileURLWithPath: folder).appendingPathComponent("welcome-\(step).png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: url)
+            }
+            model.next()
+        }
+        return true
+    }
+
+    private final class EmptySecrets: SecretStore, @unchecked Sendable {
+        func read() throws -> String? { nil }
+        func write(_ value: String?) -> Bool { true }
+    }
+
+    /// Mixed statuses, and nothing ever prompts.
+    @MainActor private final class SampleProbe: PermissionProbing {
+        func status(of permission: OnboardingPermission) -> OnboardingPermissionStatus {
+            switch permission {
+            case .screen: .notDetermined
+            case .microphone: .granted
+            case .camera: .notDetermined
+            case .calendar: .denied
+            case .speech: .granted
+            }
+        }
+        func request(_ permission: OnboardingPermission) async {}
+        func openSettings(for permission: OnboardingPermission) {}
+    }
+
     /// `NOTCH_RENDER_BALL=<folder>` draws the minimized ball's faces
     /// (content, blinking, looking up-left, delighted, thinking) to PNGs
     /// there (offscreen, over a light and a dark backdrop), then quits.

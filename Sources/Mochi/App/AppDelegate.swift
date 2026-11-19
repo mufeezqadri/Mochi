@@ -24,6 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Updates.
     private let updater = Updater()
 
+    // The Welcome Tour.
+    private lazy var onboarding = OnboardingWindowController { [unowned self] in
+        OnboardingModel(
+            defaults: .standard,
+            probe: LivePermissionProbe(),
+            pillSettings: pillSettings,
+            recorderSettings: recorder.recorder.settings
+        )
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         // The last changes, in case macOS's preferences service didn't keep them.
         settingsBackup.flush()
@@ -55,8 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hotKey.onPress = { [weak self] in self?.controller.toggle() }
             hotKey.register()
             updater.start()
+            // After the notch is up, so the tour never opens over a blank screen.
+            if OnboardingModel.shouldShowAtLaunch(defaults: .standard) { onboarding.show() }
         }
         #if DEBUG
+        if PillDebug.renderWelcome() { NSApp.terminate(nil) }
         if PillDebug.renderAskAIWidget(model: model) { NSApp.terminate(nil) }
         if PillDebug.renderBall(model: pill.model) { NSApp.terminate(nil) }
         _ = RecorderDebug.render(model: model)
@@ -93,6 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
+        let tourItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showWelcomeTour), keyEquivalent: "")
+        tourItem.target = self
+        menu.addItem(tourItem)
         menu.addItem(.separator())
 
         recordItem.target = self
@@ -313,6 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Opens the notch in edit mode.
     @objc private func editWidgets() {
         controller.edit()
+    }
+
+    @objc private func showWelcomeTour() {
+        onboarding.show()
     }
 
     /// The standard About box (name, version and icon from Info.plist). The app
