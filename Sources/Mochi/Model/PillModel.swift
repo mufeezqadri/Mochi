@@ -31,6 +31,8 @@ final class PillModel {
     private(set) var question = ""
     /// Copied text attached as context (the chip), if any.
     private(set) var attachment: PillAttachment?
+    /// The last question asked in words (typed or spoken), for ↑ to recall.
+    private(set) var lastQuestion: String?
     private(set) var answer = ""
     private(set) var phase: Phase = .idle {
         didSet { if phase != .listening, micLevel != 0 { micLevel = 0 } }
@@ -133,6 +135,7 @@ final class PillModel {
         draft = ""
         question = ""
         attachment = nil
+        lastQuestion = nil
         lastAction = nil
         lastPrompt = nil
         answer = ""
@@ -153,6 +156,7 @@ final class PillModel {
     }
 
     func ask(_ text: String) {
+        lastQuestion = text
         if attachment != nil {
             run(.ask(text))
         } else {
