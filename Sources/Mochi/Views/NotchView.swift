@@ -495,7 +495,7 @@ struct CollapsedView: View {
                 .foregroundStyle(Theme.low)
         case .volume(let level, let muted):
             VolumePeekGlyph(symbolName: Self.volumeSymbol(level: level, muted: muted), accent: model.accent)
-        case .device(_, let symbol, let connected):
+        case .device(_, let symbol, let connected, _):
             DevicePeekGlyph(symbolName: symbol, connected: connected, accent: model.accent)
         case .download:
             DownloadPeekGlyph(accent: model.accent)
@@ -533,8 +533,8 @@ struct CollapsedView: View {
             percent(level, tint: Theme.low)
         case .volume(let level, let muted):
             VolumePeekBar(level: level, muted: muted, accent: model.accent)
-        case .device(let name, _, let connected):
-            DevicePeekName(name: name, connected: connected, accent: model.accent)
+        case .device(let name, _, let connected, let battery):
+            DevicePeekName(name: name, connected: connected, battery: battery, accent: model.accent)
         case .download(let url):
             DownloadPeekName(url: url)
         case .transcript(let app, _, let text):

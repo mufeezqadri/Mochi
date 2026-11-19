@@ -23,7 +23,7 @@ final class NotchViewModel {
         case lowBattery(Int)
         case timerDone
         case volume(level: Double, muted: Bool)
-        case device(name: String, symbol: String, connected: Bool)
+        case device(name: String, symbol: String, connected: Bool, battery: BluetoothBattery? = nil)
         case download(URL)
         case transcript(app: String, bundleID: String?, text: String)
 
@@ -175,6 +175,11 @@ final class NotchViewModel {
     }
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// How headphone battery is read; replaced in tests.
+    @ObservationIgnored var batteryReader: any BluetoothBatteryReading = LiveBluetoothBatteryReader()
+    @ObservationIgnored var batteryRetryInterval: Duration = .seconds(1)
+    @ObservationIgnored private var batteryTask: Task<Void, Never>?
+    private static let batteryAttempts = 3
     @ObservationIgnored private var daylightTimer: Timer?
 
     /// `defaults`, `pasteboard` and `calendarAccess` are injectable so tests
@@ -260,10 +265,10 @@ final class NotchViewModel {
             self?.pulse(.volume(level: level, muted: muted))
         }
         bluetooth.onConnect = { [weak self] device in
-            self?.pulse(.device(name: device.name, symbol: device.symbolName, connected: true))
+            self?.deviceConnected(device)
         }
         bluetooth.onDisconnect = { [weak self] device in
-            self?.pulse(.device(name: device.name, symbol: device.symbolName, connected: false))
+            self?.deviceDisconnected(device)
         }
         downloads.onFinished = { [weak self] url in
             self?.pulse(.download(url))
@@ -383,6 +388,42 @@ final class NotchViewModel {
             guard !Task.isCancelled else { return }
             Theme.Motion.animate(Theme.Motion.settle) { self?.transientActivity = nil }
         }
+    }
+
+    // MARK: Bluetooth battery
+
+    /// A device peek at once; the battery follows when the device reports it.
+    func deviceConnected(_ device: BluetoothService.Device) {
+        batteryTask?.cancel()
+        pulse(.device(name: device.name, symbol: device.symbolName, connected: true))
+        let reader = batteryReader
+        let interval = batteryRetryInterval
+        batteryTask = Task { [weak self] in
+            // Levels often arrive a second or two after the connection.
+            for attempt in 0..<Self.batteryAttempts {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { return }
+                let battery = await reader.read(name: device.name, address: device.address,
+                                                allowSlow: attempt == Self.batteryAttempts - 1)
+                guard !Task.isCancelled else { return }
+                if let battery, !battery.isEmpty {
+                    self?.showBattery(battery, for: device)
+                    return
+                }
+            }
+        }
+    }
+
+    /// Disconnect peeks never show battery.
+    func deviceDisconnected(_ device: BluetoothService.Device) {
+        batteryTask?.cancel()
+        pulse(.device(name: device.name, symbol: device.symbolName, connected: false))
+    }
+
+    /// Updates the device peek in place, only while that same peek is still showing.
+    private func showBattery(_ battery: BluetoothBattery, for device: BluetoothService.Device) {
+        guard case .device(let name, let symbol, true, _)? = transientActivity, name == device.name else { return }
+        pulse(.device(name: name, symbol: symbol, connected: true, battery: battery))
     }
 
     // MARK: Pages
