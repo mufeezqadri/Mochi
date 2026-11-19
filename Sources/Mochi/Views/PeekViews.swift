@@ -35,7 +35,12 @@ struct MochiPeekFace: View {
     var body: some View {
         let side = PeekViews.iconSide(18, notchHeight: wingHeight)
         ZStack {
-            Circle().fill(accent.wash(0.28))
+            // A body of its own on the black notch (the pill's smoky glass
+            // vanishes here): the theme colour, deepened so the white face
+            // reads, with a soft rim.
+            Circle().fill(LinearGradient(colors: [accent.from, accent.to], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Circle().fill(Color.black.opacity(0.34))
+            Circle().strokeBorder(accent.from.opacity(0.9), lineWidth: 0.8)
             Face(mood: mood.face, gaze: .zero, blinking: false)
                 .frame(width: 40, height: 40)
                 .scaleEffect(side / 26)
