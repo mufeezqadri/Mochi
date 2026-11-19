@@ -228,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Peeks
 
     private enum Peek: Int {
-        case volume, bluetooth, downloads, brightness, meetings
+        case volume, bluetooth, downloads, brightness, meetings, screenshots, screenshotsToShelf
     }
 
     private func rebuildPeeksMenu() {
@@ -241,7 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             (.bluetooth, "Headphones Connected", model.bluetoothPeeks, "Asks for Bluetooth access the first time"),
             (.downloads, "Download Finished", model.downloadPeeks, "Asks for access to Downloads the first time"),
         ]
-        for (peek, title, on, tip) in rows {
+        let rows2: [(Peek, String, Bool, String)] = [
+            (.screenshots, "Screenshots", model.screenshotPeeks, "A thumbnail when you take a screenshot"),
+            (.screenshotsToShelf, "Add Screenshots to Shelf", model.screenshotsToShelf, "Keeps new screenshots on the Shelf (the files stay where they are)"),
+        ]
+        for (peek, title, on, tip) in rows + rows2 {
             let item = NSMenuItem(title: title, action: #selector(togglePeek(_:)), keyEquivalent: "")
             item.target = self
             item.tag = peek.rawValue
@@ -259,6 +263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .bluetooth: model.bluetoothPeeks.toggle()
         case .downloads: model.downloadPeeks.toggle()
         case .meetings: model.meetingPeeks.toggle()
+        case .screenshots: model.screenshotPeeks.toggle()
+        case .screenshotsToShelf: model.screenshotsToShelf.toggle()
         case nil: break
         }
     }

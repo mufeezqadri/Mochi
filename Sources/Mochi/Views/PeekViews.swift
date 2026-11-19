@@ -1,3 +1,4 @@
+import QuickLookThumbnailing
 import SwiftUI
 
 /// Compact wing content for system "peeks". Each peek has a `leading` glyph and a `trailing` readout,
@@ -154,6 +155,67 @@ struct DownloadPeekName: View {
         MarqueeText(text: url.deletingPathExtension().lastPathComponent, font: Theme.label, speed: 26, gap: 24, isActive: true)
             .frame(maxWidth: 74, alignment: .trailing)
             .accessibilityLabel("Downloaded \(url.lastPathComponent)")
+    }
+}
+
+// MARK: Screenshots
+
+/// The new screenshot's thumbnail (a recording's first frame), as a small
+/// rounded square sized to fit the island.
+struct ScreenshotPeekGlyph: View {
+    let url: URL
+    let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        let side = PeekViews.iconSide(20, notchHeight: wingHeight)
+        let shape = RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+        ZStack {
+            if let thumbnail {
+                Image(nsImage: thumbnail)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: ScreenshotWatcher.isRecording(url) ? "record.circle" : "camera.viewfinder")
+                    .font(.system(size: side * 0.7, weight: .semibold))
+                    .foregroundStyle(accent.accent)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+        .task(id: url) { thumbnail = await Self.thumbnail(for: url, side: side) }
+    }
+
+    private static func thumbnail(for url: URL, side: CGFloat) async -> NSImage? {
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
+                                                   scale: 3, representationTypes: .thumbnail)
+        guard let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return nil }
+        return NSImage(cgImage: rep.cgImage, size: NSSize(width: side, height: side))
+    }
+}
+
+struct ScreenshotPeekName: View {
+    let url: URL
+    let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
+
+    private var label: String { ScreenshotWatcher.isRecording(url) ? "Recording" : "Screenshot" }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            MarqueeText(text: label, font: Theme.label, speed: 26, gap: 24, isActive: true)
+            if !PeekViews.isCompact(notchHeight: wingHeight) {
+                Text("Click to open Shelf")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(accent.accentText)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: 80, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) saved. Click to open Shelf.")
     }
 }
 

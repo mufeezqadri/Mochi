@@ -97,6 +97,7 @@ final class NotchController {
             self.stickyOpen = false
             self.setExpanded(false)
         }
+        model.onRequestExpand = { [weak self] in self?.setExpanded(true) }
         model.onEditingChange = { [weak self] editing in self?.editingChanged(editing) }
         model.requestKeyboard = { [weak self] in self?.panel?.makeKey() }
         model.presentModal = { [weak self] body in self?.presentModal(body) }
@@ -317,13 +318,13 @@ final class NotchController {
             }
         case .leftMouseDown:
             // The collapsed island never takes clicks itself (the panel ignores
-            // mouse events until it opens), so a click on it while a meeting
-            // peek is up is seen here, by the global monitor, and joins the call.
-            if !model.isExpanded, case .meeting? = model.transientActivity,
+            // mouse events until it opens), so a click on it while a clickable
+            // peek is up (a meeting, a screenshot) is seen here, by the global monitor.
+            if !model.isExpanded, model.transientActivity?.isClickable == true,
                rect(model.collapsedSize).insetBy(dx: -4, dy: 0).contains(NSEvent.mouseLocation) {
                 pendingOpen?.cancel()
                 pendingOpen = nil
-                model.joinShownMeeting()
+                model.handleCollapsedClick()
                 return
             }
             dragBaseline = dragPasteboard.changeCount
