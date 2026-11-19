@@ -137,6 +137,10 @@ final class NotchViewModel {
     var notchSize = CGSize(width: 185, height: 32)
     var scale: CGFloat = 1
     var isDropTargeted = false
+    /// The screen has a camera housing: the middle of the island is out of
+    /// bounds for content. Without one Mochi draws the notch, and its middle
+    /// can carry text (the song-start banner).
+    var hasHardwareNotch = true
     /// The island lives on a screen without a hardware notch and floats.
     var isFloatingIsland = false
     /// A fullscreen app covers the island's screen.
@@ -438,11 +442,11 @@ final class NotchViewModel {
     static let maxBannerIslandWidth: CGFloat = 560
 
     /// Wings wide enough to show the whole song name when it starts. A
-    /// floating island (no camera housing) spans the name across its middle;
+    /// drawn notch (no camera housing) spans the name across its middle;
     /// beside a hardware notch the name lives in the right wing.
     var trackBannerWingWidth: CGFloat {
         let text = Self.bannerTextWidth(trackBannerText)
-        if isFloatingIsland {
+        if !hasHardwareNotch {
             // artwork + gaps + text + bars + side padding
             let content = NotchLayout.wingArtworkSide + 8 + text + 8 + 14 + 24
             let wing = (content - notchSize.width - 16) / 2

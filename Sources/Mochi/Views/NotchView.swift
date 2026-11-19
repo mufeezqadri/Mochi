@@ -420,7 +420,7 @@ struct CollapsedView: View {
         let width = model.wingWidth(for: activity)
         let wide = width > model.wingWidth + 4
         Group {
-            if case .trackChange = activity, model.isFloatingIsland {
+            if case .trackChange = activity, !model.hasHardwareNotch {
                 trackBanner
             } else {
                 HStack(spacing: 0) {

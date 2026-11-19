@@ -76,7 +76,7 @@ import Testing
     private func model(_ scratch: ScratchDefaults, island: Bool, title: String, artist: String = "Audivo Studio") -> NotchViewModel {
         let m = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
         m.notchSize = island ? CGSize(width: 150, height: 16) : CGSize(width: 185, height: 32)
-        m.isFloatingIsland = island
+        m.hasHardwareNotch = !island
         m.nowPlaying.backend = .universal
         m.nowPlaying.apply(remoteUpdate(title: title, artist: artist, playing: true))
         return m

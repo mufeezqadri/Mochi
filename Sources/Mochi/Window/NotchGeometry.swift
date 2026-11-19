@@ -46,6 +46,11 @@ struct NotchGeometry {
         Self.menuBarHeight(frame: screen.frame, visibleFrame: screen.visibleFrame)
     }
 
+    /// The screen has a camera housing (so nothing can be drawn in the middle).
+    var hasHardwareNotch: Bool {
+        screen.safeAreaInsets.top > 0 && screen.auxiliaryTopLeftArea != nil && screen.auxiliaryTopRightArea != nil
+    }
+
     /// Size of the resting island: the hardware notch, or a slim floating pill.
     var notchSize: CGSize {
         Self.notchSize(

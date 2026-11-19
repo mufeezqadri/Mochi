@@ -137,6 +137,7 @@ final class NotchController {
         screenFrame = screen.frame
         topInset = geometry.topInset
         isFloatingIsland = geometry.isFloatingIsland
+        model.hasHardwareNotch = geometry.hasHardwareNotch
         model.scale = geometry.scale
         model.notchSize = CGSize(
             width: geometry.notchSize.width / geometry.scale,

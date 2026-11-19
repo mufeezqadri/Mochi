@@ -318,7 +318,11 @@ struct MarqueeText: View {
                         .offset(x: -x)
                         // The leading edge fades only once text has slid under
                         // it: at rest the first letters are always readable.
-                        .mask(Self.edgeMask(leadingFade: min(x, Self.fadeWidth), width: boxWidth))
+                        .mask(alignment: .leading) {
+                            // Leading-aligned: the strip is far wider than the
+                            // box, and a centred mask would hide all of it.
+                            Self.edgeMask(leadingFade: min(x, Self.fadeWidth), width: boxWidth)
+                        }
                     }
                     .transition(.opacity)
                 }
