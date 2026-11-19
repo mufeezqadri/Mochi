@@ -133,12 +133,25 @@ struct EventRow: View {
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                     }
+                    if let link = event.meetingLink {
+                        JoinMeetingButton(link: link, accent: accent)
+                    }
                 }
             } else {
-                Label("Clear for today", systemImage: "checkmark.circle")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .symbolRenderingMode(.hierarchical)
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Clear for today", systemImage: "checkmark.circle")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .symbolRenderingMode(.hierarchical)
+                    Button { CalendarService.openInternetAccounts() } label: {
+                        Text("Add calendars…")
+                            .font(Theme.label)
+                            .foregroundStyle(accent.accentText)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .help("Add Google, Outlook or other calendars in Internet Accounts")
+                }
             }
         }
     }
@@ -165,5 +178,22 @@ struct ConnectCalendarButton: View {
         .buttonStyle(SurfaceButtonStyle(accent: accent))
         .help(Self.title)
         .accessibilityLabel(Self.title)
+    }
+}
+
+/// "Join" for an event with a call link, small enough for a one-column card.
+struct JoinMeetingButton: View {
+    let link: MeetingLink
+    let accent: Accent
+
+    var body: some View {
+        Button { link.open() } label: {
+            Label("Join", systemImage: "video.fill").buttonText()
+        }
+        .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true,
+                                        padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
+        .fixedSize()
+        .help("Join the call")
+        .accessibilityLabel("Join meeting")
     }
 }

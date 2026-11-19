@@ -229,3 +229,65 @@ struct TranscriptPeekText: View {
         .accessibilityLabel("New transcript from \(app): \(text)")
     }
 }
+
+// MARK: Meetings
+
+struct MeetingPeekGlyph: View {
+    let accent: Accent
+    @State private var landed = false
+
+    var body: some View {
+        Image(systemName: "video.fill")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(accent.accent)
+            .symbolEffect(.bounce, options: .nonRepeating, value: landed)
+            .task { landed = true }
+            .accessibilityLabel("Meeting")
+    }
+}
+
+/// The meeting's name over "in 5 min" and a Join capsule. A 16pt island has
+/// one line: "in 5 min" beside the capsule. The wing never takes clicks (the
+/// island's panel ignores the mouse while collapsed); a click on the island
+/// joins, see `NotchController`, so the capsule is the cue, not the target.
+struct MeetingPeekText: View {
+    let title: String
+    let minutes: Int
+    let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
+
+    private var compact: Bool { PeekViews.isCompact(notchHeight: wingHeight) }
+
+    private var capsule: some View {
+        Text("Join")
+            .font(.system(size: compact ? 8.5 : 9.5, weight: .bold, design: .rounded))
+            .foregroundStyle(Color.black.opacity(0.85))
+            .padding(.horizontal, 6)
+            .frame(height: compact ? min(12, wingHeight - 4) : 15)
+            .background(Capsule().fill(accent.accent))
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if compact {
+                Text(MeetingReminder.caption(minutes: minutes))
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(accent.accentText)
+                    .lineLimit(1)
+            } else {
+                VStack(alignment: .trailing, spacing: 0) {
+                    MarqueeText(text: title, font: Theme.label, speed: 26, gap: 24, isActive: true)
+                    Text(MeetingReminder.caption(minutes: minutes))
+                        .font(Theme.wingCaption)
+                        .foregroundStyle(accent.accentText)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: 44, alignment: .trailing)
+            }
+            capsule
+        }
+        .frame(maxWidth: 86, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(MeetingReminder.caption(minutes: minutes)). Click to join.")
+    }
+}

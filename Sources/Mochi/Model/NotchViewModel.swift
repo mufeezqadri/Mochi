@@ -28,12 +28,15 @@ final class NotchViewModel {
         case device(name: String, symbol: String, connected: Bool, battery: BluetoothBattery? = nil)
         case download(URL)
         case transcript(app: String, bundleID: String?, text: String)
+        /// A call is about to start (`minutes` 0 = now): one click joins.
+        case meeting(title: String, minutes: Int, link: MeetingLink, id: String)
 
         /// Higher wins. A peek never interrupts a more important one.
         var priority: Int {
             switch self {
             case .lowBattery: 90
             case .timerDone: 80
+            case .meeting: 75
             case .charging: 70
             case .device: 60
             case .transcript: 55
@@ -53,6 +56,7 @@ final class NotchViewModel {
             case .volume, .brightness, .keyboardBacklight: 1.8
             case .charging: 3
             case .timerDone: 3.5
+            case .meeting: 6
             case .transcript: 3
             default: 2.5
             }
@@ -61,7 +65,7 @@ final class NotchViewModel {
         /// Peeks that still matter when the panel is open or over fullscreen.
         var isUrgent: Bool {
             switch self {
-            case .lowBattery, .timerDone: true
+            case .lowBattery, .timerDone, .meeting: true
             default: false
             }
         }
@@ -73,7 +77,7 @@ final class NotchViewModel {
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
                  (.volume, .volume), (.brightness, .brightness), (.keyboardBacklight, .keyboardBacklight),
                  (.device, .device), (.download, .download),
-                 (.transcript, .transcript):
+                 (.transcript, .transcript), (.meeting, .meeting):
                 true
             default:
                 false
@@ -97,6 +101,7 @@ final class NotchViewModel {
             case .device: "device"
             case .download: "download"
             case .transcript: "transcript"
+            case .meeting: "meeting"
             }
         }
     }
@@ -192,7 +197,13 @@ final class NotchViewModel {
         }
     }
 
+    /// A Join peek shortly before calls that carry a video link.
+    var meetingPeeks: Bool {
+        didSet { defaults.set(meetingPeeks, forKey: Keys.meetings) }
+    }
+
     private enum Keys {
+        static let meetings = "notch.peek.meetings"
         static let brightness = "notch.peek.brightness"
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
@@ -206,6 +217,10 @@ final class NotchViewModel {
     @ObservationIgnored private var batteryTask: Task<Void, Never>?
     private static let batteryAttempts = 3
     @ObservationIgnored private var daylightTimer: Timer?
+    /// Opens meeting links; replaced in tests.
+    @ObservationIgnored var meetingOpener: any MeetingOpening = SystemMeetingOpener()
+    @ObservationIgnored private var reminder: MeetingReminder?
+    @ObservationIgnored private var reminderTimer: Timer?
 
     /// `defaults`, `pasteboard` and `calendarAccess` are injectable so tests
     /// never touch the user's settings, clipboard or calendar.
@@ -217,7 +232,7 @@ final class NotchViewModel {
         let layout = LayoutStore(defaults: defaults)
         self.layout = layout
         pageID = layout.layout.pages[0].id
-        calendar = CalendarService(access: calendarAccess)
+        calendar = CalendarService(access: calendarAccess, defaults: defaults)
         shelf = ShelfStore(defaults: defaults)
         let speech = SpeechAppMonitor()
         speechApps = speech
@@ -229,6 +244,7 @@ final class NotchViewModel {
         downloadPeeks = defaults.bool(forKey: Keys.downloads)
         volumePeeks = defaults.object(forKey: Keys.volume) as? Bool ?? true
         headerBattery = HeaderBatteryMode.load(from: defaults)
+        meetingPeeks = defaults.object(forKey: Keys.meetings) as? Bool ?? true
         brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
@@ -256,7 +272,23 @@ final class NotchViewModel {
     func start() {
         nowPlaying.start()
         battery.start()
+        let reminder = MeetingReminder(isEnabled: { [weak self] in self?.meetingPeeks ?? false }) { [weak self] due in
+            self?.pulse(.meeting(title: due.title, minutes: due.minutes, link: due.link, id: due.id))
+        }
+        self.reminder = reminder
+        calendar.onReload = { [weak self] in
+            guard let self else { return }
+            reminder.check(self.calendar.meetingEvents)
+        }
         calendar.start()
+        // Reloads come once a minute; the reminder wants finer timing.
+        reminderTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                reminder.check(self.calendar.meetingEvents)
+            }
+        }
+        reminderTimer?.tolerance = 3
         speechApps.onChange = { [weak self] running in
             guard let self else { return }
             clipboard.speechAppsChanged()
@@ -356,7 +388,7 @@ final class NotchViewModel {
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)
-        case .trackChange, .device, .download: max(wingWidth, 92)
+        case .trackChange, .device, .download, .meeting: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }
     }
@@ -419,6 +451,18 @@ final class NotchViewModel {
             guard !Task.isCancelled else { return }
             Theme.Motion.animate(Theme.Motion.settle) { self?.transientActivity = nil }
         }
+    }
+
+    /// Joins the meeting the collapsed island is showing (a click on the
+    /// island; see `NotchController`), and lets the peek go. False when no
+    /// meeting peek is up.
+    @discardableResult
+    func joinShownMeeting() -> Bool {
+        guard case .meeting(_, _, let link, _)? = transientActivity else { return false }
+        link.open(using: meetingOpener)
+        pulseTask?.cancel()
+        Theme.Motion.animate(Theme.Motion.settle) { transientActivity = nil }
+        return true
     }
 
     // MARK: Bluetooth battery

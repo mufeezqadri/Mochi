@@ -64,6 +64,30 @@ final class WidgetFitTests {
         }
     }
 
+    /// A next event with a call link shows a Join button; an empty granted
+    /// calendar shows the add-calendars link. Both fit every size.
+    @Test(arguments: [WidgetKind.glance, .nextEvent], [true, false])
+    func joinButtonAndEmptyStateFit(kind: WidgetKind, withMeeting: Bool) {
+        let scratch = ScratchDefaults()
+        defer { scratch.tearDown() }
+        let model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .granted)
+        if withMeeting {
+            model.calendar.nextEvent = .init(
+                title: "Quarterly planning with the whole extended leadership team", start: .now.addingTimeInterval(300),
+                end: .now.addingTimeInterval(2100), color: .blue, id: "e",
+                meetingLink: MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"]))
+        }
+        for size in kind.sizes {
+            let width = cell(size).width - 2 * Theme.cardPadding
+            let row = EventRow(calendar: model.calendar, accent: model.accent, now: .now)
+            let taken = NSHostingController(rootView: row.environment(\.colorScheme, .dark))
+                .sizeThatFits(in: CGSize(width: width, height: 1000))
+            #expect(taken.width <= width + 0.5, "\(kind) \(size) meeting \(withMeeting): \(taken.width) pt wide in \(width) pt")
+            let widget = WidgetView(model: model, item: WidgetItem(id: UUID(), kind: kind, size: size, position: GridPosition(column: 0, row: 0)))
+            expectFits(widget, in: size, "\(kind) \(size) meeting \(withMeeting)")
+        }
+    }
+
     @Test func connectCalendarShortensOnlyWhenItMustFit() {
         let wide = NSHostingController(rootView: Label(ConnectCalendarButton.title, systemImage: ConnectCalendarButton.symbol).buttonText())
             .sizeThatFits(in: CGSize(width: 1000, height: 1000))

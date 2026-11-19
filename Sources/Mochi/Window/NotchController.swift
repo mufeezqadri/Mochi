@@ -316,6 +316,16 @@ final class NotchController {
                 if y < screenFrame.maxY - topInset - model.notchSize.height * model.scale - 12 { return }
             }
         case .leftMouseDown:
+            // The collapsed island never takes clicks itself (the panel ignores
+            // mouse events until it opens), so a click on it while a meeting
+            // peek is up is seen here, by the global monitor, and joins the call.
+            if !model.isExpanded, case .meeting? = model.transientActivity,
+               rect(model.collapsedSize).insetBy(dx: -4, dy: 0).contains(NSEvent.mouseLocation) {
+                pendingOpen?.cancel()
+                pendingOpen = nil
+                model.joinShownMeeting()
+                return
+            }
             dragBaseline = dragPasteboard.changeCount
             isDraggingFile = false
             // A click elsewhere finishes editing, but only once the button

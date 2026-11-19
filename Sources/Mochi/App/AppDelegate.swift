@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
+    private let calendarsMenu = NSMenu(title: "Calendars")
     private let batteryMenu = NSMenu(title: "Battery in Header")
 
     // The AI pill.
@@ -134,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         peeksItem.submenu = peeksMenu
         menu.addItem(peeksItem)
 
+        let calendarsItem = NSMenuItem(title: "Calendars", action: nil, keyEquivalent: "")
+        calendarsMenu.delegate = self
+        calendarsItem.submenu = calendarsMenu
+        menu.addItem(calendarsItem)
+
         let batteryItem = NSMenuItem(title: "Battery in Header", action: nil, keyEquivalent: "")
         batteryMenu.delegate = self
         batteryItem.submenu = batteryMenu
@@ -160,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildDisplayMenu()
         } else if menu === peeksMenu {
             rebuildPeeksMenu()
+        } else if menu === calendarsMenu {
+            rebuildCalendarsMenu()
         } else if menu === batteryMenu {
             rebuildBatteryMenu()
         } else {
@@ -211,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Peeks
 
     private enum Peek: Int {
-        case volume, bluetooth, downloads, brightness
+        case volume, bluetooth, downloads, brightness, meetings
     }
 
     private func rebuildPeeksMenu() {
@@ -220,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let rows: [(Peek, String, Bool, String)] = [
             (.volume, "Volume", model.volumePeeks, "A brief level bar when the volume changes"),
             (.brightness, "Brightness", model.brightnessPeeks, "A brief level bar when screen or keyboard brightness changes"),
+            (.meetings, "Meetings", model.meetingPeeks, "A Join button a few minutes before calls"),
             (.bluetooth, "Headphones Connected", model.bluetoothPeeks, "Asks for Bluetooth access the first time"),
             (.downloads, "Download Finished", model.downloadPeeks, "Asks for access to Downloads the first time"),
         ]
@@ -240,8 +249,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .brightness: model.brightnessPeeks.toggle()
         case .bluetooth: model.bluetoothPeeks.toggle()
         case .downloads: model.downloadPeeks.toggle()
+        case .meetings: model.meetingPeeks.toggle()
         case nil: break
         }
+    }
+
+    // MARK: Calendars
+
+    private func rebuildCalendarsMenu() {
+        calendarsMenu.removeAllItems()
+        let calendar = controller.model.calendar
+        if calendar.access == .granted {
+            let sections = CalendarMenu.sections(calendars: calendar.calendars(), excluded: calendar.excludedCalendars)
+            for section in sections {
+                let header = NSMenuItem(title: section.title, action: nil, keyEquivalent: "")
+                header.isEnabled = false
+                calendarsMenu.addItem(header)
+                for row in section.rows {
+                    let item = NSMenuItem(title: row.title, action: #selector(toggleCalendar(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = row.id
+                    item.state = row.included ? .on : .off
+                    item.indentationLevel = 1
+                    calendarsMenu.addItem(item)
+                }
+            }
+            if !sections.isEmpty { calendarsMenu.addItem(.separator()) }
+        } else {
+            let allow = NSMenuItem(title: "Allow Calendar Access…", action: #selector(allowCalendarAccess), keyEquivalent: "")
+            allow.target = self
+            calendarsMenu.addItem(allow)
+            calendarsMenu.addItem(.separator())
+        }
+        let add = NSMenuItem(title: "Add Google, Outlook or other calendars…", action: #selector(addCalendars), keyEquivalent: "")
+        add.target = self
+        add.toolTip = "Accounts added in System Settings → Internet Accounts show up here"
+        calendarsMenu.addItem(add)
+    }
+
+    @objc private func toggleCalendar(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        controller.model.calendar.setIncluded(id, sender.state != .on)
+    }
+
+    @objc private func allowCalendarAccess() {
+        let calendar = controller.model.calendar
+        if calendar.access == .denied {
+            CalendarService.openPrivacySettings()
+        } else {
+            calendar.requestAccess()
+        }
+    }
+
+    @objc private func addCalendars() {
+        CalendarService.openInternetAccounts()
     }
 
     // MARK: Header battery

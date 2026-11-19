@@ -505,6 +505,8 @@ struct CollapsedView: View {
             DownloadPeekGlyph(accent: model.accent)
         case .transcript(let app, let bundleID, _):
             TranscriptPeekGlyph(source: SourceApp(bundleID: bundleID, name: app), accent: model.accent)
+        case .meeting:
+            MeetingPeekGlyph(accent: model.accent)
         }
     }
 
@@ -545,6 +547,8 @@ struct CollapsedView: View {
             DownloadPeekName(url: url)
         case .transcript(let app, _, let text):
             TranscriptPeekText(app: app, text: text, accent: model.accent)
+        case .meeting(let title, let minutes, _, _):
+            MeetingPeekText(title: title, minutes: minutes, accent: model.accent)
         }
     }
 

@@ -32,6 +32,39 @@ import Testing
     }
 }
 
+@MainActor
+@Suite struct MeetingPeekRenderTests {
+    @Test(arguments: [CGFloat(32), 16])
+    func meetingPeekIsVisibleInTheCollapsedIsland(height: CGFloat) throws {
+        let scratch = ScratchDefaults()
+        defer { scratch.tearDown() }
+        let model = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
+        model.notchSize = CGSize(width: 185, height: height)
+        model.pulse(.meeting(title: "Design review", minutes: 5,
+                             link: try #require(MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"])), id: "e"))
+
+        let size = model.collapsedSize
+        let renderer = ImageRenderer(content: NotchView(model: model).frame(width: size.width, height: size.height))
+        renderer.scale = 2
+        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        var lit = 0
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                if let c = bitmap.colorAt(x: x, y: y), c.alphaComponent > 0.5, c.brightnessComponent > 0.3 { lit += 1 }
+            }
+        }
+        #expect(lit > 20)
+    }
+
+    @Test(arguments: [CGFloat(32), 16])
+    func meetingPeekTextFitsTheIsland(height: CGFloat) {
+        let text = MeetingPeekText(title: "A very long meeting title that scrolls", minutes: 0, accent: Theme.daylight(at: .now))
+        let fitted = NSHostingView(rootView: text.environment(\.wingHeight, height)).fittingSize
+        #expect(fitted.height <= height)
+        #expect(fitted.width <= 86)
+    }
+}
+
 /// The wing artwork must fit inside the island, whatever its height.
 @Suite struct WingArtworkSizeTests {
     @Test func fullSizeBesideAHardwareNotch() {
