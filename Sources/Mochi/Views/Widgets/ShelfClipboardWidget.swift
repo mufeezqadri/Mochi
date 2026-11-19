@@ -16,7 +16,8 @@ struct ShelfClipboardWidget: View {
             HStack(spacing: Theme.grid) {
                 ShelfView(model: model, compact: true)
                     .frame(maxWidth: .infinity)
-                ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true)
+                ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true,
+                              requestKeyboard: { model.requestKeyboard?() })
                     .frame(maxWidth: .infinity)
             }
         }
@@ -32,7 +33,8 @@ struct ShelfClipboardWidget: View {
                     ShelfView(model: model, compact: true)
                         .transition(.liquid(reduceMotion: reduceMotion))
                 case .clipboard:
-                    ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true)
+                    ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true,
+                              requestKeyboard: { model.requestKeyboard?() })
                         .transition(.liquid(reduceMotion: reduceMotion))
                 }
             }

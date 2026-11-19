@@ -108,7 +108,8 @@ final class ClipboardStoreTests {
         }
         #expect(store.items.count == ClipboardStore.maxItems)
         #expect(store.items.contains { $0.text == "keep me" && $0.pinned })
-        #expect(store.items.first?.text == "item \(ClipboardStore.maxItems + 9)")
+        #expect(store.items.first?.text == "keep me")
+        #expect(store.items[1].text == "item \(ClipboardStore.maxItems + 9)")
         #expect(!store.items.contains { $0.text == "item 0" })
     }
 
@@ -126,7 +127,7 @@ final class ClipboardStoreTests {
         store.togglePin(two)
 
         store.delete(store.items.first { $0.text == "one" }!)
-        #expect(store.items.map(\.text) == ["three", "two"])
+        #expect(store.items.map(\.text) == ["two", "three"])
 
         store.clearUnpinned()
         #expect(store.items.map(\.text) == ["two"])
@@ -223,7 +224,7 @@ final class ClipboardStoreTests {
 
         let reloaded = ClipboardStore(pasteboard: pasteboard, defaults: scratch.defaults)
         #expect(reloaded.items.map(\.text) == store.items.filter { $0.kind != .image }.map(\.text))
-        #expect(reloaded.items.map(\.kind) == [.file, .link, .text])
+        #expect(reloaded.items.map(\.kind) == [.text, .file, .link])
         #expect(reloaded.items.map(\.id) == store.items.filter { $0.kind != .image }.map(\.id))
         #expect(reloaded.pinnedItems.map(\.text) == ["plain"])
 
@@ -255,7 +256,7 @@ final class ClipboardStoreTests {
         copyExternally("new copy")
         reloaded.poll()
         let again = ClipboardStore(pasteboard: pasteboard, defaults: scratch.defaults)
-        #expect(again.items.map(\.text) == ["new copy", "from last year", "/tmp/a.txt"])
+        #expect(again.items.map(\.text) == ["from last year", "new copy", "/tmp/a.txt"])
     }
 
     @Test("Without wiring, a store attributes nothing and treats every copy as plain")
