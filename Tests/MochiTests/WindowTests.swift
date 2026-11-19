@@ -310,6 +310,10 @@ struct NotchPanelClickTests {
     /// A scroll event: `units` .line is a mouse wheel, .pixel a trackpad.
     private func wheel(_ units: CGScrollEventUnit, down: Int32 = 0, right: Int32 = 0) throws -> NSEvent {
         let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: down, wheel2: right, wheel3: 0))
+        // Say outright whether it's continuous (trackpad): left unset, the
+        // flag sometimes follows the real input device in use, which made
+        // this test fail now and then while the trackpad was being used.
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: units == .pixel ? 1 : 0)
         return try #require(NSEvent(cgEvent: cg))
     }
 
