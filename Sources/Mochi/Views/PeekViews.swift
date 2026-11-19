@@ -124,6 +124,28 @@ struct DownloadPeekName: View {
 
 // MARK: Transcripts
 
+/// An app icon cropped to its coloured face. macOS draws every app icon with
+/// a transparent margin (about 9% a side) and a bright glass rim along its
+/// top edge; at wing size those read as white gaps above and to the left of
+/// the icon. The icon is drawn `bleed` times larger and clipped to its
+/// squircle, so only the face shows, edge to edge.
+struct AppIconFace: View {
+    let image: NSImage
+    let side: CGFloat
+
+    /// Covers the margin and the rim (11% a side of the full icon).
+    static let bleed: CGFloat = 1.28
+
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: side * Self.bleed, height: side * Self.bleed)
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: side * 0.24, style: .continuous))
+    }
+}
+
 /// The dictation app's icon, settling in with a soft ripple (a waveform when
 /// the app has no icon to show).
 struct TranscriptPeekGlyph: View {
@@ -135,11 +157,7 @@ struct TranscriptPeekGlyph: View {
     var body: some View {
         Group {
             if let icon = AppIconCache.icon(for: source) {
-                Image(nsImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: PeekViews.iconSide(17, notchHeight: wingHeight),
-                           height: PeekViews.iconSide(17, notchHeight: wingHeight))
+                AppIconFace(image: icon, side: PeekViews.iconSide(17, notchHeight: wingHeight))
             } else {
                 Image(systemName: "waveform")
                     .font(.system(size: 13, weight: .semibold))

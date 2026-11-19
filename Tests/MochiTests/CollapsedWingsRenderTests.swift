@@ -69,3 +69,28 @@ import Testing
         #expect(tall > short)
     }
 }
+
+/// App icons in the wings show only their coloured face: no transparent
+/// margin, no light rim at the top or left edge.
+@MainActor
+@Suite struct AppIconFaceTests {
+    @Test func iconFillsItsSlotWithoutTheRim() throws {
+        // A macOS-style icon: 9% transparent margin, a white 2% rim, pink face.
+        let n = 200
+        let icon = makeImage(width: n, height: n) { x, y in
+            let margin = 18, rim = 4
+            if x < margin || y < margin || x >= n - margin || y >= n - margin { return (0, 0, 0, 0) }
+            if x < margin + rim || y < margin + rim { return (255, 255, 255, 255) }
+            return (240, 160, 195, 255)
+        }
+        let renderer = ImageRenderer(content: AppIconFace(image: icon, side: 12).background(Color.black))
+        renderer.scale = 4
+        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        let mid = bitmap.pixelsWide / 2
+        // Just inside the top and left edges (clear of the rounded corners).
+        for (x, y) in [(mid, 1), (1, mid), (mid, bitmap.pixelsHigh - 2), (bitmap.pixelsWide - 2, mid)] {
+            let c = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            #expect(c.redComponent > 0.8 && c.greenComponent < 0.75, "pixel \(x),\(y) should be the pink face")
+        }
+    }
+}
