@@ -111,7 +111,8 @@ struct WidgetView: View {
                 onOpened: { model.onRequestCollapse?() }
             )
         case .shelf: ShelfView(model: model)
-        case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full)
+        case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full,
+                                 requestKeyboard: { model.requestKeyboard?() })
         case .shelfAndClipboard: ShelfClipboardWidget(model: model, size: item.size)
         case .weather:
             WeatherWidget(weather: model.weather, model: model, size: item.size, accent: model.accent, live: !standIn)
