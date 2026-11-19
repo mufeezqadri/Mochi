@@ -93,3 +93,47 @@ struct PillRevealTests {
         #expect(reveal.isComplete(at: t0.addingTimeInterval(0.1)))
     }
 }
+
+/// The model keeps the reveal, timed by its own clock, as chunks arrive.
+@MainActor
+@Suite("Answer reveal in the pill")
+struct PillModelRevealTests {
+    let scratch = ScratchDefaults()
+
+    @Test func chunksRevealFromWhenTheyArrive() async {
+        let brain = ControlledBrain()
+        let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
+        let model = PillModel(settings: settings, appleStatus: { .unsupported }, makeBrain: { _, _ in brain })
+        let clock = TestClock()
+        model.now = { clock.now }
+        model.ask("q")
+        #expect(await waitUntil { brain.calls.count == 1 })
+        brain.send("one two three four")
+        #expect(await waitUntil { model.answer == "one two three four" })
+        #expect(model.reveal.visibleText(at: clock.now) == "")
+        #expect(model.reveal.visibleText(at: clock.now.addingTimeInterval(0.05)) == "one two")
+        clock.advance(0.05)
+        brain.send("one two three four five six")
+        #expect(await waitUntil { model.answer == "one two three four five six" })
+        // Carries on from the two words on show.
+        #expect(model.reveal.visibleText(at: clock.now) == "one two")
+        #expect(model.reveal.visibleText(at: clock.now.addingTimeInterval(0.1)) == "one two three four five six")
+        scratch.tearDown()
+    }
+
+    @Test func aNewQuestionClearsTheReveal() async {
+        let brain = ControlledBrain()
+        let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
+        let model = PillModel(settings: settings, appleStatus: { .unsupported }, makeBrain: { _, _ in brain })
+        model.ask("q")
+        #expect(await waitUntil { brain.calls.count == 1 })
+        brain.send("an answer")
+        brain.finish()
+        #expect(await waitUntil { model.phase == .idle })
+        model.ask("another")
+        #expect(model.reveal.text.isEmpty)
+        model.close()
+        #expect(model.reveal == StreamReveal())
+        scratch.tearDown()
+    }
+}

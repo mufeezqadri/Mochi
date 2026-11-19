@@ -50,8 +50,9 @@ struct StreamReveal: Equatable {
     /// How many words are on show at `now`.
     func visibleWords(at now: Date) -> Int {
         let elapsed = max(now.timeIntervalSince(anchorTime), 0)
-        // A hair of slack, so a word due exactly now isn't lost to rounding.
-        let count = anchorCount + elapsed / interval + 1e-6
+        // A little slack (a thousandth of a word), so a word due exactly now
+        // isn't lost to rounding: today's dates only carry about 0.1µs.
+        let count = anchorCount + elapsed / interval + 1e-3
         return min(Int(count.rounded(.down)), wordEnds.count)
     }
 

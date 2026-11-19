@@ -39,6 +39,8 @@ final class PillModel {
     }
     /// How loud the microphone is while listening (0…1), for the glow.
     private(set) var micLevel: Double = 0
+    /// Word-by-word reveal of `answer`, timed by `now` as chunks arrive.
+    private(set) var reveal = StreamReveal()
     /// Finished turns of this session, the context for follow-ups.
     private(set) var history: [ChatTurn] = []
     /// The brain that's answering (or answered) the current question.
@@ -56,6 +58,8 @@ final class PillModel {
     @ObservationIgnored var makeBrain: @MainActor (BrainKind, PillSettings) -> Brain?
     @ObservationIgnored var listener: SpeechListener?
     @ObservationIgnored var openHandOff: @MainActor (HandOff, String) -> Bool
+    /// The clock the reveal runs on.
+    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
     /// Puts text on the pasteboard without recording it as a clip.
     @ObservationIgnored var copyText: @MainActor (String) -> Void = { text in
         NSPasteboard.general.clearContents()
@@ -139,6 +143,7 @@ final class PillModel {
         lastAction = nil
         lastPrompt = nil
         answer = ""
+        reveal = StreamReveal()
         history = []
         answeringBrain = nil
         note = nil
@@ -228,6 +233,7 @@ final class PillModel {
         lastPrompt = prompt
         lastAction = action
         answer = ""
+        reveal = StreamReveal()
         note = nil
         switch resolution {
         case .setup(let help):
@@ -285,6 +291,7 @@ final class PillModel {
                 for try await text in brain.reply(to: question, history: history) {
                     guard let self, self.generation == current else { return }
                     self.answer = text
+                    self.reveal.update(to: text, at: self.now())
                     self.phase = .answering
                 }
                 guard let self, self.generation == current else { return }
@@ -389,6 +396,7 @@ final class PillModel {
         open()
         self.question = question
         self.answer = answer
+        reveal = StreamReveal(showing: answer)
         answeringBrain = brain
         phase = .idle
     }

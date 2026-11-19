@@ -124,3 +124,23 @@ extension PillModel {
         !answer.isEmpty && (phase == .idle || phase == .answering)
     }
 }
+
+/// A row of the brain menu (⌘K, or a click on the chip).
+struct BrainMenuItem: Equatable {
+    var title: String
+    var preference: BrainPreference
+    var checked: Bool
+}
+
+extension PillModel {
+    /// Automatic, then each brain on offer here, the current choice ticked.
+    var brainMenu: [BrainMenuItem] {
+        let current = settings.preference
+        let brains = BrainChoice.offered(apple: apple).map { kind in
+            let preference: BrainPreference = kind == .apple ? .apple : .gemini
+            let title = kind == .gemini ? "Gemini (sent to Google)" : "Apple Intelligence (on this Mac)"
+            return BrainMenuItem(title: title, preference: preference, checked: current == preference)
+        }
+        return [BrainMenuItem(title: "Automatic", preference: .automatic, checked: current == .automatic)] + brains
+    }
+}

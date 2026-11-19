@@ -244,3 +244,26 @@ struct PillKeyEventTests {
         #expect(key(36, "\r", .capsLock) == .send)
     }
 }
+
+@MainActor
+@Suite("Pill brain menu")
+struct PillBrainMenuTests {
+    let scratch = ScratchDefaults()
+
+    @Test func listsTheBrainsOnOfferWithTheChoiceTicked() {
+        let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
+        let model = PillModel(settings: settings, appleStatus: { .ready }, makeBrain: { _, _ in nil })
+        #expect(model.brainMenu.map(\.title) == ["Automatic", "Apple Intelligence (on this Mac)", "Gemini (sent to Google)"])
+        #expect(model.brainMenu.map(\.checked) == [true, false, false])
+        model.choose(.gemini)
+        #expect(model.brainMenu.map(\.checked) == [false, false, true])
+        scratch.tearDown()
+    }
+
+    @Test func hidesApplesModelWhereItsUnsupported() {
+        let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
+        let model = PillModel(settings: settings, appleStatus: { .unsupported }, makeBrain: { _, _ in nil })
+        #expect(model.brainMenu.map(\.preference) == [.automatic, .gemini])
+        scratch.tearDown()
+    }
+}
