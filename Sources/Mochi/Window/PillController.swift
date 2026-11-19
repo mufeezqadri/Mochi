@@ -72,6 +72,10 @@ final class PillController {
     /// Opens the pill (from the ball when it's showing).
     func present(focus: Bool) { flow.summon(focus: focus) }
 
+    /// Opens the pill about copied text (nil: none to ask about), running
+    /// `action` at once when given a one-shot one.
+    func askAbout(_ text: String?, action: ClipboardAIAction? = nil) { flow.askAbout(text, action: action) }
+
     /// Drifts back into the notch and forgets the conversation.
     func dismiss() { flow.close() }
 

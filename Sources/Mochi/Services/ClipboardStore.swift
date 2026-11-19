@@ -371,6 +371,28 @@ final class ClipboardStore {
         lastPasteboardKey = item.key
     }
 
+    /// Puts plain text on the pasteboard (an AI answer) without recording it
+    /// as a new history entry: Mochi's own copy is skipped, like `copy(_:)`.
+    func copyText(_ text: String) {
+        let pb = pasteboard
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        ignoreChange = pb.changeCount
+        lastChange = pb.changeCount
+        lastPasteboardKey = Self.contentKey(of: pb)
+    }
+
+    /// The text on the pasteboard now, trimmed, or nil when there is none.
+    var currentText: String? {
+        guard let s = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !s.isEmpty else { return nil }
+        return s
+    }
+
+    /// Asks the app to open the AI pill about some copied text: with the
+    /// action to run at once, or nil to just type a question.
+    @ObservationIgnored var onAskAI: ((String, ClipboardAIAction?) -> Void)?
+
     /// Copies the item and pastes it into the app that was in front (⌘V).
     /// Without Accessibility access it only copies (and asks once for access).
     func paste(_ item: Item) -> PasteOutcome {

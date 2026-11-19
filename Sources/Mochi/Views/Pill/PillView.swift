@@ -87,6 +87,9 @@ struct PillView: View {
                     .transition(.opacity)
             }
             body(for: model.phase)
+            if let attachment = model.attachment, showsField {
+                AttachmentChip(attachment: attachment, remove: model.removeAttachment)
+            }
             if showsField { field }
         }
     }
@@ -155,7 +158,18 @@ struct PillView: View {
         case .listening:
             listening
         case .idle, .answering:
-            if !model.answer.isEmpty { answer }
+            if !model.answer.isEmpty {
+                answer
+                if model.canCopyAnswer {
+                    Button { model.copyAnswer() } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(PillChipStyle(compact: true))
+                    .fixedSize()
+                    .help("Copy the answer")
+                    .accessibilityLabel("Copy answer")
+                }
+            }
         }
     }
 
@@ -296,6 +310,37 @@ private struct BrainMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("Answering with \(model.labelBrain?.title ?? "nothing yet"). Change")
+    }
+}
+
+/// The copied text attached to the question: a quoted first line, the
+/// character count, and a button to take it off.
+private struct AttachmentChip: View {
+    let attachment: PillAttachment
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "text.quote").font(.system(size: 10, weight: .semibold))
+            Text("\u{201C}\(attachment.firstLine)\u{201D}")
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Text("\(attachment.characterCount) characters")
+                .opacity(0.6)
+                .fixedSize()
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 11))
+            }
+            .buttonStyle(.plain)
+            .help("Remove the attached text")
+            .accessibilityLabel("Remove attached text")
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(.white.opacity(0.12)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 0.75))
+        .pillText(0.6)
     }
 }
 
