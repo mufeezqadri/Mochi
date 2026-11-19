@@ -37,13 +37,14 @@ struct VolumePeekGlyph: View {
 }
 
 /// A slim liquid bar that glides to the new level.
-struct VolumePeekBar: View {
+struct LevelPeekBar: View {
     let level: Double
-    let muted: Bool
     let accent: Accent
+    var dimmed = false
+    let label: String
 
     var body: some View {
-        let shown = muted ? 0 : min(max(level, 0), 1)
+        let shown = min(max(level, 0), 1)
         Capsule(style: .continuous)
             .fill(accent.hairline)
             .frame(width: 34, height: 4)
@@ -51,12 +52,23 @@ struct VolumePeekBar: View {
                 Capsule(style: .continuous)
                     .fill(LinearGradient(colors: [accent.from, accent.to], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(4, 34 * shown))
-                    .opacity(muted ? 0.3 : 1)
+                    .opacity(dimmed ? 0.3 : 1)
             }
             .liquidAnimation(Theme.Motion.ripple, value: shown)
             .accessibilityElement()
-            .accessibilityLabel("Volume")
-            .accessibilityValue(muted ? "Muted" : "\(Int(shown * 100)) percent")
+            .accessibilityLabel(label)
+            .accessibilityValue(dimmed ? "Muted" : "\(Int(shown * 100)) percent")
+    }
+}
+
+/// The volume bar: empty and dimmed while muted.
+struct VolumePeekBar: View {
+    let level: Double
+    let muted: Bool
+    let accent: Accent
+
+    var body: some View {
+        LevelPeekBar(level: muted ? 0 : level, accent: accent, dimmed: muted, label: "Volume")
     }
 }
 
