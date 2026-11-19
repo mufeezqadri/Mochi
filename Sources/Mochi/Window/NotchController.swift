@@ -39,6 +39,8 @@ final class NotchController {
     // MARK: Private
 
     private var panel: NotchPanel?
+
+    private let fixedSpace = FixedSpace()
     private var monitors: [Any] = []
     private var pendingOpen: Task<Void, Never>?
     private var pendingClose: Task<Void, Never>?
@@ -105,6 +107,8 @@ final class NotchController {
         self.panel = panel
         reposition()
         panel.orderFrontRegardless()
+        // Out of the desktop-switch slide: the notch stays put on every desktop.
+        fixedSpace.add(panel)
         startMonitoringMouse()
 
         fullscreen.onChange = { [weak self] value in self?.setSuppressed(value) }
