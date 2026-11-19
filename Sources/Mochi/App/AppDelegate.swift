@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let calendarsMenu = NSMenu(title: "Calendars")
     private let batteryMenu = NSMenu(title: "Battery in Header")
     private let weatherMenu = NSMenu(title: "Weather")
+    private let themeMenu = NSMenu(title: "Theme")
 
     // The AI pill.
     private let pillSettings = PillSettings()
@@ -147,6 +148,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         batteryItem.submenu = batteryMenu
         menu.addItem(batteryItem)
 
+        let themeItem = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+        themeMenu.delegate = self
+        themeItem.submenu = themeMenu
+        menu.addItem(themeItem)
+
         let weatherItem = NSMenuItem(title: "Weather", action: nil, keyEquivalent: "")
         weatherMenu.delegate = self
         weatherItem.submenu = weatherMenu
@@ -179,6 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildBatteryMenu()
         } else if menu === weatherMenu {
             rebuildWeatherMenu()
+        } else if menu === themeMenu {
+            rebuildThemeMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -228,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Peeks
 
     private enum Peek: Int {
-        case volume, bluetooth, downloads, brightness, meetings, screenshots, screenshotsToShelf, songName
+        case volume, bluetooth, downloads, brightness, meetings, screenshots, screenshotsToShelf, songName, mochi
     }
 
     private func rebuildPeeksMenu() {
@@ -236,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let model = controller.model
         let rows: [(Peek, String, Bool, String)] = [
             (.songName, "Song Name in Notch", model.showsSongName, "The playing song's name beside the bars, not just the artwork"),
+            (.mochi, "Mochi's Reactions", model.mochiReactions, "Mochi's face on a finished timer, a full charge and your first wake of the day"),
             (.volume, "Volume", model.volumePeeks, "A brief level bar when the volume changes"),
             (.brightness, "Brightness", model.brightnessPeeks, "A brief level bar when screen or keyboard brightness changes"),
             (.meetings, "Meetings", model.meetingPeeks, "A Join button a few minutes before calls"),
@@ -267,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .screenshots: model.screenshotPeeks.toggle()
         case .screenshotsToShelf: model.screenshotsToShelf.toggle()
         case .songName: model.showsSongName.toggle()
+        case .mochi: model.mochiReactions.toggle()
         case nil: break
         }
     }
@@ -360,6 +370,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func chooseWeatherUnit(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let setting = WeatherService.UnitSetting(rawValue: raw) else { return }
         controller.model.weather.setUnitSetting(setting)
+    }
+
+    // MARK: Theme
+
+    private func rebuildThemeMenu() {
+        themeMenu.removeAllItems()
+        let model = controller.model
+        let menuModel = ThemeMenuModel(current: model.theme, followsArtwork: model.themeFollowsArtwork)
+        let daylight = Theme.daylight(at: .now)
+        for row in menuModel.rows {
+            let item = NSMenuItem(title: row.title, action: #selector(chooseTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = row.theme.rawValue
+            item.state = row.checked ? .on : .off
+            item.image = NotchTheme.swatch(for: row.theme.fixedAccent ?? daylight)
+            themeMenu.addItem(item)
+        }
+        themeMenu.addItem(.separator())
+        let match = NSMenuItem(title: menuModel.matchAlbumArtTitle, action: #selector(toggleMatchAlbumArt), keyEquivalent: "")
+        match.target = self
+        match.state = menuModel.matchAlbumArt ? .on : .off
+        match.toolTip = "While music plays, the album art's colours replace the theme"
+        themeMenu.addItem(match)
+    }
+
+    @objc private func chooseTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let theme = NotchTheme(rawValue: raw) else { return }
+        Theme.Motion.animate(Theme.Motion.drift) { controller.model.theme = theme }
+    }
+
+    @objc private func toggleMatchAlbumArt() {
+        Theme.Motion.animate(Theme.Motion.drift) { controller.model.themeFollowsArtwork.toggle() }
     }
 
     // MARK: Header battery

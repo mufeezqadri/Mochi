@@ -22,6 +22,52 @@ extension EnvironmentValues {
     @Entry var wingHeight: CGFloat = 32
 }
 
+// MARK: Mochi
+
+/// Mochi's face in the wing: bounces in, then rests. Sized to fit the island.
+struct MochiPeekFace: View {
+    let mood: MochiMood
+    let accent: Accent
+    @Environment(\.wingHeight) private var wingHeight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        let side = PeekViews.iconSide(18, notchHeight: wingHeight)
+        ZStack {
+            Circle().fill(accent.wash(0.28))
+            Face(mood: mood.face, gaze: .zero, blinking: false)
+                .frame(width: 40, height: 40)
+                .scaleEffect(side / 26)
+        }
+        .frame(width: side, height: side)
+        .clipShape(Circle())
+        .scaleEffect(reduceMotion || settled ? 1 : 0.55)
+        .offset(y: reduceMotion || settled ? 0 : 2)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.spring(duration: 0.45, bounce: 0.5)) { settled = true }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Mochi")
+    }
+}
+
+/// One line beside Mochi's face.
+struct MochiPeekText: View {
+    let text: String
+    let accent: Accent
+
+    var body: some View {
+        Text(text)
+            .font(Theme.wing)
+            .foregroundStyle(accent.accentText)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: 84, alignment: .trailing)
+    }
+}
+
 // MARK: Volume
 
 struct VolumePeekGlyph: View {

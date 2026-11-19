@@ -12,6 +12,8 @@ final class BatteryService {
 
     @ObservationIgnored var onPluggedIn: (() -> Void)?
     @ObservationIgnored var onLowBattery: (() -> Void)?
+    /// Every reading after the first (level or power source may have changed).
+    @ObservationIgnored var onChange: (() -> Void)?
 
     nonisolated static let lowThreshold = 20
 
@@ -100,6 +102,7 @@ final class BatteryService {
                 let change = Self.transition(wasPlugged: wasPlugged, previousLevel: previousLevel, plugged: plugged, level: newLevel)
                 if change.pluggedIn { onPluggedIn?() }
                 if change.low { onLowBattery?() }
+                onChange?()
             }
             return
         }

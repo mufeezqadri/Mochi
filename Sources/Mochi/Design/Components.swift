@@ -338,7 +338,7 @@ struct MarqueeText: View {
     /// Width of the soft edges while scrolling.
     static let fadeWidth: CGFloat = 12
     /// Rest at the start of every loop so the beginning can be read.
-    static let hold: Double = 1.6
+    nonisolated static let hold: Double = 1.6
 
     /// How far the text has slid: still for `hold`, then one full cycle
     /// (text plus gap) at `speed`, then still again at the start.

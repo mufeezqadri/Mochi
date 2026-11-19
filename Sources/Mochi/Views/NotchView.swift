@@ -502,10 +502,16 @@ struct CollapsedView: View {
                 RecordingDot(paused: model.recorder.phase.isPaused, size: 8)
             }
         case .timerDone:
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(model.accent.accent)
-                .symbolEffect(.bounce, options: .nonRepeating, value: activity)
+            if model.timerDoneShowsFace {
+                MochiPeekFace(mood: .celebrating, accent: model.accent)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(model.accent.accent)
+                    .symbolEffect(.bounce, options: .nonRepeating, value: activity)
+            }
+        case .mochi(let mood, _):
+            MochiPeekFace(mood: mood, accent: model.accent)
         case .charging:
             Image(systemName: "bolt.fill")
                 .font(.system(size: 13, weight: .bold))
@@ -566,6 +572,8 @@ struct CollapsedView: View {
             Text("Done")
                 .font(Theme.wing)
                 .foregroundStyle(model.accent.accentText)
+        case .mochi(_, let text):
+            MochiPeekText(text: text, accent: model.accent)
         case .charging(let level):
             percent(level, tint: Theme.charging)
         case .lowBattery(let level):

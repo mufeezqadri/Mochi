@@ -58,6 +58,8 @@ enum BallFace {
         case delighted
         /// An answer is still coming: eyes up, a little "o".
         case thinking
+        /// Drowsy: half-closed eyes, a small flat smile (Mochi's good morning).
+        case sleepy
     }
 
     static func mood(busy: Bool, hovering: Bool) -> Mood {
@@ -171,7 +173,7 @@ struct BallView: View {
 }
 
 /// Two eyes, a lopsided little smile and a blush of the rim's rose.
-private struct Face: View {
+struct Face: View {
     var mood: BallFace.Mood
     var gaze: CGVector
     var blinking: Bool
@@ -214,6 +216,12 @@ private struct Face: View {
                 .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                 .frame(width: 6, height: 3.5)
                 .frame(width: 6, height: 8)
+        case .sleepy:
+            // Half-closed lids: a short, flat eye.
+            Capsule()
+                .fill(Self.ink)
+                .frame(width: 4.6, height: 7.4)
+                .scaleEffect(x: 1, y: blinking ? 0.12 : 0.32)
         case .content, .thinking:
             Capsule()
                 .fill(Self.ink)
@@ -243,6 +251,10 @@ private struct Face: View {
             Circle()
                 .stroke(Self.ink, lineWidth: 1.4)
                 .frame(width: 3.6, height: 3.6)
+        case .sleepy:
+            Smile(depth: 1.2)
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .frame(width: 6, height: 3)
         }
     }
 }

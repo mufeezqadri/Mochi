@@ -22,6 +22,8 @@ final class NotchViewModel {
         case charging(Int)
         case lowBattery(Int)
         case timerDone
+        /// Mochi's face and a line of text (full charge, good morning).
+        case mochi(mood: MochiMood, text: String)
         case volume(level: Double, muted: Bool)
         case brightness(level: Double)
         case keyboardBacklight(level: Double)
@@ -45,6 +47,7 @@ final class NotchViewModel {
             case .download: 50
             case .screenshot: 45
             case .trackChange: 40
+            case .mochi: 35
             case .volume, .brightness, .keyboardBacklight: 30
             case .recording: 25
             case .timer: 20
@@ -57,7 +60,7 @@ final class NotchViewModel {
             switch self {
             case .lowBattery: 5
             case .volume, .brightness, .keyboardBacklight: 1.8
-            case .charging: 3
+            case .charging, .mochi: 3
             case .timerDone, .trackChange: 3.5
             case .meeting: 6
             case .screenshot: 4
@@ -89,7 +92,7 @@ final class NotchViewModel {
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
                  (.volume, .volume), (.brightness, .brightness), (.keyboardBacklight, .keyboardBacklight),
                  (.device, .device), (.download, .download), (.screenshot, .screenshot),
-                 (.transcript, .transcript), (.meeting, .meeting):
+                 (.transcript, .transcript), (.meeting, .meeting), (.mochi, .mochi):
                 true
             default:
                 false
@@ -115,6 +118,7 @@ final class NotchViewModel {
             case .screenshot: "screenshot"
             case .transcript: "transcript"
             case .meeting: "meeting"
+            case .mochi: "mochi"
             }
         }
     }
@@ -239,6 +243,26 @@ final class NotchViewModel {
         didSet { defaults.set(meetingPeeks, forKey: Keys.meetings) }
     }
 
+    /// The chosen accent palette (status menu → Theme).
+    var theme: NotchTheme {
+        didSet { defaults.set(theme.rawValue, forKey: NotchTheme.defaultsKey) }
+    }
+    /// While music plays, the album art's colours take over the theme.
+    var themeFollowsArtwork: Bool {
+        didSet { defaults.set(themeFollowsArtwork, forKey: NotchTheme.followsArtworkKey) }
+    }
+
+    /// Mochi's face reacts: a celebrating face on a finished timer, a happy
+    /// one on a full charge, a sleepy good morning.
+    var mochiReactions: Bool {
+        didSet { defaults.set(mochiReactions, forKey: MochiReactions.reactionsKey) }
+    }
+    /// The finished-timer peek shows Mochi's celebrating face, not the checkmark.
+    var timerDoneShowsFace: Bool { mochiReactions }
+    /// The rules for when Mochi reacts; tests swap in one with their own clock.
+    @ObservationIgnored var reactions: MochiReactions
+    @ObservationIgnored private var wakeObservers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
+
     private enum Keys {
         static let meetings = "notch.peek.meetings"
         static let screenshots = "notch.peek.screenshots"
@@ -294,6 +318,10 @@ final class NotchViewModel {
         screenshotsToShelf = defaults.object(forKey: Keys.screenshotsShelf) as? Bool ?? true
         brightnessPeeks = defaults.object(forKey: Keys.brightness) as? Bool ?? true
         showsSongName = defaults.object(forKey: Keys.songName) as? Bool ?? false
+        theme = NotchTheme.load(from: defaults)
+        themeFollowsArtwork = NotchTheme.loadFollowsArtwork(from: defaults)
+        mochiReactions = defaults.object(forKey: MochiReactions.reactionsKey) as? Bool ?? true
+        reactions = MochiReactions(defaults: defaults)
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
         layout.onChange = { [weak self] in
@@ -371,6 +399,14 @@ final class NotchViewModel {
             guard let self, nowPlaying.isPlaying else { return }
             pulse(.trackChange(id))
         }
+        battery.onChange = { [weak self] in
+            guard let self else { return }
+            batteryReadingChanged(level: battery.level, pluggedIn: battery.isPluggedIn)
+        }
+        // Prime the cycle so an already-full battery at launch stays quiet.
+        _ = reactions.batteryChanged(level: battery.level, pluggedIn: battery.isPluggedIn)
+        observeWake()
+        reactToWake()
         timers.onFinish = { [weak self] _ in
             self?.pulse(.timerDone)
         }
@@ -415,8 +451,8 @@ final class NotchViewModel {
     }
 
     var accent: Accent {
-        if nowPlaying.track != nil, let art = nowPlaying.artworkAccent { return art }
-        return daylight
+        NotchTheme.resolve(theme: theme, followsArtwork: themeFollowsArtwork,
+                           artwork: nowPlaying.track != nil ? nowPlaying.artworkAccent : nil, daylight: daylight)
     }
 
     /// Top corner radius of the open panel.
@@ -475,7 +511,7 @@ final class NotchViewModel {
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)
         case .trackChange: trackBannerWingWidth
-        case .device, .download, .meeting, .screenshot: max(wingWidth, 92)
+        case .device, .download, .meeting, .screenshot, .mochi: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }
     }
@@ -509,6 +545,41 @@ final class NotchViewModel {
             width: expandedSize.width - 2 * (expandedContentInset + NotchLayout.pageInset),
             height: headerHeight + 152 - pageTop - NotchLayout.bottomInset
         )
+    }
+
+    // MARK: Mochi's reactions
+
+    /// A battery reading: Mochi is happy once when the charge reaches 100% on power.
+    func batteryReadingChanged(level: Int, pluggedIn: Bool) {
+        guard mochiReactions else { return }
+        if reactions.batteryChanged(level: level, pluggedIn: pluggedIn) {
+            pulse(.mochi(mood: .happy, text: "Fully charged"))
+        }
+    }
+
+    /// A wake, unlock or launch: the first of the day (from 5am) gets a sleepy good morning.
+    func reactToWake() {
+        guard mochiReactions else { return }
+        if reactions.greetingDue() {
+            pulse(.mochi(mood: .sleepy, text: "Good morning"))
+        }
+    }
+
+    private func observeWake() {
+        guard wakeObservers.isEmpty else { return }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        let sources: [(NotificationCenter, Notification.Name)] = [
+            (workspace, NSWorkspace.didWakeNotification),
+            (workspace, NSWorkspace.screensDidWakeNotification),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked")),
+        ]
+        for (center, name) in sources {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reactToWake() }
+            }
+            wakeObservers.append((center, token))
+        }
     }
 
     // MARK: Actions
