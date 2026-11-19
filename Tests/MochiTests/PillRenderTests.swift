@@ -51,13 +51,17 @@ struct PillRenderTests {
             .background(backdrop.view)
             .environment(\.pillMaterial, .none)
         let host = NSHostingView(rootView: root)
-        let size = host.fittingSize
-        host.frame = CGRect(origin: .zero, size: size)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        // The view reports its size; lay out again with it.
-        host.layoutSubtreeIfNeeded()
+        // The answer measures itself once laid out: fit the window again,
+        // as the pill's window does when the view reports its size.
+        for _ in 0..<3 {
+            host.layoutSubtreeIfNeeded()
+            let size = host.fittingSize
+            if size == host.frame.size { break }
+            host.frame = CGRect(origin: .zero, size: size)
+        }
         host.display()
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -185,7 +189,82 @@ struct PillRenderTests {
             let (attached, _) = makeModel()
             attached.attach("The quarterly numbers show revenue up 12% on last year, led by the new subscription plans.")
             _ = try render(attached, makeChrome(), over: backdrop, name: "attached")
+
+            // No brain set up: the steps.
+            let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore(nil))
+            let setup = PillModel(settings: settings, appleStatus: { .unsupported }, makeBrain: { _, _ in nil })
+            setup.ask("what's a good name for a cat?")
+            _ = try render(setup, makeChrome(), over: backdrop, name: "setup")
+
+            // A long answer: as tall as it gets, then it scrolls.
+            let (long, _) = makeModel()
+            long.showSample(question: "tell me something long", answer: (1...7).map { i in
+                "\(i). A longer answer keeps coming, so the pill grows to its tallest and then the text scrolls inside it."
+            }.joined(separator: "\n\n"), brain: .gemini)
+            let tall = try render(long, makeChrome(), over: backdrop, name: "long")
+            let scale = CGFloat(tall.pixelsWide) / (PillMetrics.width + PillMetrics.margin.leading + PillMetrics.margin.trailing)
+            #expect(CGFloat(tall.pixelsHigh) / scale < PillMetrics.answerMaxHeight + 260)
         }
         scratch.tearDown()
     }
+
+    @Test func theSystemGlassIsInPlaceAndTakesNoClicks() throws {
+        // The live material is a real view under the content (Liquid Glass
+        // on macOS 26 and later, a HUD blur before): it must be there, and
+        // never take a click meant for the field or a button.
+        let view = ZStack {
+            GlassSurface(cornerRadius: 28)
+            Button("Ask") {}
+        }
+        .frame(width: 200, height: 56)
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(x: 0, y: 0, width: 200, height: 56)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let glass = host.subviewsDeep.filter { view in
+            if #available(macOS 26, *), view is NSGlassEffectView { return true }
+            return view is NSVisualEffectView
+        }
+        #expect(glass.count == 1)
+        for point in [NSPoint(x: 20, y: 28), NSPoint(x: 100, y: 28), NSPoint(x: 180, y: 10)] {
+            let hit = host.hitTest(point)
+            #expect(!(hit.map { v in glass.contains { $0 === v || v.isDescendant(of: $0) } } ?? false), "hit \(String(describing: hit)) at \(point)")
+        }
+    }
+
+    @Test func theBallWearsTheSameGlass() throws {
+        for backdrop in Backdrop.allCases {
+            let (model, _) = makeModel()
+            let chrome = BallChrome()
+            chrome.shown = true
+            chrome.backdropLuminance = backdrop == .white ? 1 : 0
+            let view = BallView(model: model, chrome: chrome, actions: BallActions(), fixedMood: .content)
+                .frame(width: BallMetrics.windowSide, height: BallMetrics.windowSide)
+                .background(backdrop.view)
+                .environment(\.pillMaterial, .none)
+            let host = NSHostingView(rootView: view)
+            host.frame = CGRect(x: 0, y: 0, width: BallMetrics.windowSide, height: BallMetrics.windowSide)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            // Under the face, the ball is the dark glass, whatever's behind.
+            let scale = CGFloat(rep.pixelsWide) / BallMetrics.windowSide
+            let below = try #require(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2 + Int(15 * scale))?.usingColorSpace(.sRGB))
+            #expect(below.brightnessComponent < 0.45)
+            if let folder = ProcessInfo.processInfo.environment["MOCHI_PILL_RENDERS"] {
+                let url = URL(fileURLWithPath: folder).appendingPathComponent("ball-\(backdrop.rawValue).png")
+                try #require(rep.representation(using: .png, properties: [:])).write(to: url)
+            }
+        }
+        scratch.tearDown()
+    }
+}
+
+extension NSView {
+    /// Every view under this one, depth first.
+    var subviewsDeep: [NSView] { subviews.flatMap { [$0] + $0.subviewsDeep } }
 }

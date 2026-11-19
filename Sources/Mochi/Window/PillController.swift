@@ -522,6 +522,8 @@ final class PillController {
         // Settle fully on screen, and remember it there.
         anchor = displayedAnchor()
         layout(clamped: false)
+        // Somewhere new: judge the backdrop again (the appearance may have changed too).
+        refreshLook()
         guard placementOverride == nil else { return }
         flow.moved(to: anchor, display: screen(containing: anchor)?.displayUUID)
     }

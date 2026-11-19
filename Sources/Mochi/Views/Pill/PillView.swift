@@ -161,7 +161,8 @@ struct PillView: View {
 
     private var placeholder: String {
         if model.attachment != nil { return "Ask about the copied text…" }
-        return model.history.isEmpty && model.question.isEmpty ? "Ask anything…" : "Ask a follow-up…"
+        let conversing = !model.history.isEmpty || !model.answer.isEmpty || model.isBusy
+        return conversing ? "Ask a follow-up…" : "Ask anything…"
     }
 
     private var field: some View {
