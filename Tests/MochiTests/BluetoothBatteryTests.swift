@@ -94,11 +94,13 @@ private final class FakeReader: BluetoothBatteryReading, @unchecked Sendable {
         let model = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
         model.batteryReader = reader
         model.batteryRetryInterval = .milliseconds(20)
+        model.peekHoldOverride = 60
         return model
     }
 
-    private func wait(until condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    /// The shared, generous wait (returns as soon as the condition holds).
+    private func wait(until condition: @MainActor () -> Bool) async {
+        await waitUntil(condition)
     }
 
     private func battery(of model: NotchViewModel) -> BluetoothBattery? {
@@ -129,8 +131,7 @@ private final class FakeReader: BluetoothBatteryReading, @unchecked Sendable {
         #expect(battery(of: model) == nil)
         // Still the plain peek, unless a slow, busy run let it time out
         // (2.5s) while the three reads were spaced out: either way, no battery.
-        #expect(model.transientActivity == nil
-                || model.transientActivity == .device(name: "Pods", symbol: "airpods", connected: true))
+        #expect(model.transientActivity == .device(name: "Pods", symbol: "airpods", connected: true))
     }
 
     @Test func disconnectNeverShowsBatteryAndStopsReading() async {

@@ -25,7 +25,7 @@ struct ActivityTests {
 
     @Test("Peek durations", arguments: [
         (Activity.lowBattery(5), 5.0), (.volume(level: 1, muted: false), 1.8), (.charging(1), 3), (.timerDone, 3.5),
-        (.trackChange("x"), 2.5), (.download(URL(fileURLWithPath: "/x")), 2.5), (.device(name: "", symbol: "", connected: false), 2.5),
+        (.trackChange("x"), 3.5), (.download(URL(fileURLWithPath: "/x")), 2.5), (.device(name: "", symbol: "", connected: false), 2.5),
     ])
     func durations(activity: Activity, seconds: Double) {
         #expect(activity.duration == seconds)

@@ -295,8 +295,9 @@ struct RecordingToolsModelTests {
     }
 
     @Test func cancelReturnsToIdleAndIgnoresLateResults() async {
+        // Runs until cancelled (a fixed 5s finished on its own on a busy Mac).
         let model = model(gif: { _, _ in
-            try await Task.sleep(for: .seconds(5))
+            try await Task.sleep(for: .seconds(600))
             return URL(fileURLWithPath: "/tmp/never-read/clip.gif")
         })
         model.start(.gif, for: source)

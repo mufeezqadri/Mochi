@@ -419,14 +419,20 @@ struct CollapsedView: View {
     var body: some View {
         let width = model.wingWidth(for: activity)
         let wide = width > model.wingWidth + 4
-        HStack(spacing: 0) {
-            leading
-                .padding(.leading, wide ? 6 : 0)
-                .frame(width: width, height: model.notchSize.height, alignment: wide ? .leading : .center)
-            Spacer(minLength: 0)
-            trailing
-                .padding(.trailing, wide ? 6 : 0)
-                .frame(width: width, height: model.notchSize.height, alignment: wide ? .trailing : .center)
+        Group {
+            if case .trackChange = activity, model.isFloatingIsland {
+                trackBanner
+            } else {
+                HStack(spacing: 0) {
+                    leading
+                        .padding(.leading, wide ? 6 : 0)
+                        .frame(width: width, height: model.notchSize.height, alignment: wide ? .leading : .center)
+                    Spacer(minLength: 0)
+                    trailing
+                        .padding(.trailing, wide ? 6 : 0)
+                        .frame(width: width, height: model.notchSize.height, alignment: wide ? .trailing : .center)
+                }
+            }
         }
         .id(activity.kindID)
         .environment(\.wingHeight, model.notchSize.height)
@@ -446,6 +452,26 @@ struct CollapsedView: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// A new song on a floating island: its whole name across the island's
+    /// middle (no camera housing there), artwork on the left, bars on the
+    /// right. It fades back to the compact wings when the peek ends.
+    private var trackBanner: some View {
+        let side = NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)
+        return HStack(spacing: 8) {
+            Color.clear.frame(width: side, height: side)
+            MarqueeText(text: model.trackBannerText,
+                        font: .system(size: NotchViewModel.trackBannerFontSize, weight: .semibold, design: .rounded),
+                        color: Theme.text, speed: 28, gap: 28, isActive: true)
+                .frame(maxWidth: .infinity)
+            SpectrumView(isPlaying: model.nowPlaying.isPlaying, accent: model.accent)
+                .frame(width: 14, height: 10)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: model.notchSize.height)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Now playing: \(model.trackBannerText)")
     }
 
     private var showsArtwork: Bool {

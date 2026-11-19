@@ -58,7 +58,7 @@ final class NotchViewModel {
             case .lowBattery: 5
             case .volume, .brightness, .keyboardBacklight: 1.8
             case .charging: 3
-            case .timerDone: 3.5
+            case .timerDone, .trackChange: 3.5
             case .meeting: 6
             case .screenshot: 4
             case .transcript: 3
@@ -249,6 +249,9 @@ final class NotchViewModel {
     /// How headphone battery is read; replaced in tests.
     @ObservationIgnored var batteryReader: any BluetoothBatteryReading = LiveBluetoothBatteryReader()
     @ObservationIgnored var batteryRetryInterval: Duration = .seconds(1)
+    /// Tests that check a peek after slow async work hold every peek this
+    /// long, so a busy machine can't time the peek out first. nil in the app.
+    @ObservationIgnored var peekHoldOverride: Double?
     @ObservationIgnored private var batteryTask: Task<Void, Never>?
     private static let batteryAttempts = 3
     @ObservationIgnored private var daylightTimer: Timer?
@@ -423,6 +426,40 @@ final class NotchViewModel {
     /// Wing width while music plays with the song name shown.
     static let songWingWidth: CGFloat = 104
 
+    /// What the song-start banner reads: the title, then the artist.
+    var trackBannerText: String {
+        guard let track = nowPlaying.track else { return "" }
+        return track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
+    }
+
+    /// Font of the song-start banner (shared by the view and the sizing).
+    static let trackBannerFontSize: CGFloat = 11.5
+    /// The widest the whole island grows for a song's name; longer names glide.
+    static let maxBannerIslandWidth: CGFloat = 560
+
+    /// Wings wide enough to show the whole song name when it starts. A
+    /// floating island (no camera housing) spans the name across its middle;
+    /// beside a hardware notch the name lives in the right wing.
+    var trackBannerWingWidth: CGFloat {
+        let text = Self.bannerTextWidth(trackBannerText)
+        if isFloatingIsland {
+            // artwork + gaps + text + bars + side padding
+            let content = NotchLayout.wingArtworkSide + 8 + text + 8 + 14 + 24
+            let wing = (content - notchSize.width - 16) / 2
+            let maxWing = (Self.maxBannerIslandWidth - notchSize.width - 16) / 2
+            return min(max(wingWidth, 92, wing), maxWing)
+        }
+        return min(max(wingWidth, 92, text + 16), 220)
+    }
+
+    /// Rendered width of `text` in the banner font.
+    static func bannerTextWidth(_ text: String) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        var font = NSFont.systemFont(ofSize: trackBannerFontSize, weight: .semibold)
+        if let rounded = font.fontDescriptor.withDesign(.rounded) { font = NSFont(descriptor: rounded, size: trackBannerFontSize) ?? font }
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
+    }
+
     /// The base wing: a square-ish slot as wide as the notch is tall.
     var wingWidth: CGFloat { notchSize.height + 10 }
 
@@ -434,7 +471,8 @@ final class NotchViewModel {
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, 50)
         case .timer, .timerDone: max(wingWidth, 58)
         case .recording: max(wingWidth, 62)
-        case .trackChange, .device, .download, .meeting, .screenshot: max(wingWidth, 92)
+        case .trackChange: trackBannerWingWidth
+        case .device, .download, .meeting, .screenshot: max(wingWidth, 92)
         case .transcript: max(wingWidth, 96)
         }
     }
@@ -491,7 +529,7 @@ final class NotchViewModel {
         } else {
             Theme.Motion.animate(Theme.Motion.flow) { transientActivity = activity }
         }
-        let hold = seconds ?? activity.duration
+        let hold = seconds ?? peekHoldOverride ?? activity.duration
         pulseTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(hold))
             guard !Task.isCancelled else { return }

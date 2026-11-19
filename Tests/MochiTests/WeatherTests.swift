@@ -215,7 +215,7 @@ private struct Fixture {
         await f.service.refresh()
         f.locations.authorization = .authorized
         f.locations.onAuthorizationChange?()
-        let ok = await waitUntil(timeout: 5) { f.service.report != nil }
+        let ok = await waitUntil { f.service.report != nil }
         #expect(ok)
     }
 
@@ -233,12 +233,12 @@ private struct Fixture {
     @Test func settingACityIsRememberedAndUseMyLocationClearsIt() async {
         let f = Fixture(); defer { f.scratch.tearDown() }
         f.service.setCity(WeatherCity(name: "Oslo", latitude: 59.9139, longitude: 10.7522))
-        #expect(await waitUntil(timeout: 5) { f.service.report?.place == "Oslo" })
+        #expect(await waitUntil { f.service.report?.place == "Oslo" })
         #expect(f.scratch.defaults.data(forKey: WeatherService.cityKey) != nil)
         f.service.useMyLocation()
         #expect(f.service.city == nil)
         #expect(f.scratch.defaults.data(forKey: WeatherService.cityKey) == nil)
-        #expect(await waitUntil(timeout: 5) { f.service.report?.place == nil })
+        #expect(await waitUntil { f.service.report?.place == nil })
     }
 
     @Test func lookUpTakesTheFirstResult() async throws {
@@ -260,7 +260,7 @@ private struct Fixture {
         guard case .failed = f.service.state else { Issue.record("expected failed, got \(f.service.state)"); return }
         f.fetcher.fail = false
         f.service.retry()
-        #expect(await waitUntil(timeout: 5) { f.service.report != nil })
+        #expect(await waitUntil { f.service.report != nil })
         guard case .ready = f.service.state else { Issue.record("expected ready"); return }
     }
 
@@ -294,7 +294,7 @@ private struct Fixture {
         f.clock.advance(61)
         f.fetcher.fail = false
         f.service.refreshIfNeeded()
-        #expect(await waitUntil(timeout: 5) { !f.service.isStale })
+        #expect(await waitUntil { !f.service.isStale })
         #expect(f.fetcher.forecasts.count == attempts + 1)
     }
 

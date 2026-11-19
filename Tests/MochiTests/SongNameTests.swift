@@ -69,3 +69,62 @@ import Testing
         #expect(withName > without + 15)
     }
 }
+
+/// When a song starts, its whole name shows across the notch, then fades.
+@MainActor
+@Suite struct SongStartBannerTests {
+    private func model(_ scratch: ScratchDefaults, island: Bool, title: String, artist: String = "Audivo Studio") -> NotchViewModel {
+        let m = NotchViewModel(defaults: scratch.defaults, pasteboard: makePrivatePasteboard(), calendarAccess: .denied)
+        m.notchSize = island ? CGSize(width: 150, height: 16) : CGSize(width: 185, height: 32)
+        m.isFloatingIsland = island
+        m.nowPlaying.backend = .universal
+        m.nowPlaying.apply(remoteUpdate(title: title, artist: artist, playing: true))
+        return m
+    }
+
+    @Test func islandGrowsToFitTheWholeName() {
+        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
+        let m = model(scratch, island: true, title: "Chalo Na")
+        let text = NotchViewModel.bannerTextWidth(m.trackBannerText)
+        let island = m.notchSize.width + 2 * m.wingWidth(for: .trackChange("x")) + 16
+        // Room for artwork, the full text and the bars.
+        #expect(island >= text + NotchLayout.wingArtworkSide + 8 + 8 + 14 + 24 - 0.5)
+        #expect(m.trackBannerText == "Chalo Na · Audivo Studio")
+    }
+
+    @Test func veryLongNamesAreCappedAndGlide() {
+        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
+        let m = model(scratch, island: true, title: String(repeating: "Samar Jafri | All Trending Songs | ", count: 4))
+        let island = m.notchSize.width + 2 * m.wingWidth(for: .trackChange("x")) + 16
+        #expect(abs(island - NotchViewModel.maxBannerIslandWidth) < 0.5)
+    }
+
+    @Test func besideAHardwareNotchTheRightWingFitsTheName() {
+        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
+        let m = model(scratch, island: false, title: "Chalo", artist: "")
+        #expect(m.wingWidth(for: .trackChange("x")) >= NotchViewModel.bannerTextWidth("Chalo") + 16 - 0.5)
+        #expect(m.wingWidth(for: .trackChange("x")) <= 220)
+    }
+
+    @Test func holdsLongEnoughToRead() {
+        #expect(NotchViewModel.Activity.trackChange("x").duration == 3.5)
+    }
+
+    @Test func bannerDrawsTheNameAcrossTheIslandMiddle() throws {
+        let scratch = ScratchDefaults(); defer { scratch.tearDown() }
+        let m = model(scratch, island: true, title: "Chalo Na")
+        m.pulse(.trackChange("id"))
+        let size = m.collapsedSize
+        let r = ImageRenderer(content: NotchView(model: m).frame(width: size.width, height: size.height))
+        r.scale = 2
+        let bmp = NSBitmapImageRep(cgImage: try #require(r.cgImage))
+        // Lit text in the middle third (where a hardware notch would be).
+        var lit = 0
+        for x in stride(from: bmp.pixelsWide / 3, to: 2 * bmp.pixelsWide / 3, by: 2) {
+            for y in stride(from: 0, to: bmp.pixelsHigh, by: 2) {
+                if let c = bmp.colorAt(x: x, y: y), c.alphaComponent > 0.5, c.brightnessComponent > 0.6 { lit += 1 }
+            }
+        }
+        #expect(lit > 20)
+    }
+}
