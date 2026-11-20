@@ -144,18 +144,30 @@ final class WidgetFitTests {
     }
 
     /// The test host has no battery reading, so the face is measured directly
-    /// at the widest level, charging and low.
+    /// at the widest level, charging and low; with no devices, one, and
+    /// three with long names; and on a Mac with no battery.
     @Test(arguments: [(100, true), (100, false), (5, false), (50, false)])
     func batteryFaceFits(level: Int, pluggedIn: Bool) {
-        for size in WidgetKind.battery.sizes {
-            let face = BatteryFace(
-                level: level,
-                symbolName: BatteryService.symbol(level: level, pluggedIn: pluggedIn),
-                tint: pluggedIn ? Theme.charging : Theme.low,
-                isPluggedIn: pluggedIn,
-                accent: model.accent
-            )
-            expectFits(face, in: size, "battery \(level)% \(size)")
+        let pods = DeviceBattery(name: "Zee's AirPods Pro with a long name", address: "a", symbolName: "airpods.pro",
+                                 battery: BluetoothBattery(left: 100, right: 5, case: 40))
+        let headphones = DeviceBattery(name: "Headphones", address: "b", symbolName: "headphones",
+                                       battery: BluetoothBattery(single: 100))
+        let speaker = DeviceBattery(name: "Speaker", address: "c", symbolName: "hifispeaker.fill",
+                                    battery: BluetoothBattery(single: 55))
+        for devices in [[], [pods], [pods, headphones, speaker]] {
+            for hasBattery in [true, false] {
+                for size in WidgetKind.battery.sizes {
+                    let face = BatteryFace(
+                        level: level,
+                        symbolName: BatteryService.symbol(level: level, pluggedIn: pluggedIn),
+                        tint: pluggedIn ? Theme.charging : Theme.low,
+                        isPluggedIn: pluggedIn,
+                        accent: model.accent,
+                        size: size, hasBattery: hasBattery, devices: devices
+                    )
+                    expectFits(face, in: size, "battery \(level)% \(size) devices \(devices.count) battery \(hasBattery)")
+                }
+            }
         }
     }
 

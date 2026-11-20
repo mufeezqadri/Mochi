@@ -74,6 +74,19 @@ struct BluetoothBattery: Equatable, Sendable {
     }
 }
 
+/// A connected device and its last battery reading.
+struct DeviceBattery: Equatable, Sendable, Identifiable {
+    var name: String
+    var address: String
+    var symbolName: String
+    var battery: BluetoothBattery
+
+    var id: String { address }
+
+    /// One level for a small label: the weakest bud, or the single battery.
+    var levelText: String? { battery.lowest.map { "\($0)%" } }
+}
+
 /// Reads a connected device's battery. Never blocks the caller; failure is nil.
 protocol BluetoothBatteryReading: Sendable {
     /// `allowSlow` permits the expensive `system_profiler` fallback (once per connection).

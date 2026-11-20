@@ -154,6 +154,21 @@ private final class FakeReader: BluetoothBatteryReading, @unchecked Sendable {
         #expect(model.transientActivity == .lowBattery(5))
     }
 
+    /// The Battery widget lists connected devices' levels: kept even when
+    /// another peek took over, dropped on disconnect.
+    @Test func connectedDevicesKeepTheirLevelsForTheBatteryWidget() async {
+        defer { scratch.tearDown() }
+        let reader = FakeReader([BluetoothBattery(left: 80, right: 60)], delay: .milliseconds(30))
+        let model = makeModel(reader)
+        model.deviceConnected(device)
+        model.pulse(.lowBattery(5))
+        await wait { !model.deviceBatteries.isEmpty }
+        #expect(model.deviceBatteries == [DeviceBattery(name: "Pods", address: "AA:BB", symbolName: "airpods",
+                                                        battery: BluetoothBattery(left: 80, right: 60))])
+        model.deviceDisconnected(device)
+        #expect(model.deviceBatteries.isEmpty)
+    }
+
     @Test func aNewConnectionRestartsTheReads() async {
         defer { scratch.tearDown() }
         let reader = FakeReader([BluetoothBattery(single: 70)])

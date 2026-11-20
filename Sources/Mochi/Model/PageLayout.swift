@@ -100,7 +100,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .nextEvent: [.small, .wide, .tall, .large]
         case .timer: [.small, .wide, .tall, .large, .full]
         case .record: [.small, .wide, .tall]
-        case .battery: [.small]
+        case .battery: [.small, .wide, .tall]
         case .appShortcuts: [.small, .wide, .large]
         case .shelf: [.large, .extraLarge, .full]
         case .clipboard: [.large, .extraLarge, .full]

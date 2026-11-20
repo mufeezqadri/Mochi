@@ -44,6 +44,10 @@ final class WidgetSizesTests {
         #expect(WidgetKind.record.sizes == [.small, .wide, .tall])
     }
 
+    @Test func batterySizes() {
+        #expect(WidgetKind.battery.sizes == [.small, .wide, .tall])
+    }
+
     // MARK: Clock
 
     /// How much of the day has gone, for the Large Clock's bar.

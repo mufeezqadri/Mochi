@@ -278,6 +278,9 @@ final class NotchViewModel {
     /// How headphone battery is read; replaced in tests.
     @ObservationIgnored var batteryReader: any BluetoothBatteryReading = LiveBluetoothBatteryReader()
     @ObservationIgnored var batteryRetryInterval: Duration = .seconds(1)
+    /// Connected Bluetooth devices' last battery levels, read when each
+    /// connected (with Bluetooth peeks on), for the Battery widget.
+    private(set) var deviceBatteries: [DeviceBattery] = []
     /// Tests that check a peek after slow async work hold every peek this
     /// long, so a busy machine can't time the peek out first. nil in the app.
     @ObservationIgnored var peekHoldOverride: Double?
@@ -738,11 +741,19 @@ final class NotchViewModel {
     /// Disconnect peeks never show battery.
     func deviceDisconnected(_ device: BluetoothService.Device) {
         batteryTask?.cancel()
+        deviceBatteries.removeAll { $0.address == device.address }
         pulse(.device(name: device.name, symbol: device.symbolName, connected: false))
     }
 
-    /// Updates the device peek in place, only while that same peek is still showing.
+    /// Keeps the reading for the Battery widget, and updates the device peek
+    /// in place, only while that same peek is still showing.
     private func showBattery(_ battery: BluetoothBattery, for device: BluetoothService.Device) {
+        let reading = DeviceBattery(name: device.name, address: device.address, symbolName: device.symbolName, battery: battery)
+        if let i = deviceBatteries.firstIndex(where: { $0.address == device.address }) {
+            deviceBatteries[i] = reading
+        } else {
+            deviceBatteries.append(reading)
+        }
         guard case .device(let name, let symbol, true, _)? = transientActivity, name == device.name else { return }
         pulse(.device(name: name, symbol: symbol, connected: true, battery: battery))
     }

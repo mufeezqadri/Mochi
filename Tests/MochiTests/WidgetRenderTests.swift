@@ -113,11 +113,24 @@ final class WidgetRenderTests {
         model.timers.cancelAll()
         for size in WidgetKind.battery.sizes {
             try save(BatteryFace(level: 76, symbolName: BatteryService.symbol(level: 76, pluggedIn: false),
-                                 tint: model.accent.accentText, accent: model.accent),
+                                 tint: model.accent.accentText, accent: model.accent, size: size),
                      size, name(.battery, size))
-            try save(BatteryFace(level: 100, symbolName: BatteryService.symbol(level: 100, pluggedIn: true),
-                                 tint: Theme.charging, isPluggedIn: true, accent: model.accent),
+            try save(BatteryFace(level: 64, symbolName: BatteryService.symbol(level: 64, pluggedIn: true),
+                                 tint: Theme.charging, isPluggedIn: true, accent: model.accent, size: size),
                      size, name(.battery, size, "charging"))
+            let devices = [
+                DeviceBattery(name: "AirPods Pro", address: "a", symbolName: "airpods.pro", battery: BluetoothBattery(left: 80, right: 75)),
+                DeviceBattery(name: "Keyboard", address: "b", symbolName: "keyboard", battery: BluetoothBattery(single: 41)),
+            ]
+            try save(BatteryFace(level: 76, symbolName: BatteryService.symbol(level: 76, pluggedIn: false),
+                                 tint: model.accent.accentText, accent: model.accent, size: size, devices: devices),
+                     size, name(.battery, size, "devices"))
+            try save(BatteryFace(level: 12, symbolName: BatteryService.symbol(level: 12, pluggedIn: false),
+                                 tint: Theme.low, accent: model.accent, size: size),
+                     size, name(.battery, size, "low"))
+            try save(BatteryFace(level: 100, symbolName: "", tint: model.accent.accentText, accent: model.accent,
+                                 size: size, hasBattery: false, devices: Array(devices.prefix(1))),
+                     size, name(.battery, size, "desktop"))
         }
         let states: [(String?, RecordFaceState)] = [
             (nil, .ready(preparing: false)), ("live", .live(elapsed: 754, paused: false)),
