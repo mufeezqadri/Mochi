@@ -44,17 +44,23 @@ import Testing
     @Test func addWidgetPicksLargestThatFits() throws {
         var (l, id) = emptyPage()
         let np = try l.addWidget(.nowPlaying, to: id)
-        let clock = try l.addWidget(.clock, to: id)
+        #expect(widgets(l, id).first { $0.id == np }?.size == .full)
+        l.removeWidget(np)
+        // Beside a Small Clock, Full no longer fits: Extra Large does.
+        let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
+        let smaller = try l.addWidget(.nowPlaying, to: id)
+        let battery = try l.addWidget(.battery, to: id)
         let items = widgets(l, id)
-        #expect(items.first { $0.id == np }?.size == .extraLarge)
-        #expect(items.first { $0.id == np }?.position == GridPosition(column: 0, row: 0))
-        #expect(items.first { $0.id == clock }?.size == .small)
+        #expect(items.first { $0.id == smaller }?.size == .extraLarge)
+        #expect(items.first { $0.id == smaller }?.position == GridPosition(column: 0, row: 0))
         #expect(items.first { $0.id == clock }?.position == GridPosition(column: 3, row: 0))
+        #expect(items.first { $0.id == battery }?.size == .small)
+        #expect(items.first { $0.id == battery }?.position == GridPosition(column: 3, row: 1))
     }
 
     @Test func rejectsWhenPageFull() throws {
         var (l, id) = emptyPage()
-        _ = try l.addWidget(.nowPlaying, to: id)
+        _ = try l.addWidget(.nowPlaying, size: .extraLarge, to: id)
         _ = try l.addWidget(.glance, to: id)
         let before = l
         #expect(throws: LayoutError.pageFull) { try l.addWidget(.battery, to: id) }

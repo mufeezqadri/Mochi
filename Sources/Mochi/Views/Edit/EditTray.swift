@@ -396,7 +396,10 @@ struct GalleryDragPreview: View {
 
 /// The selected widget: its sizes, which page it is on, Remove, and for App
 /// Shortcuts its apps with one-click suggestions.
-private struct WidgetInspector: View {
+struct WidgetInspector: View {
+    /// The left column: title, size chips, Move to / Remove / Gallery.
+    static let columnWidth: CGFloat = 292
+
     let model: NotchViewModel
     let editor: CustomizeModel
     let widget: WidgetItem
@@ -435,7 +438,7 @@ private struct WidgetInspector: View {
                     .help("Back to the widget gallery")
                 }
             }
-            .frame(width: 292, alignment: .leading)
+            .frame(width: Self.columnWidth, alignment: .leading)
 
             Rectangle().fill(accent.hairline).frame(width: 1).padding(.vertical, 2)
 
@@ -484,14 +487,24 @@ private struct WidgetInspector: View {
 
 /// The sizes the widget comes in. A size the page has no room for is
 /// dimmed; clicking it still says why.
-private struct SizeChips: View {
+struct SizeChips: View {
     let editor: CustomizeModel
     let widget: WidgetItem
     let accent: Accent
 
     var body: some View {
+        // Extra Large reads "XL" where all six titles don't fit.
+        ViewThatFits(in: .horizontal) {
+            chips(short: false)
+            chips(short: true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Size")
+    }
+
+    private func chips(short: Bool) -> some View {
         let shape = SurfaceShape(radius: 8)
-        HStack(spacing: 2) {
+        return HStack(spacing: 2) {
             ForEach(widget.kind.sizes, id: \.self) { size in
                 let on = size == widget.size
                 let room = on || editor.canResize(widget: widget.id, to: size)
@@ -499,7 +512,7 @@ private struct SizeChips: View {
                     guard !on else { return }
                     Theme.Motion.animate(Theme.Motion.flow) { editor.resize(widget: widget.id, to: size) }
                 } label: {
-                    Text(size.title)
+                    Text(short ? size.shortTitle : size.title)
                         .buttonText()
                         .foregroundStyle(on ? Theme.base : Theme.text)
                         .padding(.horizontal, 9)
@@ -517,8 +530,6 @@ private struct SizeChips: View {
         .padding(2)
         .background(shape.fill(Theme.card))
         .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Size")
     }
 }
 
@@ -717,4 +728,7 @@ extension WidgetSize {
         case .full: "Full"
         }
     }
+
+    /// For a size chip where the full titles don't all fit.
+    var shortTitle: String { self == .extraLarge ? "XL" : title }
 }

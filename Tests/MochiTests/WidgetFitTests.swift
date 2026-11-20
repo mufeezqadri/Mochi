@@ -248,6 +248,33 @@ final class WidgetFitTests {
         }
     }
 
+    /// Now Playing live (no duration) and paused, at every size.
+    @Test func nowPlayingFitsLiveAndPaused() {
+        model.nowPlaying.backend = .universal
+        for (duration, playing) in [(0.0, true), (200.0, false)] {
+            model.nowPlaying.apply(remoteUpdate(title: "A radio station with a long name", artist: "", playing: playing,
+                                                duration: duration))
+            for size in WidgetKind.nowPlaying.sizes {
+                expectFits(widget(.nowPlaying, size), in: size, "now playing \(size) duration \(duration) playing \(playing)")
+            }
+        }
+    }
+
+    /// Nothing playing: each hint, Automation denied, with and without the
+    /// players to open, at every size.
+    @Test(arguments: [true, false], [true, false])
+    func nowPlayingEmptyFacesFit(universal: Bool, denied: Bool) {
+        for apps in [[], MediaSource.launchable] {
+            for size in WidgetKind.nowPlaying.sizes {
+                let face = NowPlayingEmptyFace(size: size, accent: model.accent, universal: universal,
+                                               automationDenied: denied, apps: apps)
+                    .padding(NowPlayingLayout.insets(for: size))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                expectFits(face, in: size, "empty now playing \(size) universal \(universal) denied \(denied) apps \(apps.count)")
+            }
+        }
+    }
+
     /// The big times shrink only as far as they allow: Glance's "12:59" and
     /// its day period in the one-column card (0.8), the small Clock's
     /// "12:59 PM" (0.7). Beyond that they would truncate.

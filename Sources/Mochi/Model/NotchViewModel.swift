@@ -782,6 +782,21 @@ final class NotchViewModel {
         return (first.id, widget)
     }
 
+    /// Where the Now Playing artwork rests in the open panel (panel
+    /// coordinates): the slot `NowPlayingLayout` leaves on the first page's
+    /// Now Playing card. With none there, it fades where it would rest on a
+    /// Large card at the page's leading edge.
+    var cardArtworkFrame: CGRect {
+        let page = CGPoint(x: expandedContentInset + NotchLayout.pageInset, y: headerHeight + NotchLayout.headerGap)
+        guard let widget = artworkWidget?.widget else {
+            let side = NotchLayout.artworkSide
+            return CGRect(x: page.x + Theme.cardPadding, y: page.y + (pageSize.height - side) / 2, width: side, height: side)
+        }
+        let card = WidgetGrid.frame(for: widget.size, at: widget.position, in: pageSize, gap: Theme.grid)
+        return NowPlayingLayout.artworkRect(for: widget.size, in: card.size)
+            .offsetBy(dx: page.x + card.minX, dy: page.y + card.minY)
+    }
+
     /// The page on screen: the selected one, or the first if it is gone.
     var currentPage: Page {
         let pages = visiblePages

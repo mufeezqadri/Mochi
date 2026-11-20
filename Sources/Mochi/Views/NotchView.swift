@@ -164,7 +164,8 @@ struct NotchView: View {
                     let onArtworkPage = open && page == artworkPage?.id
                     let onHome = !open || onArtworkPage
                     TravellingArtwork(nowPlaying: model.nowPlaying, accent: accent, expanded: open,
-                                      wingRadius: NotchLayout.wingArtworkRadius(side: NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)))
+                                      wingRadius: NotchLayout.wingArtworkRadius(side: NotchLayout.wingArtworkSide(notchHeight: model.notchSize.height)),
+                                      cardSide: frame.width)
                         .modifier(LiquidEffect(
                             progress: onHome ? 1 : 0, blur: 6, scale: 0.985, anchor: .center,
                             offsetX: reduceMotion ? 0 : artworkDrift
@@ -221,24 +222,6 @@ struct NotchView: View {
         model.artworkWidget.map { ($0.page, $0.widget) }
     }
 
-    /// Top-leading corner of the card artwork in the open panel, on the page
-    /// area `model.pageSize` (the same area the Customize preview uses).
-    private func cardArtworkOrigin() -> CGPoint {
-        let pageLeading = model.expandedContentInset + NotchLayout.pageInset
-        let pageTop = model.headerHeight + NotchLayout.headerGap
-        let container = model.pageSize
-        let pageHeight = container.height
-        guard let widget = artworkPage?.widget else {
-            // No Now Playing widget up front: the artwork fades where it
-            // would rest on a full-height card at the page's leading edge.
-            return CGPoint(x: pageLeading + Theme.cardPadding,
-                           y: pageTop + (pageHeight - NotchLayout.artworkSide) / 2)
-        }
-        let frame = WidgetGrid.frame(for: widget.size, at: widget.position, in: container, gap: Theme.grid)
-        return CGPoint(x: pageLeading + frame.minX + Theme.cardPadding,
-                       y: pageTop + frame.minY + (frame.height - NotchLayout.artworkSide) / 2)
-    }
-
     private var artworkSlot: ArtworkSlot? {
         // In edit mode widgets move under the pointer, so the Now Playing
         // widget draws a still copy of the artwork itself.
@@ -258,10 +241,7 @@ struct NotchView: View {
     /// while open, else in the left wing. While a peek has the wings, it
     /// stays (fading) where the music's wing keeps it.
     private var artworkFrame: CGRect {
-        if model.isExpanded {
-            let origin = cardArtworkOrigin()
-            return CGRect(origin: origin, size: CGSize(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide))
-        }
+        if model.isExpanded { return model.cardArtworkFrame }
         if let activity = model.activity, case .trackChange = activity, !model.showsTrackBanner {
             return model.wingArtworkFrame(for: activity)
         }
@@ -315,30 +295,34 @@ struct NotchView: View {
 // MARK: - Travelling artwork
 
 /// The now-playing artwork. One instance lives at the root and is sized by
-/// the resting place the root lays it out in (12–20pt in the wing, 88pt on
-/// the Home card).
+/// the resting place the root lays it out in (12–20pt in the wing, 36–98pt
+/// on the Now Playing card, by its size).
 private struct TravellingArtwork: View {
     let nowPlaying: NowPlayingService
     let accent: Accent
     let expanded: Bool
     /// Corner radius while resting in the wing (scaled to the island).
     var wingRadius: CGFloat = NotchLayout.wingArtworkRadius
+    /// The side of its resting place on the card, which sets the corner
+    /// radius and the player badge there.
+    var cardSide: CGFloat = NotchLayout.artworkSide
 
     @State private var hovering = false
 
     var body: some View {
-        let radius = expanded ? Theme.artworkRadius : wingRadius
+        let radius = expanded ? NowPlayingLayout.artworkRadius(side: cardSide) : wingRadius
+        let badge = NowPlayingLayout.badgeSide(artwork: cardSide)
         let image = nowPlaying.artwork
         let key = (nowPlaying.track?.id ?? "none") + (image == nil ? ".placeholder" : "")
 
         ArtworkFace(image: image, accent: accent, radius: radius, expanded: expanded, contentID: key)
             .overlay(alignment: .bottomTrailing) {
-                if expanded, let icon = nowPlaying.source?.icon {
+                if expanded, badge > 0, let icon = nowPlaying.source?.icon {
                     Image(nsImage: icon)
                         .resizable()
-                        .frame(width: 20, height: 20)
+                        .frame(width: badge, height: badge)
                         .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                        .offset(x: 6, y: 6)
+                        .offset(x: badge * 0.3, y: badge * 0.3)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
             }

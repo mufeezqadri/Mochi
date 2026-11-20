@@ -81,16 +81,16 @@ struct WidgetView: View {
 
     var body: some View {
         content
-            .overlay(alignment: .leading) {
+            .overlay(alignment: .topLeading) {
                 if standIn, item.kind == .nowPlaying, model.nowPlaying.track != nil {
-                    ArtworkStandIn(nowPlaying: model.nowPlaying, accent: model.accent)
+                    ArtworkStandIn(nowPlaying: model.nowPlaying, size: item.size, accent: model.accent)
                 }
             }
     }
 
     @ViewBuilder private var content: some View {
         switch item.kind {
-        case .nowPlaying: NowPlayingWidget(nowPlaying: model.nowPlaying, accent: model.accent)
+        case .nowPlaying: NowPlayingWidget(nowPlaying: model.nowPlaying, size: item.size, accent: model.accent)
         case .glance: GlanceWidget(calendar: model.calendar, weather: model.weather, accent: model.accent)
         case .clock: ClockWidget(size: item.size, accent: model.accent)
         case .nextEvent: NextEventWidget(calendar: model.calendar, accent: model.accent)
@@ -127,13 +127,17 @@ struct WidgetView: View {
 /// (the same `ArtworkFace` the travelling artwork draws).
 struct ArtworkStandIn: View {
     let nowPlaying: NowPlayingService
+    let size: WidgetSize
     let accent: Accent
 
     var body: some View {
-        ArtworkFace(image: nowPlaying.artwork, accent: accent)
-            .frame(width: NotchLayout.artworkSide, height: NotchLayout.artworkSide)
-            .padding(.leading, Theme.cardPadding)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        GeometryReader { proxy in
+            let slot = NowPlayingLayout.artworkRect(for: size, in: proxy.size)
+            ArtworkFace(image: nowPlaying.artwork, accent: accent, radius: NowPlayingLayout.artworkRadius(side: slot.width))
+                .frame(width: slot.width, height: slot.height)
+                .offset(x: slot.minX, y: slot.minY)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

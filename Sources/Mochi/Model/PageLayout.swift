@@ -22,6 +22,11 @@ enum WidgetSize: String, CaseIterable, Codable, Hashable, Sendable {
 
     /// Cells covered.
     var area: Int { columns * rows }
+
+    /// Smallest first; a one-row size before the two-row one of the same
+    /// area. Every kind lists its sizes in this order (the gallery shows
+    /// them so, and growing picks the first that holds enough).
+    static let galleryOrder: [WidgetSize] = [.small, .wide, .tall, .large, .extraLarge, .full]
 }
 
 /// Everything on a page is a widget, including the Shelf, the Clipboard and
@@ -89,7 +94,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// Supported sizes, smallest first.
     var sizes: [WidgetSize] {
         switch self {
-        case .nowPlaying: [.large, .extraLarge]
+        case .nowPlaying: [.small, .wide, .tall, .large, .extraLarge, .full]
         case .glance: [.tall]
         case .clock: [.small, .wide]
         case .nextEvent: [.wide]

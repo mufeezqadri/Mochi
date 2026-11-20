@@ -66,9 +66,13 @@ struct MakeRoomPlanTests {
     }
 
     @Test func honoursAnExplicitSize() throws {
-        let (l, id) = layout([item(.nowPlaying, .extraLarge), item(.glance, .tall, 3, 0)])
-        // A Wide Clock needs a 2 x 1 strip: shrinking Now Playing frees only a 1 x 2 column.
+        let (l, id) = layout([
+            item(.nowPlaying, .tall), item(.battery, .small, 1, 0), item(.battery, .small, 1, 1),
+            item(.clock, .small, 2, 0), item(.clock, .small, 2, 1), item(.timer, .small, 3, 0), item(.timer, .small, 3, 1),
+        ])
+        // A Wide Clock needs a 2 x 1 strip: shrinking Now Playing frees only one cell.
         #expect(l.makeRoomPlan(adding: .clock, size: .wide, on: id) == nil)
+        #expect(l.makeRoomPlan(adding: .clock, size: .small, on: id)?.position == GridPosition(column: 0, row: 1))
         let (full, fid) = layout([item(.shelfAndClipboard, .full)])
         let plan = try #require(full.makeRoomPlan(adding: .clock, size: .wide, on: fid))
         #expect(plan.size == .wide)

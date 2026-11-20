@@ -423,11 +423,11 @@ final class CustomizeModelTests {
 
     @Test func galleryDropClampsOntoTheGrid() throws {
         model.addWidgetPage()
-        // Bottom-left cell: Now Playing is 2 rows tall, so it starts on row 0.
+        // Bottom-left cell: its largest size, Full, is 2 rows tall, so it starts on row 0.
         model.drop(kind: .nowPlaying, at: GridPosition(column: 0, row: 1))
         let item = try #require(widgets(on: model.selectedPage).first)
         #expect(item.position == GridPosition(column: 0, row: 0))
-        #expect(item.size == .extraLarge)
+        #expect(item.size == .full)
         #expect(model.message == nil)
     }
 
