@@ -69,7 +69,7 @@ final class CustomizeModelTests {
         let items = widgets(on: added.id)
         #expect(items.count == 1)
         #expect(items.first?.kind == .clock)
-        #expect(items.first?.size == .wide)
+        #expect(items.first?.size == .large)
         #expect(items.first?.position == GridPosition(column: 0, row: 0))
         #expect(model.message == nil)
     }
@@ -77,14 +77,7 @@ final class CustomizeModelTests {
     @Test func dropOnFullPageShowsMessage() throws {
         model.selectedPage = page(named: "Home").id
         // Nothing here can shrink, so there is no room to make.
-        try store.update { layout in
-            layout.pages[0].widgets = [
-                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 0, row: 0)),
-                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 1, row: 0)),
-                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 2, row: 0)),
-                WidgetItem(kind: .glance, size: .tall, position: GridPosition(column: 3, row: 0)),
-            ]
-        }
+        try store.update { layout in layout.pages[0].widgets = packedSmallWidgets() }
         let before = store.layout
         model.drop(kind: .battery, at: GridPosition(column: 0, row: 0))
         #expect(model.message == LayoutError.pageFull.message)
@@ -245,11 +238,9 @@ final class CustomizeModelTests {
     /// The reported page: the small clock in the last column becomes Wide.
     @Test func resizeFindsRoomBesideTheEdge() throws {
         model.addWidgetPage()
-        model.drop(kind: .clock, at: GridPosition(column: 3, row: 1))
+        model.place(kind: .clock, size: .small, at: GridPosition(column: 3, row: 1))
         let clock = try #require(widgets(on: model.selectedPage).first)
-        model.resize(widget: clock.id, to: .small)
-        #expect(widgets(on: model.selectedPage).first?.position == GridPosition(column: 2, row: 1))
-        model.move(widget: clock.id, to: GridPosition(column: 3, row: 1))
+        #expect(clock.position == GridPosition(column: 3, row: 1))
         #expect(model.canResize(widget: clock.id, to: .wide))
 
         model.resize(widget: clock.id, to: .wide)
@@ -308,7 +299,7 @@ final class CustomizeModelTests {
 
     @Test func moveResizeAndRemoveWidget() throws {
         model.addWidgetPage()
-        model.drop(kind: .clock, at: GridPosition(column: 0, row: 0))
+        model.add(kind: .clock, size: .wide)
         let clock = try #require(widgets(on: model.selectedPage).first)
         model.selectedWidget = clock.id
 
@@ -435,8 +426,8 @@ final class CustomizeModelTests {
         model.addWidgetPage()
         model.drop(kind: .clock, at: GridPosition(column: 3, row: 1))
         let item = try #require(widgets(on: model.selectedPage).first)
-        #expect(item.size == .wide)
-        #expect(item.position == GridPosition(column: 2, row: 1))
+        #expect(item.size == .large)
+        #expect(item.position == GridPosition(column: 2, row: 0))
     }
 
     @Test func galleryDropFallsBackToAFreeSpot() throws {
@@ -497,16 +488,20 @@ final class CustomizeModelTests {
     @Test func galleryClickAddsWhereItFits() {
         model.addWidgetPage()
         model.add(kind: .nowPlaying)
+        #expect(widgets(on: model.selectedPage).map(\.size) == [.full])
+        // Full, but Now Playing can shrink to Extra Large to make room.
         model.add(kind: .clock)
         let items = widgets(on: model.selectedPage)
         #expect(items.map(\.kind) == [.nowPlaying, .clock])
         #expect(items.map(\.size) == [.extraLarge, .small])
+        #expect(model.madeRoomNote == "Made Now Playing smaller to fit Clock.")
         #expect(model.selectedWidget == items.last?.id)
-        // Full, but Now Playing can shrink to Large to make room.
+        // The cell under the Clock is free: no shrinking.
         model.add(kind: .glance)
         #expect(model.message == nil)
-        #expect(model.madeRoomNote == "Made Now Playing smaller to fit Glance.")
+        #expect(model.madeRoomNote == nil)
         #expect(widgets(on: model.selectedPage).map(\.kind) == [.nowPlaying, .clock, .glance])
+        #expect(widgets(on: model.selectedPage).last?.position == GridPosition(column: 3, row: 1))
     }
 
     @Test func removingSelectedPageSelectsFirst() {

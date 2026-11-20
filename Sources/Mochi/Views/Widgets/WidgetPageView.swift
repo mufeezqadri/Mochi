@@ -91,9 +91,9 @@ struct WidgetView: View {
     @ViewBuilder private var content: some View {
         switch item.kind {
         case .nowPlaying: NowPlayingWidget(nowPlaying: model.nowPlaying, size: item.size, accent: model.accent)
-        case .glance: GlanceWidget(calendar: model.calendar, weather: model.weather, accent: model.accent)
+        case .glance: GlanceWidget(calendar: model.calendar, weather: model.weather, size: item.size, accent: model.accent)
         case .clock: ClockWidget(size: item.size, accent: model.accent)
-        case .nextEvent: NextEventWidget(calendar: model.calendar, accent: model.accent)
+        case .nextEvent: NextEventWidget(calendar: model.calendar, size: item.size, accent: model.accent)
         case .timer:
             if item.size == .full {
                 TimerView(service: model.timers, accent: model.accent)

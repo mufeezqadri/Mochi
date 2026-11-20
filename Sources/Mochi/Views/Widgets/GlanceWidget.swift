@@ -1,52 +1,124 @@
 import SwiftUI
 
+/// The day at a glance. Small is the date over the time; Wide sets the
+/// next event beside them; Tall adds the week; Large adds the next two
+/// events beside the time and the week.
 struct GlanceWidget: View {
     let calendar: CalendarService
     let weather: WeatherService
+    var size: WidgetSize = .tall
     let accent: Accent
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 0) {
-                Text(Self.dateLine(context.date, temperature: weather.glanceTemperature))
-                    .font(Theme.label)
-                    .tracking(1.0)
-                    .foregroundStyle(accent.accentText.opacity(0.9))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                // The card's one big element. The tall (1-column) card is about
-                // 106pt of inner width, so the hero scales down a little if
-                // "12:59" plus its day period would not fit.
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(Self.clock(context.date))
-                        .font(Theme.hero)
-                        .tracking(-0.5)
-                        .contentTransition(.numericText())
-                    if let period = Self.dayPeriod(context.date) {
-                        Text(period)
-                            .font(Theme.time(13, weight: .medium))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
+            Group {
+                switch size {
+                case .small: small(context.date)
+                case .wide: wide(context.date)
+                case .large, .extraLarge, .full: large(context.date)
+                case .tall: tall(context.date)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .liquidAnimation(Theme.Motion.gentle, value: Int(context.date.timeIntervalSinceReferenceDate / 60))
-
-                Spacer(minLength: 4)
-
-                // Fills the gap: the week at a glance, today in the accent.
-                WeekStrip(now: context.date, accent: accent)
-
-                Spacer(minLength: 6)
-
-                EventRow(calendar: calendar, accent: accent, now: context.date)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(Theme.cardPadding)
+        .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, size.rows == 1 ? Theme.cardPaddingCompact : Theme.cardPadding)
         .card(accent: accent)
         // Glance never asks for the location; it shows what the service has.
         .onAppear { weather.activate() }
+    }
+
+    // MARK: Sizes
+
+    private func small(_ date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            dateLine(date)
+            clock(date, font: Theme.time(22), period: 11)
+        }
+        .frame(maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func wide(_ date: Date) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                dateLine(date)
+                clock(date, font: Theme.time(22), period: 11)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            Rectangle()
+                .fill(accent.hairline)
+                .frame(width: 1)
+                .padding(.vertical, 2)
+            EventRow(calendar: calendar, accent: accent, now: date)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func tall(_ date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            dateLine(date)
+            // The card's one big element. The tall (1-column) card is about
+            // 106pt of inner width, so the hero scales down a little if
+            // "12:59" plus its day period would not fit.
+            clock(date, font: Theme.hero, period: 13)
+
+            Spacer(minLength: 4)
+
+            // Fills the gap: the week at a glance, today in the accent.
+            WeekStrip(now: date, accent: accent)
+
+            Spacer(minLength: 6)
+
+            EventRow(calendar: calendar, accent: accent, now: date)
+        }
+    }
+
+    /// The time and the week on the left, the next two events on the right.
+    private func large(_ date: Date) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                dateLine(date)
+                clock(date, font: Theme.hero, period: 13)
+                Spacer(minLength: 4)
+                WeekStrip(now: date, accent: accent)
+            }
+            .frame(width: 104, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            Rectangle()
+                .fill(accent.hairline)
+                .frame(width: 1)
+            AgendaList(calendar: calendar, accent: accent, now: date, limit: 2, style: .stacked)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    // MARK: Pieces
+
+    private func dateLine(_ date: Date) -> some View {
+        Text(Self.dateLine(date, temperature: weather.glanceTemperature))
+            .font(Theme.label)
+            .tracking(1.0)
+            .foregroundStyle(accent.accentText.opacity(0.9))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    private func clock(_ date: Date, font: Font, period: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(Self.clock(date))
+                .font(font)
+                .tracking(-0.5)
+                .contentTransition(.numericText())
+            if let dayPeriod = Self.dayPeriod(date) {
+                Text(dayPeriod)
+                    .font(Theme.time(period, weight: .medium))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .liquidAnimation(Theme.Motion.gentle, value: Int(date.timeIntervalSinceReferenceDate / 60))
     }
 
     /// The date line, with " · 18°" after it when there is a temperature.
@@ -201,19 +273,22 @@ struct JoinMeetingButton: View {
     let accent: Accent
     /// Just the video glyph in a circle, for narrow cards.
     var compact = false
+    /// A smaller circle still, for one-line agenda rows.
+    var mini = false
 
     var body: some View {
+        let inset: CGFloat = mini ? 4 : 5
         Button { link.open() } label: {
             if compact {
                 Image(systemName: "video.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .frame(width: 14, height: 14)
+                    .font(.system(size: mini ? 8 : 10, weight: .semibold))
+                    .frame(width: mini ? 10 : 14, height: mini ? 10 : 14)
             } else {
                 Label("Join", systemImage: "video.fill").buttonText()
             }
         }
         .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true,
-                                        padding: compact ? EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)
+                                        padding: compact ? EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
                                                          : EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
         .fixedSize()
         .help("Join the call")

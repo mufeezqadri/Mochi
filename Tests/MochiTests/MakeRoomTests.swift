@@ -24,18 +24,21 @@ private func isValid(_ items: [WidgetItem]) -> Bool {
 
 @Suite("Make room")
 struct MakeRoomPlanTests {
-    @Test func fullHomeShrinksNowPlayingForClock() throws {
+    /// The Tall Glance gives up one cell, Now Playing would give up two.
+    @Test func fullHomeShrinksWhatGivesUpLeastForClock() throws {
         var (l, id) = layout([item(.nowPlaying, .extraLarge), item(.glance, .tall, 3, 0)])
         let np = l.pages[0].widgets[0].id
+        let glance = l.pages[0].widgets[1].id
         #expect(throws: LayoutError.pageFull) { try l.addWidget(.clock, to: id) }
         let added = try l.addWidgetMakingRoom(.clock, to: id)
         let items = l.pages[0].widgets
-        #expect(items.first { $0.id == np }?.size == .large)
-        #expect(items.first { $0.id == np }?.position == .origin)
+        #expect(items.first { $0.id == np }?.size == .extraLarge)
+        #expect(items.first { $0.id == glance }?.size == .small)
+        #expect(items.first { $0.id == glance }?.position == GridPosition(column: 3, row: 0))
         let clock = try #require(items.first { $0.id == added.id })
         #expect(clock.size == .small)
-        #expect(clock.position == GridPosition(column: 2, row: 0))
-        #expect(added.plan.resizes.map(\.kind) == [.nowPlaying])
+        #expect(clock.position == GridPosition(column: 3, row: 1))
+        #expect(added.plan.resizes.map(\.kind) == [.glance])
         #expect(isValid(items))
     }
 
@@ -55,10 +58,7 @@ struct MakeRoomPlanTests {
     }
 
     @Test func nilWhenNothingCanShrink() {
-        let (l, id) = layout([
-            item(.glance, .tall, 0, 0), item(.glance, .tall, 1, 0), item(.battery, .small, 2, 0),
-            item(.battery, .small, 2, 1), item(.glance, .tall, 3, 0),
-        ])
+        let (l, id) = layout(packedSmallWidgets())
         #expect(l.makeRoomPlan(adding: .clock, on: id) == nil)
         var copy = l
         #expect(throws: LayoutError.pageFull) { try copy.addWidgetMakingRoom(.clock, to: id) }
@@ -125,7 +125,7 @@ final class MakeRoomModelTests {
         let home = try #require(model.page)
         model.add(kind: .clock)
         #expect(model.message == nil)
-        #expect(model.madeRoomNote == "Made Now Playing smaller to fit Clock.")
+        #expect(model.madeRoomNote == "Made Glance smaller to fit Clock.")
         #expect(model.newPageOffer == nil)
         let items = try #require(store.layout.page(home.id)).widgets
         #expect(items.count == 3)
@@ -147,10 +147,7 @@ final class MakeRoomModelTests {
     }
 
     @Test func offersANewPageWhenNothingCanShrink() throws {
-        let packed = [
-            item(.glance, .tall, 0, 0), item(.glance, .tall, 1, 0), item(.battery, .small, 2, 0),
-            item(.battery, .small, 2, 1), item(.glance, .tall, 3, 0),
-        ]
+        let packed = packedSmallWidgets()
         try store.update { $0.pages[0].widgets = packed }
         model.add(kind: .clock)
         #expect(model.message == LayoutError.pageFull.message)
@@ -168,10 +165,7 @@ final class MakeRoomModelTests {
     }
 
     @Test func noOfferAtThePageLimit() throws {
-        let packed = [
-            item(.glance, .tall, 0, 0), item(.glance, .tall, 1, 0), item(.battery, .small, 2, 0),
-            item(.battery, .small, 2, 1), item(.glance, .tall, 3, 0),
-        ]
+        let packed = packedSmallWidgets()
         try store.update { layout in
             layout.pages[0].widgets = packed
             while layout.canAddPage { try layout.addPage(name: "x\(layout.pages.count)", symbol: "star") }

@@ -34,6 +34,25 @@ final class WidgetSizesTests {
         #expect(Set(kind.sizes).count == kind.sizes.count)
     }
 
+    @Test(arguments: [WidgetKind.glance, .clock, .nextEvent])
+    func timeAndCalendarWidgetsComeInFourSizes(kind: WidgetKind) {
+        #expect(kind.sizes == [.small, .wide, .tall, .large])
+    }
+
+    // MARK: Clock
+
+    /// How much of the day has gone, for the Large Clock's bar.
+    @Test func dayProgressRunsFromMidnightToMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let midnight = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 20)))
+        #expect(ClockWidget.dayProgress(midnight, calendar: calendar) == 0)
+        #expect(ClockWidget.dayProgress(midnight.addingTimeInterval(12 * 3600), calendar: calendar) == 0.5)
+        #expect(abs(ClockWidget.dayProgress(midnight.addingTimeInterval(86_399), calendar: calendar) - 1) < 0.001)
+        #expect(ClockWidget.dayLeft(midnight.addingTimeInterval(15 * 3600 + 20 * 60), calendar: calendar) == "8h 40m left today")
+        #expect(ClockWidget.dayLeft(midnight.addingTimeInterval(23 * 3600 + 30 * 60), calendar: calendar) == "30m left today")
+    }
+
     // MARK: Now Playing artwork
 
     /// The travelling artwork rests inside the Now Playing card at every

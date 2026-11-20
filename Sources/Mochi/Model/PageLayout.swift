@@ -95,9 +95,9 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
     var sizes: [WidgetSize] {
         switch self {
         case .nowPlaying: [.small, .wide, .tall, .large, .extraLarge, .full]
-        case .glance: [.tall]
-        case .clock: [.small, .wide]
-        case .nextEvent: [.wide]
+        case .glance: [.small, .wide, .tall, .large]
+        case .clock: [.small, .wide, .tall, .large]
+        case .nextEvent: [.small, .wide, .tall, .large]
         case .timer: [.small, .wide, .full]
         case .record: [.small, .wide]
         case .battery: [.small]

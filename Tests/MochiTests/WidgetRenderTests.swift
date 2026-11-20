@@ -202,9 +202,19 @@ final class WidgetRenderTests {
         }
 
         let now = Date.now
-        model.calendar.nextEvent = .init(
-            title: "Design review", start: now.addingTimeInterval(25 * 60), end: now.addingTimeInterval(85 * 60),
-            color: .orange, id: "a", meetingLink: MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"]))
+        let meet = MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"])
+        let events: [CalendarService.UpcomingEvent] = [
+            .init(title: "Design review", start: now.addingTimeInterval(25 * 60), end: now.addingTimeInterval(85 * 60),
+                  color: .orange, id: "a", meetingLink: meet),
+            .init(title: "1:1 with Sam", start: now.addingTimeInterval(2 * 3600), end: now.addingTimeInterval(2.5 * 3600),
+                  color: .blue, id: "b"),
+            .init(title: "Ship the notch widgets", start: now.addingTimeInterval(4 * 3600),
+                  end: now.addingTimeInterval(5 * 3600), color: .green, id: "c"),
+            .init(title: "Dinner", start: now.addingTimeInterval(6 * 3600), end: now.addingTimeInterval(7 * 3600),
+                  color: .pink, id: "d"),
+        ]
+        model.calendar.nextEvent = events[0]
+        model.calendar.upcomingEvents = events
     }
 
     /// A soft two-colour square for the artwork.

@@ -90,7 +90,7 @@ import Testing
         var (l, id) = emptyPage()
         let clock = try l.addWidget(.clock, size: .small, at: GridPosition(column: 3, row: 0), to: id)
         let before = l
-        #expect(throws: LayoutError.unsupportedSize) { try l.resizeWidget(clock, to: .large) }
+        #expect(throws: LayoutError.unsupportedSize) { try l.resizeWidget(clock, to: .full) }
         #expect(l == before)
     }
 

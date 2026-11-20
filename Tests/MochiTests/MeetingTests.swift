@@ -292,6 +292,33 @@ final class FakeEventSource: CalendarEventSource {
         scratch.tearDown()
     }
 
+    /// Every upcoming event is kept for the agenda widgets, soonest first.
+    @Test func reloadKeepsTheUpcomingEvents() {
+        source.raw = [raw("c", calendar: "work", in: 1800), raw("a", calendar: "work", in: 600),
+                      raw("b", calendar: "home", in: 900)]
+        let service = CalendarService(access: .granted, defaults: scratch.defaults, source: source)
+        service.reload()
+        #expect(service.upcomingEvents.map(\.title) == ["a", "b", "c"])
+        #expect(service.agenda(limit: 2).map(\.title) == ["a", "b"])
+        service.setIncluded("home", false)
+        #expect(service.agenda(limit: 5).map(\.title) == ["a", "c"])
+        let denied = CalendarService(access: .denied, defaults: scratch.defaults, source: source)
+        denied.reload()
+        #expect(denied.upcomingEvents.isEmpty)
+        scratch.tearDown()
+    }
+
+    /// The agenda starts with the next event even when only it is known.
+    @Test func agendaLeadsWithTheNextEvent() {
+        let service = CalendarService(access: .granted, defaults: scratch.defaults, source: source)
+        let next = CalendarService.UpcomingEvent(title: "Next", start: .now.addingTimeInterval(60),
+                                                 end: .now.addingTimeInterval(600), color: .blue, id: "n")
+        service.nextEvent = next
+        #expect(service.agenda(limit: 3) == [next])
+        #expect(service.agenda(limit: 0).isEmpty)
+        scratch.tearDown()
+    }
+
     @Test func calendarsAreEmptyWithoutAccess() {
         source.infos = [.init(id: "x", title: "X", sourceTitle: "iCloud")]
         #expect(CalendarService(access: .denied, defaults: scratch.defaults, source: source).calendars().isEmpty)

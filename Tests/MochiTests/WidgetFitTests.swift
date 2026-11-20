@@ -88,6 +88,31 @@ final class WidgetFitTests {
         }
     }
 
+    /// Long events, each with a call link, one to several, today or
+    /// tomorrow: every size of every calendar widget.
+    @Test(arguments: [WidgetKind.glance, .nextEvent], [1, 2, 5])
+    func agendaFits(kind: WidgetKind, count: Int) {
+        let scratch = ScratchDefaults()
+        defer { scratch.tearDown() }
+        let model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .granted)
+        for offset: TimeInterval in [300, 26 * 3600] {
+            let link = MeetingLink.find(in: ["https://meet.google.com/abc-defg-hij"])
+            var events: [CalendarService.UpcomingEvent] = []
+            for n in 0..<count {
+                let start = Date.now.addingTimeInterval(offset + Double(n) * 1800)
+                events.append(.init(title: "Quarterly planning with the whole extended leadership team \(n)",
+                                    start: start, end: start.addingTimeInterval(3600), color: .blue, id: "e\(n)",
+                                    meetingLink: link))
+            }
+            model.calendar.nextEvent = events.first
+            model.calendar.upcomingEvents = events
+            for size in kind.sizes {
+                let widget = WidgetView(model: model, item: WidgetItem(kind: kind, size: size, position: .origin))
+                expectFits(widget, in: size, "\(kind) \(size) \(count) events from \(offset) s")
+            }
+        }
+    }
+
     @Test func connectCalendarShortensOnlyWhenItMustFit() {
         let wide = NSHostingController(rootView: Label(ConnectCalendarButton.title, systemImage: ConnectCalendarButton.symbol).buttonText())
             .sizeThatFits(in: CGSize(width: 1000, height: 1000))

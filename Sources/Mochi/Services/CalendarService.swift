@@ -42,6 +42,9 @@ final class CalendarService {
 
     private(set) var access: Access
     var nextEvent: UpcomingEvent?
+    /// Every upcoming event of the next 24 hours, soonest first (the
+    /// agenda widgets list them).
+    var upcomingEvents: [UpcomingEvent] = []
     /// Upcoming events (next 24 hours) that carry a call link: what the meeting reminder watches.
     private(set) var meetingEvents: [UpcomingEvent] = []
     /// Identifiers of calendars the user switched off.
@@ -124,6 +127,7 @@ final class CalendarService {
     func reload() {
         guard access == .granted else {
             nextEvent = nil
+            upcomingEvents = []
             meetingEvents = []
             return
         }
@@ -132,9 +136,18 @@ final class CalendarService {
         let upcoming = Self.upcoming(source.events(from: now, to: horizon), excluding: excludedCalendars, now: now)
         let next = upcoming.first
         if next != nextEvent { nextEvent = next }
+        if upcoming != upcomingEvents { upcomingEvents = upcoming }
         let meetings = upcoming.filter { $0.meetingLink != nil }
         if meetings != meetingEvents { meetingEvents = meetings }
         onReload?()
+    }
+
+    /// Up to `limit` events for a list: the next event, then the rest of
+    /// the upcoming ones.
+    func agenda(limit: Int) -> [UpcomingEvent] {
+        guard limit > 0 else { return [] }
+        let rest = upcomingEvents.filter { $0 != nextEvent }
+        return Array(([nextEvent].compactMap { $0 } + rest).prefix(limit))
     }
 
     /// Timed events that haven't ended, from calendars not excluded, soonest first.

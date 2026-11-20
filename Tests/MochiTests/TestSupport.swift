@@ -28,6 +28,15 @@ final class ScratchDefaults: @unchecked Sendable {
     }
 }
 
+/// A page nothing can make room on: eight Small widgets (already their
+/// smallest size), none of them holding the Shelf's or the Clipboard's role.
+func packedSmallWidgets() -> [WidgetItem] {
+    (0..<8).map { n in
+        WidgetItem(kind: n.isMultiple(of: 2) ? .battery : .clock, size: .small,
+                   position: GridPosition(column: n % 4, row: n / 4))
+    }
+}
+
 /// A private, uniquely named pasteboard (never the user's clipboard).
 func makePrivatePasteboard() -> NSPasteboard {
     NSPasteboard(name: NSPasteboard.Name("notch.tests.\(UUID().uuidString)"))
