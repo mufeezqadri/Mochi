@@ -123,6 +123,21 @@ private struct Fixture {
         #expect(report.hourly.map(\.code) == [3, 51, 53, 51, 51, 3])
         #expect(report.hourly.map(\.isDay) == [false, false, false, false, false, false])
         #expect(report.hourly[0].time.timeIntervalSince(report.hourly[1].time) == -3600)
+        // Tomorrow, for the Large widget.
+        #expect(report.tomorrow == WeatherReport.Day(high: 9.5, low: 5.5, code: 51))
+    }
+
+    /// A one-day response, or a report cached before tomorrow was kept,
+    /// has no tomorrow rather than failing.
+    @Test func tomorrowIsOptional() throws {
+        let oneDay = forecastJSON.replacingOccurrences(of: "\"temperature_2m_max\": [10.2, 9.5], \"temperature_2m_min\": [6.4, 5.5], \"weather_code\": [63, 51]",
+                                                       with: "\"temperature_2m_max\": [10.2], \"temperature_2m_min\": [6.4]")
+        let forecast = try JSONDecoder().decode(OpenMeteoForecast.self, from: Data(oneDay.utf8))
+        #expect(try forecast.report(place: nil, fetchedAt: .now).tomorrow == nil)
+        var cached = try JSONSerialization.jsonObject(with: JSONEncoder().encode(try sampleReport())) as! [String: Any]
+        cached["tomorrow"] = nil
+        let old = try JSONDecoder().decode(WeatherReport.self, from: JSONSerialization.data(withJSONObject: cached))
+        #expect(old.tomorrow == nil)
     }
 
     @Test func decodesGeocoding() throws {
@@ -363,11 +378,15 @@ private struct Fixture {
         var long = try sampleReport(place: "Llanfairpwllgwyngyll")
         long.temperature = -12.4
         long.high = -100
+        var short = try sampleReport()
+        short.tomorrow = nil
+        short.hourly = Array(short.hourly.prefix(2))
         return [
             ("idle", .idle), ("loading", .loading), ("needsLocation", .needsLocation),
             ("failed", .failed("Couldn't load the weather.")),
             ("ready", .ready(try sampleReport())), ("long place", .ready(long)),
             ("ready with city", .ready(try sampleReport(place: "Paris"))),
+            ("no tomorrow, two hours", .ready(short)),
         ]
     }
 
@@ -375,11 +394,11 @@ private struct Fixture {
         #expect(WeatherKindInfo.title == "Weather")
         #expect(WidgetKind.weather.symbol == "cloud.sun.fill")
         #expect(WidgetKind.weather.blurb == "Temperature and the next few hours")
-        #expect(WidgetKind.weather.sizes == [.small, .wide])
+        #expect(WidgetKind.weather.sizes == [.small, .wide, .tall, .large])
         #expect(WidgetKind(rawValue: "weather") == .weather)
     }
 
-    @Test func everyStateFitsBothSizes() throws {
+    @Test func everyStateFitsEverySize() throws {
         for (name, state) in try states() {
             for size in WidgetKind.weather.sizes {
                 for twelve in [true, false] {

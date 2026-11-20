@@ -33,7 +33,10 @@ struct WeatherFace: View {
     var onSetCity: () -> Void = {}
     var onRetry: () -> Void = {}
 
-    private var wide: Bool { size == .wide }
+    /// A row's worth of width (Wide and Large).
+    private var wide: Bool { size.columns >= 2 }
+    /// Two rows of height (Tall and Large).
+    private var tall: Bool { size.rows >= 2 }
 
     var body: some View {
         content
@@ -56,7 +59,123 @@ struct WeatherFace: View {
 
     // MARK: Ready
 
-    private func ready(_ r: WeatherReport) -> some View {
+    @ViewBuilder private func ready(_ r: WeatherReport) -> some View {
+        switch size {
+        case .tall: readyTall(r)
+        case .large, .extraLarge, .full: readyLarge(r)
+        default: readyRow(r)
+        }
+    }
+
+    private func label(_ r: WeatherReport, _ condition: WeatherCondition) -> String {
+        "\(r.place.map { "\($0), " } ?? "")\(condition.label), \(degrees(r.temperature)). High \(degrees(r.high)), low \(degrees(r.low))."
+            + (r.tomorrow.map { " Tomorrow \(WeatherCondition.forCode($0.code, isDay: true).label), \(degrees($0.high)) and \(degrees($0.low))." } ?? "")
+    }
+
+    /// Tall: now over the next three hours, one per line.
+    private func readyTall(_ r: WeatherReport) -> some View {
+        let condition = WeatherCondition.forCode(r.code, isDay: r.isDay)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                glyph(condition.symbol, size: 22)
+                Text(degrees(r.temperature))
+                    .font(Theme.time(22))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+            }
+            Text(r.place ?? condition.label)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .padding(.top, 1)
+            Spacer(minLength: 6)
+            VStack(spacing: 3) {
+                ForEach(Array(r.hourly.prefix(3).enumerated()), id: \.offset) { _, hour in
+                    HStack(spacing: 6) {
+                        Text(Self.hourLabel(hour.localHour, twelveHour: twelveHour))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                            .frame(width: 24, alignment: .leading)
+                        glyph(WeatherCondition.forCode(hour.code, isDay: hour.isDay).symbol, size: 11)
+                            .frame(width: 16, height: 13)
+                        Spacer(minLength: 2)
+                        Text(degrees(hour.temperature))
+                            .font(Theme.time(11, weight: .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label(r, condition))
+    }
+
+    /// Large: now, today's range and tomorrow over a row of the next hours.
+    private func readyLarge(_ r: WeatherReport) -> some View {
+        let condition = WeatherCondition.forCode(r.code, isDay: r.isDay)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 9) {
+                glyph(condition.symbol, size: 28)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(degrees(r.temperature))
+                        .font(Theme.time(24))
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                    Text(r.place ?? condition.label)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("H \(degrees(r.high))  L \(degrees(r.low))")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                    if let day = r.tomorrow {
+                        HStack(spacing: 4) {
+                            Text("Tomorrow")
+                                .foregroundStyle(Theme.textTertiary)
+                            glyph(WeatherCondition.forCode(day.code, isDay: true).symbol, size: 10)
+                            Text("\(degrees(day.high)) / \(degrees(day.low))")
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .font(Theme.caption)
+                    }
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            Spacer(minLength: 6)
+            Rectangle().fill(accent.hairline).frame(height: 1)
+            Spacer(minLength: 6)
+            HStack(spacing: 0) {
+                ForEach(Array(r.hourly.prefix(6).enumerated()), id: \.offset) { _, hour in
+                    VStack(spacing: 2) {
+                        Text(Self.hourLabel(hour.localHour, twelveHour: twelveHour))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                        glyph(WeatherCondition.forCode(hour.code, isDay: hour.isDay).symbol, size: 12)
+                            .frame(height: 14)
+                        Text(degrees(hour.temperature))
+                            .font(Theme.time(11, weight: .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label(r, condition))
+    }
+
+    /// Small and Wide: now, with the next five hours beside it on Wide.
+    private func readyRow(_ r: WeatherReport) -> some View {
         let condition = WeatherCondition.forCode(r.code, isDay: r.isDay)
         return HStack(spacing: 12) {
             HStack(spacing: 8) {
@@ -66,10 +185,20 @@ struct WeatherFace: View {
                         .font(Theme.time(wide ? 20 : 19))
                         .lineLimit(1)
                         .contentTransition(.numericText())
-                    Text(wide ? "H \(degrees(r.high))  L \(degrees(r.low))" : (r.place ?? condition.label))
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
+                    Group {
+                        if wide {
+                            // The hours leave little room: the range shortens before it cuts.
+                            ViewThatFits(in: .horizontal) {
+                                Text("H \(degrees(r.high))  L \(degrees(r.low))")
+                                Text("\(degrees(r.high)) / \(degrees(r.low))")
+                            }
+                        } else {
+                            Text(r.place ?? condition.label)
+                        }
+                    }
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
                 }
             }
             if wide {
@@ -93,7 +222,7 @@ struct WeatherFace: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(r.place.map { "\($0), " } ?? "")\(condition.label), \(degrees(r.temperature)). High \(degrees(r.high)), low \(degrees(r.low)).")
+        .accessibilityLabel(label(r, condition))
     }
 
     private func glyph(_ symbol: String, size: CGFloat) -> some View {
@@ -117,15 +246,24 @@ struct WeatherFace: View {
                 .font(.system(size: 22))
                 .foregroundStyle(Theme.textTertiary.opacity(0.6))
             Text("--°")
-                .font(Theme.time(wide ? 22 : 20))
+                .font(Theme.time(wide || tall ? 22 : 20))
                 .foregroundStyle(Theme.textTertiary)
         }
+        .frame(maxWidth: tall ? .infinity : nil, maxHeight: tall ? .infinity : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading weather")
     }
 
     private var needsLocation: some View {
-        HStack(spacing: 10) {
+        let layout = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if tall {
+                Text("See the weather where you are.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button(action: onUseLocation) {
                 ViewThatFits(in: .horizontal) {
                     Label("Use my location", systemImage: "location.fill").buttonText()
@@ -135,7 +273,7 @@ struct WeatherFace: View {
             .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
             .help("Show the weather where you are. Approximate only.")
             .accessibilityLabel("Use my location")
-            if wide {
+            if wide || tall {
                 Button(action: onSetCity) {
                     Text("or set a city")
                         .font(Theme.caption)
@@ -150,12 +288,14 @@ struct WeatherFace: View {
     }
 
     private func failed(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            if wide {
+        let layout = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if wide || tall {
                 Text(message)
                     .font(Theme.caption)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(tall ? 3 : 1)
+                    .fixedSize(horizontal: false, vertical: tall)
             }
             Button(action: onRetry) {
                 Label("Retry", systemImage: "arrow.clockwise").buttonText()

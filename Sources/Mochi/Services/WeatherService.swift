@@ -48,6 +48,15 @@ struct WeatherReport: Codable, Equatable, Sendable {
     /// A manually set city's name; nil when the location is used.
     var place: String?
     var fetchedAt: Date
+    /// Tomorrow's range and weather, when the forecast has it (reports
+    /// cached before it was kept have none).
+    var tomorrow: Day? = nil
+
+    struct Day: Codable, Equatable, Sendable {
+        var high: Double
+        var low: Double
+        var code: Int
+    }
 }
 
 // MARK: - WMO codes
@@ -100,6 +109,7 @@ struct OpenMeteoForecast: Decodable, Equatable, Sendable {
     struct Daily: Decodable, Equatable, Sendable {
         var temperature_2m_max: [Double]
         var temperature_2m_min: [Double]
+        var weather_code: [Int]?
     }
     var utc_offset_seconds: Int
     var current: Current
@@ -124,8 +134,13 @@ struct OpenMeteoForecast: Decodable, Equatable, Sendable {
                                 code: hourly.weather_code[i], isDay: (6..<20).contains(hour)))
             if points.count == hours { break }
         }
+        var tomorrow: WeatherReport.Day?
+        if daily.temperature_2m_max.count > 1, daily.temperature_2m_min.count > 1,
+           let codes = daily.weather_code, codes.count > 1 {
+            tomorrow = .init(high: daily.temperature_2m_max[1], low: daily.temperature_2m_min[1], code: codes[1])
+        }
         return WeatherReport(temperature: current.temperature_2m, code: current.weather_code, isDay: current.is_day == 1,
-                             high: high, low: low, hourly: points, place: place, fetchedAt: fetchedAt)
+                             high: high, low: low, hourly: points, place: place, fetchedAt: fetchedAt, tomorrow: tomorrow)
     }
 
     /// "2026-11-19T19:30" at a UTC offset: the response's times carry none.
