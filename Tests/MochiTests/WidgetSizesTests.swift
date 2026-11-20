@@ -56,6 +56,12 @@ final class WidgetSizesTests {
         #expect(kind.maxAppLimit == 16)
     }
 
+    /// A strip (Wide) and a list (Tall) below the Large tile.
+    @Test(arguments: [WidgetKind.shelf, .clipboard, .shelfAndClipboard])
+    func shelfAndClipboardSizes(kind: WidgetKind) {
+        #expect(kind.sizes == [.wide, .tall, .large, .extraLarge, .full])
+    }
+
     // MARK: Clock
 
     /// How much of the day has gone, for the Large Clock's bar.

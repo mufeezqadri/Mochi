@@ -285,6 +285,8 @@ struct MarqueeText: View {
     var gap: CGFloat = 36
     /// nil: scroll on own hover. Otherwise the caller drives it (e.g. card hover).
     var isActive: Bool? = nil
+    /// Where it cuts at rest: `.middle` keeps a file's extension in view.
+    var truncation: Text.TruncationMode = .tail
 
     @State private var hovering = false
     @State private var textWidth: CGFloat = 0
@@ -300,6 +302,7 @@ struct MarqueeText: View {
         let running = running
         label
             .lineLimit(1)
+            .truncationMode(truncation)
             .opacity(running ? 0 : 1)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boxWidth = $0 }
             .background(alignment: .leading) {

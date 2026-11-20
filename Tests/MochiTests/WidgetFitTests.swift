@@ -250,13 +250,16 @@ final class WidgetFitTests {
         model.clipboard.togglePin(try #require(model.clipboard.items.first))
         for size in WidgetKind.clipboard.sizes {
             expectFits(widget(.clipboard, size), in: size, "pinned clipboard \(size)")
+            // Wide and Tall are a strip and a list, without the search.
+            guard size.area >= 4 else { continue }
             let open = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: size == .full, startsSearching: true)
             expectFits(open, in: size, "clipboard with search \(size)")
             let pinned = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: size == .full,
                                        startsSearching: true, startsFilter: .pinned)
             expectFits(pinned, in: size, "pinned filter with search \(size)")
         }
-        for size in WidgetKind.shelfAndClipboard.sizes {
+        // Side by side only from Extra Large up.
+        for size in WidgetKind.shelfAndClipboard.sizes where size.columns >= 3 {
             let half = (cell(size).width - Theme.grid) / 2
             let view = ClipboardView(store: model.clipboard, accent: model.accent, showsHero: false, compact: true,
                                      startsSearching: true).frame(width: half)
@@ -264,8 +267,9 @@ final class WidgetFitTests {
         }
     }
 
-    /// Shelf & Clipboard at every size, with each pane of the Large switch,
-    /// empty and then holding files and clips.
+    /// Shelf & Clipboard at every size, with each pane of the switch (Wide,
+    /// Tall and Large), empty and then holding files and clips, including an
+    /// image and files.
     @Test func shelfAndClipboardFits() throws {
         func check(_ state: String) {
             for pane in ShelfClipboardPane.allCases {
@@ -290,6 +294,14 @@ final class WidgetFitTests {
             model.clipboard.poll()
         }
         check("filled")
+        pasteboard.clearContents()
+        pasteboard.writeObjects(files as [NSURL])
+        model.clipboard.poll()
+        pasteboard.clearContents()
+        pasteboard.writeObjects([makeImage(width: 400, height: 900) { _, _ in (200, 120, 90, 255) }])
+        model.clipboard.poll()
+        model.clipboard.togglePin(try #require(model.clipboard.items.first))
+        check("with files, an image and a pin")
     }
 
     /// Now Playing with a long title and artist, playing, at every size.

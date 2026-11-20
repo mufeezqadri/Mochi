@@ -1,18 +1,31 @@
 import SwiftUI
 
-/// The Shelf and the Clipboard in one tile. Large has room for one, so a
-/// small Files | Clipboard switch at the top picks which shows (a file drag
-/// to the notch picks Files; see `NotchViewModel.shelfClipboardPane`).
-/// Extra Large and Full show both side by side, so nothing needs switching.
+/// The Shelf and the Clipboard in one tile. Wide, Tall and Large have room
+/// for one, so a small Files | Clipboard switch picks which shows (a file
+/// drag to the notch picks Files; see `NotchViewModel.shelfClipboardPane`):
+/// two icons beside the strip on Wide, above the list on Tall, the named
+/// switch on Large. Extra Large and Full show both side by side, so nothing
+/// needs switching.
 struct ShelfClipboardWidget: View {
     let model: NotchViewModel
     let size: WidgetSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if size == .large {
+        switch size {
+        case .wide:
+            HStack(spacing: 6) {
+                PaneSwitch(model: model, iconsOnly: true, vertical: true)
+                strip(vertical: false)
+            }
+        case .tall:
+            VStack(spacing: 6) {
+                PaneSwitch(model: model, iconsOnly: true)
+                strip(vertical: true)
+            }
+        case .large, .small:
             single
-        } else {
+        case .extraLarge, .full:
             HStack(spacing: Theme.grid) {
                 ShelfView(model: model, compact: true)
                     .frame(maxWidth: .infinity)
@@ -21,6 +34,23 @@ struct ShelfClipboardWidget: View {
                     .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// The chosen pane as a strip (Wide) or a list (Tall).
+    private func strip(vertical: Bool) -> some View {
+        let pane = model.shelfClipboardPane
+        return ZStack {
+            switch pane {
+            case .files:
+                ShelfStrip(model: model, vertical: vertical)
+                    .transition(.liquid(reduceMotion: reduceMotion))
+            case .clipboard:
+                ClipboardStrip(store: model.clipboard, accent: model.accent, vertical: vertical)
+                    .transition(.liquid(reduceMotion: reduceMotion))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .liquidAnimation(Theme.Motion.gentle, value: pane)
     }
 
     private var single: some View {
@@ -45,15 +75,24 @@ struct ShelfClipboardWidget: View {
 }
 
 /// Files | Clipboard: two small capsules, the chosen one lit by a soft wash
-/// that flows between them. The Files side counts parked files.
+/// that flows between them. The Files side counts parked files. `iconsOnly`
+/// drops the titles (they become tooltips) for Wide and Tall; `vertical`
+/// stacks the two for Wide.
 private struct PaneSwitch: View {
     let model: NotchViewModel
+    var iconsOnly = false
+    var vertical = false
     @Namespace private var wash
 
     var body: some View {
         let accent = model.accent
         let current = model.shelfClipboardPane
-        HStack(spacing: 2) {
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+        // Stacked, the pieces are near-square: soft squares read better
+        // than capsules standing on end.
+        let inner = vertical ? AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous)) : AnyShape(Capsule(style: .continuous))
+        let outer = vertical ? AnyShape(RoundedRectangle(cornerRadius: 11, style: .continuous)) : AnyShape(Capsule(style: .continuous))
+        layout {
             ForEach(ShelfClipboardPane.allCases, id: \.self) { pane in
                 let selected = pane == current
                 Button {
@@ -62,8 +101,10 @@ private struct PaneSwitch: View {
                     HStack(spacing: 4) {
                         Image(systemName: pane.symbol)
                             .font(.system(size: Theme.buttonIconSize, weight: .semibold))
-                        Text(pane.title)
-                        if pane == .files, !model.shelf.items.isEmpty {
+                        if !iconsOnly {
+                            Text(pane.title)
+                        }
+                        if pane == .files, !model.shelf.items.isEmpty, !(iconsOnly && vertical) {
                             Text("\(model.shelf.items.count)")
                                 .foregroundStyle(selected ? accent.accentText.opacity(0.75) : Theme.textTertiary)
                                 .contentTransition(.numericText())
@@ -71,26 +112,28 @@ private struct PaneSwitch: View {
                     }
                     .buttonText()
                     .foregroundStyle(selected ? accent.accentText : Theme.textSecondary)
-                    .padding(.horizontal, 9)
-                    .frame(height: 20)
+                    .padding(.horizontal, iconsOnly ? 7 : 9)
+                    .frame(minWidth: iconsOnly ? 26 : nil)
+                    .frame(height: iconsOnly && vertical ? 23 : 20)
                     .background {
                         if selected {
-                            Capsule(style: .continuous)
+                            inner
                                 .fill(accent.wash(0.18))
-                                .overlay(Capsule(style: .continuous).strokeBorder(accent.hairline, lineWidth: 1))
+                                .overlay(inner.stroke(accent.hairline, lineWidth: 1).padding(0.5))
                                 .matchedGeometryEffect(id: "wash", in: wash)
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(inner)
                 }
                 .buttonStyle(PressableStyle())
+                .help(pane.title)
                 .accessibilityLabel("Show \(pane.title)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(Capsule(style: .continuous).fill(accent.card))
-        .overlay(Capsule(style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+        .background(outer.fill(accent.card))
+        .overlay(outer.stroke(Theme.hairline, lineWidth: 1).padding(0.5))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Shelf & Clipboard")
     }

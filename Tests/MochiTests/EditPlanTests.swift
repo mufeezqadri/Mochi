@@ -104,9 +104,11 @@ struct EditPlanTests {
         #expect(WidgetGrid.nearestSize(of: .appShortcuts, width: 300, height: 62, in: page, gap: 8) == .wide)
         // Pulled in: Small.
         #expect(WidgetGrid.nearestSize(of: .appShortcuts, width: 100, height: 40, in: page, gap: 8) == .small)
-        // Clipboard has no one-row sizes: the nearest of Large, Extra Large, Full.
+        // Clipboard has no Small: pulled in, the nearest of Wide and Tall;
+        // a long one-row drag is still nearest to Full.
         #expect(WidgetGrid.nearestSize(of: .clipboard, width: 604, height: 60, in: page, gap: 8) == .full)
-        #expect(WidgetGrid.nearestSize(of: .clipboard, width: 140, height: 60, in: page, gap: 8) == .large)
+        #expect(WidgetGrid.nearestSize(of: .clipboard, width: 220, height: 60, in: page, gap: 8) == .wide)
+        #expect(WidgetGrid.nearestSize(of: .clipboard, width: 140, height: 128, in: page, gap: 8) == .tall)
         // Ties go to the smaller size.
         #expect(WidgetGrid.nearestSize(of: .clock, width: 220, height: 60, in: page, gap: 8) == .small)
     }

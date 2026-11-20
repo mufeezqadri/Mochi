@@ -485,39 +485,11 @@ private struct ClipChip: View {
 
     @State private var hovering = false
     @State private var copied = false
-    @FocusState private var aiFocused: Bool
 
     var body: some View {
         Button(action: recopy) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 5) {
-                    if item.source != nil {
-                        SourceIcon(source: item.source, size: 12, accent: accent)
-                    } else {
-                        Image(systemName: symbol)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(accent.accentText)
-                    }
-                    Text(copied ? "Copied" : label)
-                        .font(Theme.label)
-                        .foregroundStyle(copied ? accent.accentText : Theme.textTertiary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if item.isTranscript {
-                        Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(accent.accentText)
-                    }
-                    if item.kind == .image, item.ocrText != nil {
-                        Text("Aa").font(.system(size: 9, weight: .bold, design: .rounded))
-                            .foregroundStyle(accent.accentText)
-                            .help("Has text you can copy")
-                            .accessibilityLabel("Contains text")
-                    }
-                    if item.pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 9))
-                            .foregroundStyle(accent.accentText)
-                    }
-                }
+                ClipCardHeader(item: item, store: store, accent: accent, copied: copied, showsActions: hovering)
                 content
                 Spacer(minLength: 0)
             }
@@ -527,7 +499,6 @@ private struct ClipChip: View {
             .frame(width: 152, alignment: .topLeading)
             .frame(minHeight: 64, maxHeight: 100, alignment: .topLeading)
             .card(highlighted: copied || hovering, accent: accent)
-            .overlay(alignment: .topTrailing) { actions }
             .scaleEffect(hovering ? 1.015 : 1)
         }
         .buttonStyle(PressableStyle())
@@ -537,7 +508,7 @@ private struct ClipChip: View {
                 Button("Paste") { _ = store.paste(item) }
             }
             if ClipboardAIAction.isOffered(for: item.kind) {
-                Menu("Ask AI") { aiButtons }
+                Menu("Ask AI") { ClipAIMenuItems(item: item, store: store) }
             }
             if item.kind == .image, item.ocrText != nil {
                 Button("Copy Text") { store.copyRecognizedText(item) }
@@ -546,8 +517,9 @@ private struct ClipChip: View {
             Button("Delete", role: .destructive) { store.delete(item) }
         }
         .help(item.source.map { "From \($0.name)" } ?? "")
-        .accessibilityLabel("\(label): \(item.text.prefix(80))\(item.pinned ? ", pinned" : "")")
+        .accessibilityLabel("\(item.displayLabel): \(item.text.prefix(80))\(item.pinned ? ", pinned" : "")")
         .accessibilityHint("Copies this item again")
+        .clipActions(item, store: store)
     }
 
     @ViewBuilder private var content: some View {
@@ -572,66 +544,189 @@ private struct ClipChip: View {
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 2) {
-            // Always in the tree for text so the keyboard can reach it; it
-            // only shows while hovered or focused.
+    private func recopy() {
+        store.copy(item)
+        Theme.Motion.animate(Theme.Motion.ripple) { copied = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.2))
+            Theme.Motion.animate(Theme.Motion.gentle) { copied = false }
+        }
+    }
+}
+
+// MARK: - Strip
+
+/// The Clipboard in one row (Wide) or one column (Tall): the newest clips,
+/// one line each in a sideways strip, or two lines each in a list under a
+/// count and Clear. Click a clip to copy it again; its context menu pins,
+/// deletes or asks AI. The filters and the search stay with Large and up.
+struct ClipboardStrip: View {
+    let store: ClipboardStore
+    let accent: Accent
+    /// Tall: a list, newest first, under a count and Clear.
+    let vertical: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if store.items.isEmpty {
+                empty
+                    .transition(.liquid(reduceMotion: reduceMotion))
+            } else if vertical {
+                VStack(alignment: .leading, spacing: 5) {
+                    header
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 5) {
+                            ForEach(store.items) { item in
+                                MiniClip(item: item, store: store, accent: accent, lines: 2)
+                                    .transition(.liquid(reduceMotion: reduceMotion))
+                            }
+                        }
+                    }
+                    .mask {
+                        LinearGradient(stops: [.init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                }
+                .transition(.liquid(reduceMotion: reduceMotion))
+            } else {
+                EdgeFadeScroll(fade: 20) {
+                    LazyHStack(spacing: Theme.spacing) {
+                        ForEach(store.items) { item in
+                            MiniClip(item: item, store: store, accent: accent, lines: 1)
+                                .frame(width: 150)
+                                .transition(.liquid(reduceMotion: reduceMotion))
+                        }
+                    }
+                }
+                .transition(.liquid(reduceMotion: reduceMotion))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .liquidAnimation(Theme.Motion.ripple, value: store.items.map(\.id))
+    }
+
+    /// How many, and Clear (unpinned) when there is something to clear.
+    private var header: some View {
+        HStack(spacing: 6) {
+            Text("\(store.items.count) \(store.items.count == 1 ? "clip" : "clips")")
+                .font(Theme.label)
+                .foregroundStyle(Theme.textTertiary)
+                .contentTransition(.numericText())
+            Spacer(minLength: 4)
+            if store.items.contains(where: { !$0.pinned }) {
+                Button { Theme.Motion.animate(Theme.Motion.settle) { store.clearUnpinned() } } label: {
+                    Text("Clear").buttonText().foregroundStyle(Theme.textSecondary)
+                }
+                .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8)))
+                .help("Clear unpinned")
+                .accessibilityLabel("Clear unpinned clipboard items")
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 18)
+    }
+
+    /// The emblem beside (Wide) or over (Tall) what will appear here.
+    private var empty: some View {
+        let title = Text("Nothing copied yet")
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+        return Group {
+            if vertical {
+                VStack(spacing: 5) {
+                    DriftingOrb(systemName: "doc.on.clipboard", accent: accent, size: 34)
+                    title
+                    Text("Copies drift in here.")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textTertiary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 10)
+            } else {
+                HStack(spacing: 10) {
+                    DriftingOrb(systemName: "doc.on.clipboard", accent: accent, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        title
+                        ViewThatFits(in: .horizontal) {
+                            Text("Copy something and it drifts in here.")
+                            Text("Copies drift in here.")
+                        }
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .card(accent: accent)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A clip in a strip or a list: where it came from over one or two lines of
+/// it (a thumbnail for an image). Click copies it again.
+private struct MiniClip: View {
+    let item: ClipboardStore.Item
+    let store: ClipboardStore
+    let accent: Accent
+    let lines: Int
+
+    @State private var hovering = false
+    @State private var copied = false
+
+    var body: some View {
+        Button(action: recopy) {
+            VStack(alignment: .leading, spacing: 3) {
+                ClipCardHeader(item: item, store: store, accent: accent, copied: copied, showsActions: hovering,
+                               iconSize: 11)
+                content
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            // A strip's card is the row's height: the clip sits in its middle.
+            .frame(maxWidth: .infinity, maxHeight: lines == 1 ? .infinity : nil, alignment: lines == 1 ? .leading : .topLeading)
+            .card(highlighted: copied || hovering, accent: accent)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .onHover { h in Theme.Motion.animate(Theme.Motion.hover) { hovering = h } }
+        .contextMenu {
+            if item.kind == .text || item.kind == .link {
+                Button("Paste") { _ = store.paste(item) }
+            }
             if ClipboardAIAction.isOffered(for: item.kind) {
-                Menu {
-                    aiButtons
-                } label: {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(accent.accentText)
-                        .frame(width: 26, height: 22)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .focused($aiFocused)
-                .opacity(hovering || aiFocused ? 1 : 0)
-                .help("Ask AI about this text")
-                .accessibilityLabel("Ask AI about this text")
+                Menu("Ask AI") { ClipAIMenuItems(item: item, store: store) }
             }
-            if hovering {
-                GlyphButton(systemName: item.pinned ? "pin.slash" : "pin", size: 10, label: item.pinned ? "Unpin" : "Pin") {
-                    Theme.Motion.animate(Theme.Motion.ripple) { store.togglePin(item) }
-                }
-                GlyphButton(systemName: "xmark", size: 10, label: "Delete") {
-                    Theme.Motion.animate(Theme.Motion.ripple) { store.delete(item) }
-                }
+            if item.kind == .image, item.ocrText != nil {
+                Button("Copy Text") { store.copyRecognizedText(item) }
             }
+            Button(item.pinned ? "Unpin" : "Pin") { store.togglePin(item) }
+            Button("Delete", role: .destructive) { store.delete(item) }
         }
-        .padding(3)
-        .transition(.opacity)
+        .help(item.source.map { "From \($0.name)" } ?? "Click to copy again")
+        .accessibilityLabel("\(item.displayLabel): \(item.text.prefix(80))\(item.pinned ? ", pinned" : "")")
+        .accessibilityHint("Copies this item again")
+        .clipActions(item, store: store)
     }
 
-    /// Summarize, Explain, Translate, Fix Grammar and Ask…, each opening the pill.
-    @ViewBuilder private var aiButtons: some View {
-        ForEach(ClipboardAIAction.menuActions, id: \.title) { action in
-            Button(action.title) { store.onAskAI?(item.text, action) }
-        }
-        Divider()
-        Button("Ask…") { store.onAskAI?(item.text, nil) }
-    }
-
-    private var symbol: String {
-        switch item.kind {
-        case .text: "text.alignleft"
-        case .link: "link"
-        case .image: "photo"
-        case .file: "doc"
-        }
-    }
-
-    /// The app it came from when known (dictation apps by name), else its kind.
-    private var label: String {
-        if let source = item.source { return source.name }
-        switch item.kind {
-        case .text: return "Text"
-        case .link: return "Link"
-        case .image: return "Image"
-        case .file: return "File"
+    @ViewBuilder private var content: some View {
+        if item.kind == .image, let t = item.thumbnail {
+            Image(nsImage: t).resizable().aspectRatio(contentMode: .fill)
+                .frame(maxWidth: .infinity)
+                .frame(height: lines == 1 ? 15 : 28)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else {
+            Text(item.previewText)
+                .font(.system(size: 11.5))
+                .foregroundStyle(item.kind == .link ? accent.accentText : Theme.text)
+                .lineLimit(lines)
+                .truncationMode(item.kind == .link ? .middle : .tail)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -642,5 +737,229 @@ private struct ClipChip: View {
             try? await Task.sleep(for: .seconds(1.2))
             Theme.Motion.animate(Theme.Motion.gentle) { copied = false }
         }
+    }
+}
+
+private extension ClipboardStore.Item {
+    /// The app it came from when known, else its kind.
+    var displayLabel: String {
+        if let source { return source.name }
+        switch kind {
+        case .text: return "Text"
+        case .link: return "Link"
+        case .image: return "Image"
+        case .file: return "File"
+        }
+    }
+
+    var kindSymbol: String {
+        switch kind {
+        case .text: "text.alignleft"
+        case .link: "link"
+        case .image: "photo"
+        case .file: "doc"
+        }
+    }
+
+    /// One short line of it: a file's name (+ how many more), else the text.
+    var previewText: String {
+        guard kind == .file else { return text.replacingOccurrences(of: "\n", with: " ") }
+        let paths = text.split(separator: "\n")
+        let name = ((paths.first.map(String.init) ?? "") as NSString).lastPathComponent
+        return paths.count > 1 ? "\(name) +\(paths.count - 1)" : name
+    }
+}
+
+// MARK: - Card header
+
+/// A clip card's top line: the app it came from (or its kind) and its
+/// badges; while the card is hovered, or one of them has the keyboard,
+/// Ask AI, Pin and Delete in a small trailing capsule instead of the
+/// badges. The capsule takes its own room in the row, so the name
+/// truncates before it rather than running under it, at any card width.
+/// VoiceOver reaches the same three as the card's actions.
+struct ClipCardHeader: View {
+    /// The narrowest header (a clip in the Tall list) and the widest (a
+    /// clip in the Wide strip); the Shelf page's cards sit between.
+    nonisolated static let narrowestCard: CGFloat = 112
+    nonisolated static let widestCard: CGFloat = 130
+
+    let item: ClipboardStore.Item
+    let store: ClipboardStore
+    let accent: Accent
+    let copied: Bool
+    /// The card is hovered.
+    let showsActions: Bool
+    var iconSize: CGFloat = 12
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let shown = showsActions || focused
+        let name = copied ? "Copied" : item.displayLabel
+        // No stack spacing: hidden, the capsule must not leave a gap.
+        HStack(spacing: 0) {
+            Group {
+                if item.source != nil {
+                    SourceIcon(source: item.source, size: iconSize, accent: accent)
+                } else {
+                    Image(systemName: item.kindSymbol)
+                        .font(.system(size: iconSize - 2, weight: .semibold))
+                        .foregroundStyle(accent.accentText)
+                }
+            }
+            .padding(.trailing, 5)
+            Text(name)
+                .font(Theme.label)
+                .foregroundStyle(copied ? accent.accentText : Theme.textTertiary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .part(name)
+            Spacer(minLength: 4)
+            if !shown {
+                badges.transition(.opacity)
+            }
+            actions
+                .fixedSize()
+                // Hidden, it keeps no room (the name gets the whole row) but
+                // stays in the tree so Tab can still land on it.
+                .frame(width: shown ? nil : 0, alignment: .trailing)
+                .opacity(shown ? 1 : 0)
+                .allowsHitTesting(shown)
+                .accessibilityHidden(!shown)
+        }
+        .frame(height: 14)
+        .liquidAnimation(Theme.Motion.hover, value: shown)
+    }
+
+    /// Transcript, has-text and pinned marks.
+    @ViewBuilder private var badges: some View {
+        HStack(spacing: 4) {
+            if item.isTranscript {
+                Image(systemName: "waveform").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(accent.accentText)
+            }
+            if item.kind == .image, item.ocrText != nil {
+                Text("Aa").font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(accent.accentText)
+                    .help("Has text you can copy")
+                    .accessibilityLabel("Contains text")
+            }
+            if item.pinned {
+                Image(systemName: "pin.fill").font(.system(size: 8.5))
+                    .foregroundStyle(accent.accentText)
+                    .accessibilityLabel("Pinned")
+            }
+        }
+    }
+
+    /// Ask AI (text and links), Pin and Delete on a soft capsule.
+    private var actions: some View {
+        HStack(spacing: 0) {
+            if ClipboardAIAction.isOffered(for: item.kind) {
+                Menu {
+                    ClipAIMenuItems(item: item, store: store)
+                } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(accent.accentText)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .focused($focused)
+                .help("Ask AI about this text")
+                .accessibilityLabel("Ask AI about this text")
+                .part("Ask AI about this text")
+            }
+            HeaderGlyph(systemName: item.pinned ? "pin.slash" : "pin", label: item.pinned ? "Unpin" : "Pin",
+                        tint: item.pinned ? accent.accentText : Theme.textSecondary) {
+                Theme.Motion.animate(Theme.Motion.ripple) { store.togglePin(item) }
+            }
+            .focused($focused)
+            .part(item.pinned ? "Unpin" : "Pin")
+            HeaderGlyph(systemName: "xmark", label: "Delete", tint: Theme.textSecondary) {
+                Theme.Motion.animate(Theme.Motion.ripple) { store.delete(item) }
+            }
+            .focused($focused)
+            .part("Delete")
+        }
+        .padding(.horizontal, 1)
+        .background {
+            Capsule(style: .continuous)
+                .fill(accent.hover)
+                .overlay(Capsule(style: .continuous).strokeBorder(accent.hairline, lineWidth: 1))
+        }
+    }
+
+    /// Where the name and each button sit, by label, for anyone laying out
+    /// around them (and for the tests that keep them apart).
+    struct PartFrames: PreferenceKey {
+        static let defaultValue: [String: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+            value.merge(nextValue()) { $1 }
+        }
+    }
+}
+
+/// A small glyph in a card header's capsule, lit while hovered.
+private struct HeaderGlyph: View {
+    let systemName: String
+    let label: String
+    let tint: Color
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(hovering ? Theme.text : tint)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Theme.hover).frame(width: 16, height: 16).opacity(hovering ? 1 : 0))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .onHover { h in Theme.Motion.animate(Theme.Motion.hover) { hovering = h } }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Summarize, Explain, Translate, Fix Grammar and Ask…, each opening the pill.
+struct ClipAIMenuItems: View {
+    let item: ClipboardStore.Item
+    let store: ClipboardStore
+
+    var body: some View {
+        ForEach(ClipboardAIAction.menuActions, id: \.title) { action in
+            Button(action.title) { store.onAskAI?(item.text, action) }
+        }
+        Divider()
+        Button("Ask…") { store.onAskAI?(item.text, nil) }
+    }
+}
+
+extension View {
+    /// The pin, delete and AI actions a clip card offers VoiceOver.
+    func clipActions(_ item: ClipboardStore.Item, store: ClipboardStore) -> some View {
+        accessibilityAction(named: item.pinned ? "Unpin" : "Pin") { store.togglePin(item) }
+            .accessibilityAction(named: "Delete") { store.delete(item) }
+            .accessibilityActions {
+                if ClipboardAIAction.isOffered(for: item.kind) {
+                    ForEach(ClipboardAIAction.menuActions, id: \.title) { action in
+                        Button("Ask AI: \(action.title)") { store.onAskAI?(item.text, action) }
+                    }
+                }
+            }
+    }
+}
+
+private extension View {
+    func part(_ label: String) -> some View {
+        anchorPreference(key: ClipCardHeader.PartFrames.self, value: .bounds) { [label: $0] }
     }
 }

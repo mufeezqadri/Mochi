@@ -111,9 +111,19 @@ struct WidgetView: View {
                 onAddApps: { model.beginEditing(selecting: item.id) },
                 onOpened: { model.onRequestCollapse?() }
             )
-        case .shelf: ShelfView(model: model)
-        case .clipboard: ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full,
-                                 requestKeyboard: { model.requestKeyboard?() })
+        case .shelf:
+            if item.size.area <= 2 {
+                ShelfStrip(model: model, vertical: item.size == .tall)
+            } else {
+                ShelfView(model: model)
+            }
+        case .clipboard:
+            if item.size.area <= 2 {
+                ClipboardStrip(store: model.clipboard, accent: model.accent, vertical: item.size == .tall)
+            } else {
+                ClipboardView(store: model.clipboard, accent: model.accent, showsHero: item.size == .full,
+                              requestKeyboard: { model.requestKeyboard?() })
+            }
         case .shelfAndClipboard: ShelfClipboardWidget(model: model, size: item.size)
         case .weather:
             WeatherWidget(weather: model.weather, model: model, size: item.size, accent: model.accent, live: !standIn)

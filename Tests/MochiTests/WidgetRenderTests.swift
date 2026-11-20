@@ -15,6 +15,7 @@ final class WidgetRenderTests {
     let pasteboard = makePrivatePasteboard()
     let model: NotchViewModel
     var files: URL?
+    private var pending: [(AnyView, CGSize, String)] = []
 
     init() {
         model = NotchViewModel(defaults: scratch.defaults, pasteboard: pasteboard, calendarAccess: .granted,
@@ -33,8 +34,6 @@ final class WidgetRenderTests {
     }
 
     private func save(_ view: some View, _ size: WidgetSize, _ name: String) throws {
-        let folder = try #require(WidgetRenders.folder)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let cell = cell(size)
         let accent = model.accent
         let content = view
@@ -42,11 +41,36 @@ final class WidgetRenderTests {
             .padding(14)
             .background(LinearGradient(colors: [accent.panelMid, accent.panelBottom], startPoint: .top, endPoint: .bottom))
             .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        let image = try #require(renderer.cgImage, "\(name) drew nothing")
-        let data = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-        try data.write(to: folder.appendingPathComponent("\(name).png"))
+        pending.append((AnyView(content), CGSize(width: cell.width + 28, height: cell.height + 28), name))
+    }
+
+    /// Draws what `save` queued, in offscreen windows (scroll views and
+    /// AppKit controls only draw there), once their entrances have played.
+    private func flush() async throws {
+        let folder = try #require(WidgetRenders.folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let hosts = pending.map { view, size, name -> (NSWindow, NSHostingView<AnyView>, String) in
+            let host = NSHostingView(rootView: view)
+            host.frame = CGRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            return (window, host, name)
+        }
+        pending = []
+        try await Task.sleep(for: .milliseconds(900))
+        for (window, host, name) in hosts {
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                Issue.record("\(name) has no bitmap")
+                continue
+            }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let data = try #require(rep.representation(using: .png, properties: [:]), "\(name)")
+            try data.write(to: folder.appendingPathComponent("\(name).png"))
+            window.close()
+        }
     }
 
     private func widget(_ kind: WidgetKind, _ size: WidgetSize) -> WidgetView {
@@ -96,12 +120,14 @@ final class WidgetRenderTests {
         }
 
         // Then content.
+        try await flush()
         try fill()
         for kind in WidgetKind.allCases where ![.timer, .battery, .record, .weather].contains(kind) {
             for size in kind.sizes {
                 try save(widget(kind, size), size, name(kind, size))
             }
         }
+        try await flush()
         model.shelfClipboardPane = .files
         for size in WidgetKind.shelfAndClipboard.sizes {
             try save(widget(.shelfAndClipboard, size), size, name(.shelfAndClipboard, size, "files"))
@@ -110,6 +136,7 @@ final class WidgetRenderTests {
         for size in WidgetKind.timer.sizes {
             try save(widget(.timer, size), size, name(.timer, size, "running"))
         }
+        try await flush()
         model.timers.cancelAll()
         for size in WidgetKind.battery.sizes {
             try save(BatteryFace(level: 76, symbolName: BatteryService.symbol(level: 76, pluggedIn: false),
@@ -154,6 +181,38 @@ final class WidgetRenderTests {
                          size, name(.weather, size, state))
             }
         }
+        try await flush()
+    }
+
+    /// Clip card headers, resting and hovered, with a short and a very long
+    /// app name, at the narrowest and widest card widths.
+    @Test func renderClipHeaders() async throws {
+        let accent = model.accent
+        for name in ["Notes", "Extraordinarily Long Application Name Pro Max Ultra"] {
+            for width in [ClipCardHeader.narrowestCard, ClipCardHeader.widestCard] {
+                for hovered in [false, true] {
+                    for pinned in [false, true] {
+                        let item = ClipboardStore.Item(id: UUID(), kind: .text, text: "Lunch at 1 with Sam, then the design review.",
+                                                       thumbnail: nil, imageData: nil, pinned: pinned, date: .now,
+                                                       key: UUID().uuidString, source: SourceApp(bundleID: nil, name: name))
+                        let card = VStack(alignment: .leading, spacing: 6) {
+                            ClipCardHeader(item: item, store: model.clipboard, accent: accent, copied: false, showsActions: hovered)
+                            Text(item.text).font(Theme.body).foregroundStyle(Theme.text).lineLimit(2)
+                        }
+                        .padding(10)
+                        .frame(width: width + 20, alignment: .topLeading)
+                        .card(highlighted: hovered, accent: accent)
+                        .padding(10)
+                        .background(accent.panelBottom)
+                        .environment(\.colorScheme, .dark)
+                        pending.append((AnyView(card), CGSize(width: width + 40, height: 90),
+                                        "clipheader-\(name.count > 10 ? "long" : "short")-\(Int(width))"
+                                            + (hovered ? "-hover" : "") + (pinned ? "-pinned" : "")))
+                    }
+                }
+            }
+        }
+        try await flush()
     }
 
     /// The edit tray's inspector for each kind: its size chips.

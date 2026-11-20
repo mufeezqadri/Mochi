@@ -18,7 +18,7 @@ struct ShelfClipboardTests {
         let kind = WidgetKind.shelfAndClipboard
         #expect(kind.rawValue == "shelfAndClipboard")
         #expect(kind.title == "Shelf & Clipboard")
-        #expect(kind.sizes == [.large, .extraLarge, .full])
+        #expect(kind.sizes == [.wide, .tall, .large, .extraLarge, .full])
         #expect(kind.isSingleton)
         #expect(kind.roles == [.shelf, .clipboard])
         #expect(WidgetKind.shelf.roles == [.shelf])
