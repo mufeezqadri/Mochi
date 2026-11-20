@@ -13,6 +13,9 @@ final class PillPanel: NSPanel {
     var onClick: (() -> Void)?
     /// A right-click or Control-click (the ball's menu).
     var onContextMenu: ((NSEvent) -> Void)?
+    /// Every key press, before the text field sees it: true when the pill
+    /// took it (see `PillKey`), false to let it carry on as usual.
+    var onKey: ((NSEvent) -> Bool)?
 
     private let takesKeyboard: Bool
 
@@ -61,6 +64,8 @@ final class PillPanel: NSPanel {
     /// drag that starts on a chip doesn't also press it.
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
+        case .keyDown:
+            if let onKey, onKey(event) { return }
         case .rightMouseDown where onContextMenu != nil:
             onContextMenu?(event)
             return
@@ -127,6 +132,8 @@ final class PillPanel: NSPanel {
     /// keys (paste a key into AI Settings, copy from the field) directly.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // The pill's own ⌘ keys first (⌘C copies the answer when nothing is selected).
+        if flags.contains(.command), let onKey, onKey(event) { return true }
         if flags == .command || flags == [.command, .shift],
            let key = event.charactersIgnoringModifiers?.lowercased() {
             let action: Selector? = switch (key, flags.contains(.shift)) {

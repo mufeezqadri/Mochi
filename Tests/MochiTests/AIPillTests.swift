@@ -109,6 +109,7 @@ final class FakeListener: SpeechListener {
     var cancelled = 0
     var heard = ""
     private var onWords: (@MainActor (String) -> Void)?
+    private var onLevel: (@MainActor (Double) -> Void)?
 
     init(access: SpeechAccess) { self.access = access }
 
@@ -119,9 +120,17 @@ final class FakeListener: SpeechListener {
     }
 
     func start(onWords: @escaping @MainActor (String) -> Void) throws {
+        try start(onWords: onWords, onLevel: { _ in })
+    }
+
+    func start(onWords: @escaping @MainActor (String) -> Void, onLevel: @escaping @MainActor (Double) -> Void) throws {
         started += 1
         self.onWords = onWords
+        self.onLevel = onLevel
     }
+
+    /// The microphone hears something this loud (0…1).
+    func hear(level: Double) { onLevel?(level) }
 
     func say(_ words: String) {
         heard = words

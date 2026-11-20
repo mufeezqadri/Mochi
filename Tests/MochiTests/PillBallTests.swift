@@ -451,12 +451,13 @@ struct PillFlowTests {
     @Test func aBallInTheCornerFitsButThePillMovesInToFit() {
         let (flow, _, _) = make()
         let visible = CGRect(x: 0, y: 0, width: 1440, height: 875)
-        flow.moved(to: CGPoint(x: 1420, y: 60), display: "D1")
+        // Low in the corner: room for the ball, not for the pill below it.
+        flow.moved(to: CGPoint(x: 1420, y: 44), display: "D1")
         let screens = [PillPlacementStore.Screen(id: "D1", visible: visible)]
         let ball = flow.spot(screens: screens, fallback: .zero, size: BallMetrics.size)
         let pill = flow.spot(screens: screens, fallback: .zero,
                              size: CGSize(width: PillMetrics.width, height: PillMetrics.restingHeight))
-        #expect(ball == CGPoint(x: 1420, y: 60))
+        #expect(ball == CGPoint(x: 1420, y: 44))
         #expect(pill.x == 1440 - PillMetrics.width / 2)
         #expect(pill.y == PillMetrics.restingHeight)
         scratch.tearDown()

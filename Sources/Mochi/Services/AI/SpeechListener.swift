@@ -26,10 +26,19 @@ protocol SpeechListener: AnyObject {
     func requestAccess() async -> SpeechAccess
     /// Starts listening. `onWords` gets the words so far as they change.
     func start(onWords: @escaping @MainActor (String) -> Void) throws
+    /// Also reports how loud the microphone is (0…1) as it changes.
+    func start(onWords: @escaping @MainActor (String) -> Void, onLevel: @escaping @MainActor (Double) -> Void) throws
     /// Stops listening and returns the final words.
     func stop() async -> String
     /// Stops without waiting for a result.
     func cancel()
+}
+
+extension SpeechListener {
+    /// Listeners without a meter report no level.
+    func start(onWords: @escaping @MainActor (String) -> Void, onLevel: @escaping @MainActor (Double) -> Void) throws {
+        try start(onWords: onWords)
+    }
 }
 
 enum SpeechError: Error, LocalizedError {
@@ -80,6 +89,10 @@ final class LiveSpeechListener: SpeechListener {
     }
 
     func start(onWords: @escaping @MainActor (String) -> Void) throws {
+        try start(onWords: onWords, onLevel: { _ in })
+    }
+
+    func start(onWords: @escaping @MainActor (String) -> Void, onLevel: @escaping @MainActor (Double) -> Void) throws {
         cancel()
         guard let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(),
               recognizer.isAvailable else { throw SpeechError.unavailable }
@@ -92,7 +105,7 @@ final class LiveSpeechListener: SpeechListener {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else { throw SpeechError.noMicrophone }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(appendingTo: Box(request)))
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(appendingTo: Box(request), level: onLevel))
         engine.prepare()
         try engine.start()
 
@@ -145,8 +158,17 @@ final class LiveSpeechListener: SpeechListener {
         init(_ value: T) { self.value = value }
     }
 
-    nonisolated private static func tap(appendingTo request: Box<SFSpeechAudioBufferRecognitionRequest>) -> AVAudioNodeTapBlock {
-        { buffer, _ in request.value.append(buffer) }
+    /// Feeds the recognizer, and reports the buffer's loudness (the glow).
+    nonisolated private static func tap(
+        appendingTo request: Box<SFSpeechAudioBufferRecognitionRequest>,
+        level deliver: @escaping @MainActor (Double) -> Void
+    ) -> AVAudioNodeTapBlock {
+        { buffer, _ in
+            request.value.append(buffer)
+            guard let channel = buffer.floatChannelData?[0] else { return }
+            let level = MicLevel.level(rms: MicLevel.rms(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))))
+            Task { @MainActor in deliver(level) }
+        }
     }
 
     nonisolated private static func handler(

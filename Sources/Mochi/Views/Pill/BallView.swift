@@ -77,6 +77,8 @@ final class BallChrome {
     /// Where the eyes look (see `BallMetrics.gaze`).
     var gaze = CGVector.zero
     var hovering = false
+    /// How bright the backdrop probably is (0…1), for the glass's dim.
+    var backdropLuminance = PillGlass.estimatedLuminance(dark: true)
 }
 
 /// What the ball asks of its window (for VoiceOver; the mouse goes
@@ -105,7 +107,7 @@ struct BallView: View {
         let mood = fixedMood ?? BallFace.mood(busy: model.isBusy || model.phase == .listening, hovering: chrome.hovering)
         let gaze = reduceMotion ? .zero : chrome.gaze
         ZStack {
-            GlassSurface(shape: Circle(), width: BallMetrics.diameter, glow: chrome.hovering ? 0.6 : 0.2, style: .ball)
+            GlassSurface(cornerRadius: BallMetrics.diameter / 2, dim: PillGlass.dim(forLuminance: chrome.backdropLuminance), style: .ball)
             Face(mood: mood, gaze: gaze, blinking: (blinking || fixedBlink) && mood != .delighted)
                 .animation(Theme.Motion.adaptive(Theme.Motion.ripple), value: mood)
                 .animation(Theme.Motion.adaptive(Theme.Motion.hover), value: gaze)

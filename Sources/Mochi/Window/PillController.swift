@@ -50,8 +50,11 @@ final class PillController {
     private var pendingHide: Task<Void, Never>?
     private var dragStart: (mouse: CGPoint, anchor: CGPoint)?
     private var pointerMonitors: [Any] = []
+    /// Where the notch's theme is read from (the glow's accent).
+    private let defaults: UserDefaults
 
     init(model: PillModel, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         flow = PillFlow(model: model, defaults: defaults)
         flow.perform = { [weak self] effect in self?.carryOut(effect) }
         flow.pillHasKeyboard = { [weak self] in self?.panel?.isKeyWindow == true }
@@ -104,6 +107,7 @@ final class PillController {
         let start = turning ? anchor : notchPoint()
         let target = targetAnchor()
         anchor = start
+        refreshLook()
         windowHeight = max(windowHeight, neededHeight)
         layout(clamped: false)
         panel.orderFrontRegardless()
@@ -187,6 +191,7 @@ final class PillController {
         ballClosing = false
         stopWatchingPointer()
         let panel = ensurePanel()
+        refreshLook()
         windowHeight = max(windowHeight, neededHeight)
         layout(clamped: true)
         panel.orderFrontRegardless()
@@ -350,13 +355,19 @@ final class PillController {
     private func ensurePanel() -> PillPanel {
         if let panel { return panel }
         let panel = PillPanel()
-        panel.onCancel = { [weak self] in self?.flow.close() }
+        // ⌘. stops a streaming answer (Esc arrives through `onKey`).
+        panel.onCancel = { [weak self] in
+            guard let self else { return }
+            if self.model.isBusy { self.model.stop() } else { self.flow.close() }
+        }
+        panel.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         panel.onDrag = { [weak self] ended in self?.drag(ended: ended) }
         let actions = PillActions(
             close: { [weak self] in self?.flow.close() },
             minimize: { [weak self] in self?.flow.minimize() },
             openSettings: { [weak self] in self?.openSettings() },
-            hovered: { [weak self] inside in self?.flow.hovering = inside }
+            hovered: { [weak self] inside in self?.flow.hovering = inside },
+            openBrainMenu: { [weak self] in self?.showBrainMenu() }
         )
         let root = PillView(model: model, chrome: chrome, actions: actions)
             .padding(PillMetrics.margin)
@@ -501,6 +512,7 @@ final class PillController {
         if dragStart == nil {
             dragStart = (panel?.pressLocation ?? mouse, displayedAnchor())
             flow.dragging = true
+            chrome.lifted = true
         }
         guard let start = dragStart else { return }
         anchor = CGPoint(x: start.anchor.x + mouse.x - start.mouse.x, y: start.anchor.y + mouse.y - start.mouse.y)
@@ -510,6 +522,8 @@ final class PillController {
         // Settle fully on screen, and remember it there.
         anchor = displayedAnchor()
         layout(clamped: false)
+        // Somewhere new: judge the backdrop again (the appearance may have changed too).
+        refreshLook()
         guard placementOverride == nil else { return }
         flow.moved(to: anchor, display: screen(containing: anchor)?.displayUUID)
     }
@@ -517,6 +531,68 @@ final class PillController {
     private func endDrag() {
         dragStart = nil
         if flow.dragging { flow.dragging = false }
+        if chrome.lifted { chrome.lifted = false }
+    }
+
+    // MARK: Keys
+
+    /// A key press in the pill, before its field: the pill's map first.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard flow.stage == .pill,
+              let key = PillKey(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                                modifiers: event.modifierFlags)
+        else { return false }
+        let editor = panel?.firstResponder as? NSTextView
+        let outcome = model.handle(key, fieldHasSelection: (editor?.selectedRange().length ?? 0) > 0,
+                                   composing: editor?.hasMarkedText() ?? false)
+        switch outcome {
+        case .pass:
+            return false
+        case .handled:
+            return true
+        case .insertNewline:
+            guard let editor else { return false }
+            editor.insertNewlineIgnoringFieldEditor(nil)
+        case .close:
+            flow.close()
+        case .minimize:
+            flow.minimize()
+        case .openSettings:
+            openSettings()
+        case .openBrainMenu:
+            showBrainMenu()
+        }
+        return true
+    }
+
+    /// Which brain answers: hangs from the chip (a click on it, or ⌘K).
+    private func showBrainMenu() {
+        guard flow.stage == .pill, let view = panel?.contentView else { return }
+        model.refreshAppleStatus()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for row in model.brainMenu {
+            let item = ClosureMenuItem(row.title) { [weak self] in self?.model.choose(row.preference) }
+            item.state = row.checked ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem("AI Settings…") { [weak self] in self?.openSettings() })
+        let chip = chrome.brainChipFrame
+        let y = view.isFlipped ? chip.maxY + 4 : view.bounds.height - chip.maxY - 4
+        menu.popUp(positioning: nil, at: NSPoint(x: chip.minX, y: y), in: view)
+    }
+
+    // MARK: Look
+
+    /// The backdrop guess (from the system appearance) and the notch's accent.
+    private func refreshLook() {
+        let luminance = PillGlass.currentLuminance
+        if chrome.backdropLuminance != luminance { chrome.backdropLuminance = luminance }
+        if ballChrome.backdropLuminance != luminance { ballChrome.backdropLuminance = luminance }
+        let accent = NotchTheme.resolve(theme: NotchTheme.load(from: defaults), followsArtwork: false,
+                                        artwork: nil, daylight: Theme.daylight(at: .now))
+        if chrome.accent != accent { chrome.accent = accent }
     }
 
     // MARK: AI Settings

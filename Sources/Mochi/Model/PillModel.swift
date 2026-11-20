@@ -31,8 +31,16 @@ final class PillModel {
     private(set) var question = ""
     /// Copied text attached as context (the chip), if any.
     private(set) var attachment: PillAttachment?
+    /// The last question asked in words (typed or spoken), for ↑ to recall.
+    private(set) var lastQuestion: String?
     private(set) var answer = ""
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase = .idle {
+        didSet { if phase != .listening, micLevel != 0 { micLevel = 0 } }
+    }
+    /// How loud the microphone is while listening (0…1), for the glow.
+    private(set) var micLevel: Double = 0
+    /// Word-by-word reveal of `answer`, timed by `now` as chunks arrive.
+    private(set) var reveal = StreamReveal()
     /// Finished turns of this session, the context for follow-ups.
     private(set) var history: [ChatTurn] = []
     /// The brain that's answering (or answered) the current question.
@@ -50,6 +58,8 @@ final class PillModel {
     @ObservationIgnored var makeBrain: @MainActor (BrainKind, PillSettings) -> Brain?
     @ObservationIgnored var listener: SpeechListener?
     @ObservationIgnored var openHandOff: @MainActor (HandOff, String) -> Bool
+    /// The clock the reveal runs on.
+    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
     /// Puts text on the pasteboard without recording it as a clip.
     @ObservationIgnored var copyText: @MainActor (String) -> Void = { text in
         NSPasteboard.general.clearContents()
@@ -129,9 +139,11 @@ final class PillModel {
         draft = ""
         question = ""
         attachment = nil
+        lastQuestion = nil
         lastAction = nil
         lastPrompt = nil
         answer = ""
+        reveal = StreamReveal()
         history = []
         answeringBrain = nil
         note = nil
@@ -149,6 +161,7 @@ final class PillModel {
     }
 
     func ask(_ text: String) {
+        lastQuestion = text
         if attachment != nil {
             run(.ask(text))
         } else {
@@ -220,6 +233,7 @@ final class PillModel {
         lastPrompt = prompt
         lastAction = action
         answer = ""
+        reveal = StreamReveal()
         note = nil
         switch resolution {
         case .setup(let help):
@@ -277,6 +291,7 @@ final class PillModel {
                 for try await text in brain.reply(to: question, history: history) {
                     guard let self, self.generation == current else { return }
                     self.answer = text
+                    self.reveal.update(to: text, at: self.now())
                     self.phase = .answering
                 }
                 guard let self, self.generation == current else { return }
@@ -360,7 +375,13 @@ final class PillModel {
             try listener.start { [weak self] words in
                 guard let self, self.phase == .listening else { return }
                 self.draft = words
+            } onLevel: { [weak self] level in
+                guard let self, self.phase == .listening else { return }
+                let clamped = min(max(level, 0), 1)
+                // Small wobbles aren't worth a redraw.
+                if abs(clamped - self.micLevel) >= 0.02 || (clamped == 0) != (self.micLevel == 0) { self.micLevel = clamped }
             }
+            micLevel = 0
             phase = .listening
         } catch {
             phase = .failed(BrainError.describe(error))
@@ -375,6 +396,7 @@ final class PillModel {
         open()
         self.question = question
         self.answer = answer
+        reveal = StreamReveal(showing: answer)
         answeringBrain = brain
         phase = .idle
     }
