@@ -129,7 +129,10 @@ struct WidgetView: View {
             WeatherWidget(weather: model.weather, model: model, size: item.size, accent: model.accent, live: !standIn)
         case .askAI:
             AskAIWidget(size: item.size, accent: model.accent, shortcut: model.askAIShortcut,
-                        editing: model.isEditing, onAsk: { model.onAskAI?() })
+                        editing: model.isEditing,
+                        clip: item.size == .large ? AskAIWidget.suggestion(in: model.clipboard.items) : nil,
+                        onAsk: { model.onAskAI?() },
+                        onAction: { action, text in model.clipboard.onAskAI?(text, action) })
         }
     }
 }

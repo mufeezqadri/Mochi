@@ -105,7 +105,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .shelf: [.wide, .tall, .large, .extraLarge, .full]
         case .clipboard: [.wide, .tall, .large, .extraLarge, .full]
         case .shelfAndClipboard: [.wide, .tall, .large, .extraLarge, .full]
-        case .askAI: [.small, .wide]
+        case .askAI: [.small, .wide, .tall, .large]
         case .weather: [.small, .wide]
         }
     }

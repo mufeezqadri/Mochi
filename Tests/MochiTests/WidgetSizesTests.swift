@@ -62,6 +62,28 @@ final class WidgetSizesTests {
         #expect(kind.sizes == [.wide, .tall, .large, .extraLarge, .full])
     }
 
+    // MARK: Ask AI
+
+    @Test func askAIComesInFourSizes() {
+        #expect(WidgetKind.askAI.sizes == [.small, .wide, .tall, .large])
+    }
+
+    private func clip(_ text: String, _ kind: ClipboardStore.Kind) -> ClipboardStore.Item {
+        ClipboardStore.Item(id: UUID(), kind: kind, text: text, thumbnail: nil, imageData: nil, pinned: false,
+                            date: .now, key: "t:" + text)
+    }
+
+    /// Large suggests the clipboard actions for the newest copied text;
+    /// links, images and files don't get them.
+    @Test func askAISuggestsForTheNewestText() {
+        let items = [clip("https://example.com", .link), clip("/tmp/a.pdf", .file), clip("Newest words", .text),
+                     clip("Older words", .text)]
+        #expect(AskAIWidget.suggestion(in: items)?.text == "Newest words")
+        #expect(AskAIWidget.suggestion(in: [clip("https://example.com", .link)]) == nil)
+        #expect(AskAIWidget.suggestion(in: []) == nil)
+        #expect(AskAIWidget.suggestedActions.map(\.title) == ["Summarize", "Explain", "Translate", "Fix Grammar"])
+    }
+
     // MARK: Clock
 
     /// How much of the day has gone, for the Large Clock's bar.

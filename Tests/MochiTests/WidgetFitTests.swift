@@ -304,6 +304,20 @@ final class WidgetFitTests {
         check("with files, an image and a pin")
     }
 
+    /// Ask AI with no clip, then with a long copied paragraph, at every size.
+    @Test func askAIFitsWithAndWithoutAClip() {
+        for size in WidgetKind.askAI.sizes {
+            expectFits(widget(.askAI, size), in: size, "ask AI without a clip \(size)")
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(String(repeating: "A rather long copied paragraph that goes on and on. ", count: 12),
+                             forType: .string)
+        model.clipboard.poll()
+        for size in WidgetKind.askAI.sizes {
+            expectFits(widget(.askAI, size), in: size, "ask AI with a clip \(size)")
+        }
+    }
+
     /// Now Playing with a long title and artist, playing, at every size.
     @Test func nowPlayingFitsWithALongTrack() {
         model.nowPlaying.backend = .universal
