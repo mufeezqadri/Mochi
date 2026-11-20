@@ -90,13 +90,18 @@ final class ScreenshotWatcher {
 
     func start() {
         guard stream == nil else { return }
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                           retain: nil, release: nil, copyDescription: nil)
+        // The stream owns a weak box, not the watcher: an event already
+        // queued when the watcher goes away finds nil instead of freed memory.
+        var context = FSEventStreamContext(
+            version: 0, info: Unmanaged.passRetained(WeakWatcher(self)).toOpaque(),
+            retain: nil, release: { info in
+                if let info { Unmanaged<WeakWatcher>.fromOpaque(info).release() }
+            }, copyDescription: nil)
         let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
             guard let info else { return }
             let list = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
             MainActor.assumeIsolated {
-                Unmanaged<ScreenshotWatcher>.fromOpaque(info).takeUnretainedValue().handle(Array(list.prefix(count)))
+                Unmanaged<WeakWatcher>.fromOpaque(info).takeUnretainedValue().watcher?.handle(Array(list.prefix(count)))
             }
         }
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
@@ -107,6 +112,13 @@ final class ScreenshotWatcher {
             stream = s
         }
         startQuery()
+    }
+
+    isolated deinit { stop() }
+
+    private final class WeakWatcher {
+        weak var watcher: ScreenshotWatcher?
+        init(_ watcher: ScreenshotWatcher) { self.watcher = watcher }
     }
 
     func stop() {
