@@ -752,8 +752,9 @@ enum HeaderMetrics {
     static let minPadding: CGFloat = 4
     /// A title narrower than this is hidden rather than truncated.
     static let minTitleWidth: CGFloat = 24
-    /// Header row's own horizontal padding.
-    static let headerPadding: CGFloat = 4
+    /// Header row's own horizontal padding: what lines the selected tab's
+    /// icon up with the cards' content below it.
+    static let headerPadding: CGFloat = Theme.cardPadding - defaultPadding - selectedExtraPadding
     /// Kept beside the notch, and between the tabs and battery on the island.
     static let notchGap: CGFloat = 2
     static let islandGap: CGFloat = 24

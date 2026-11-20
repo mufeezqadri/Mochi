@@ -13,8 +13,8 @@ struct HeaderMetricsTests {
     private let clipboard: CGFloat = 53
 
     @Test func availableBesideTheNotch() {
-        #expect(hardware == 217.5 - (20 + 14 + 4) - 2)   // 177.5
-        #expect(drawn == 235.0 - (20 + 14 + 4) - 2)      // 195
+        #expect(hardware == 217.5 - (20 + 14 + 3) - 2)   // 178.5
+        #expect(drawn == 235.0 - (20 + 14 + 3) - 2)      // 196
         #expect(island > hardware)
     }
 
@@ -59,6 +59,14 @@ struct HeaderMetricsTests {
         for count in 1...6 {
             #expect(HeaderMetrics.fit(pageCount: count, selectedTitleWidth: clipboard, available: island) == .standard)
         }
+    }
+
+    /// The selected tab's icon starts where the cards' content does, so the
+    /// header and the page share one left edge.
+    @Test func selectedTabLinesUpWithTheCards() {
+        let icon = NotchLayout.pageInset + HeaderMetrics.headerPadding
+            + HeaderMetrics.defaultPadding + HeaderMetrics.selectedExtraPadding
+        #expect(icon == NotchLayout.pageInset + Theme.cardPadding)
     }
 
     @Test @MainActor func measuresTitles() {
