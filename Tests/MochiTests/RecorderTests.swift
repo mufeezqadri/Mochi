@@ -856,7 +856,7 @@ final class RecordWidgetGalleryTests {
         #expect(kind.title == "Record")
         #expect(kind.symbol == "record.circle")
         #expect(!kind.blurb.isEmpty)
-        #expect(kind.sizes == [.small, .wide])
+        #expect(kind.sizes == [.small, .wide, .tall])
         #expect(kind.isAvailable)
         #expect(!kind.isSingleton)
         #expect(WidgetKind(rawValue: "record") == .record)

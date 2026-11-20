@@ -78,7 +78,9 @@ struct TimerView: View {
         HStack(spacing: 16) {
             hero
                 .flowIn(index: 1)
-            VStack(alignment: .leading, spacing: 8) {
+            // 32 + 6 + 22 + 6 + 32: the presets, the other timers and the
+            // controls fit the two-row card's 102 pt inside its inset.
+            VStack(alignment: .leading, spacing: 6) {
                 presets
                     .flowIn(index: 2)
                 if service.timers.count > 1 {
@@ -183,7 +185,7 @@ struct TimerView: View {
                             .buttonText().monospacedDigit().foregroundStyle(Theme.textSecondary)
                     }
                 }
-                .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)))
+                .buttonStyle(SurfaceButtonStyle(accent: accent, padding: EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)))
                 .help("Cancel this timer")
                 .accessibilityLabel("Cancel timer")
                 .transition(.liquid(blur: 4, scale: 0.9, anchor: .center, offsetY: 0))

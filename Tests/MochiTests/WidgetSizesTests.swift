@@ -39,6 +39,11 @@ final class WidgetSizesTests {
         #expect(kind.sizes == [.small, .wide, .tall, .large])
     }
 
+    @Test func timerAndRecordSizes() {
+        #expect(WidgetKind.timer.sizes == [.small, .wide, .tall, .large, .full])
+        #expect(WidgetKind.record.sizes == [.small, .wide, .tall])
+    }
+
     // MARK: Clock
 
     /// How much of the day has gone, for the Large Clock's bar.

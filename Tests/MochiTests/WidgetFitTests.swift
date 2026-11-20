@@ -160,11 +160,29 @@ final class WidgetFitTests {
     }
 
     /// A running timer shows its time inside the ring; the longest is 99:00.
+    /// Then paused, and with two more running beside it.
     @Test func runningTimerFits() {
-        _ = model.timers.start(TimerService.maxDuration)
+        let timer = model.timers.start(TimerService.maxDuration)
         defer { model.timers.cancelAll() }
         for size in WidgetKind.timer.sizes {
             expectFits(widget(.timer, size), in: size, "running timer \(size)")
+        }
+        model.timers.toggle(timer)
+        for size in WidgetKind.timer.sizes {
+            expectFits(widget(.timer, size), in: size, "paused timer \(size)")
+        }
+        _ = model.timers.start(3599)
+        _ = model.timers.start(60)
+        for size in WidgetKind.timer.sizes {
+            expectFits(widget(.timer, size), in: size, "three timers \(size)")
+        }
+    }
+
+    /// An idle timer shows the custom duration, up to 99 minutes.
+    @Test func idleTimerFitsTheLongestCustomDuration() {
+        model.timers.customDuration = TimerService.maxDuration
+        for size in WidgetKind.timer.sizes {
+            expectFits(widget(.timer, size), in: size, "idle timer \(size)")
         }
     }
 

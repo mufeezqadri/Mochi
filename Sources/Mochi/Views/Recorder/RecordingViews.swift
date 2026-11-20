@@ -287,12 +287,15 @@ struct RecordWidgetFace: View {
     var body: some View {
         Group {
             switch state {
-            case .ready(let preparing): ready(preparing: preparing)
-            case .live(let elapsed, let paused): live(elapsed: elapsed, paused: paused)
+            case .ready(let preparing):
+                if size == .tall { tallReady(preparing: preparing) } else { ready(preparing: preparing) }
+            case .live(let elapsed, let paused):
+                if size == .tall { tallLive(elapsed: elapsed, paused: paused) } else { live(elapsed: elapsed, paused: paused) }
             case .saving: saving
             }
         }
         .padding(.horizontal, Theme.cardPadding)
+        .padding(.vertical, size == .tall ? Theme.cardPadding : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .card(highlighted: hovering && !editing && state == .ready(preparing: false), accent: accent)
         .onHover { hovering = $0 }
@@ -341,9 +344,70 @@ struct RecordWidgetFace: View {
         .accessibilityLabel("Record screen")
     }
 
+    /// Tall: the record button with the sources beside it, over the title
+    /// and the shortcut.
+    private func tallReady(preparing: Bool) -> some View {
+        Button(action: actions.record) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    RecordButtonFace(diameter: 48, lit: (hovering && !editing) || preparing)
+                    Spacer(minLength: 4)
+                    sourceStack(vertical: true)
+                }
+                Spacer(minLength: 6)
+                Text("Record")
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text(preparing ? "Getting ready…" : shortcut)
+                    .font(Theme.mono)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .disabled(editing || preparing)
+        .help("Record your screen (\(shortcut))")
+        .accessibilityLabel("Record screen")
+    }
+
+    /// Tall while recording: the state over a big time, Pause and Stop below.
+    private func tallLive(elapsed: TimeInterval, paused: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                RecordingDot(paused: paused, size: 7)
+                Text(paused ? "Paused" : "Recording")
+                    .font(Theme.label)
+                    .foregroundStyle(paused ? Theme.textTertiary : Theme.record)
+                    .lineLimit(1)
+            }
+            Text(RecordingTime.format(elapsed))
+                .font(Theme.time(24))
+                .foregroundStyle(paused ? Theme.textSecondary : Theme.text)
+                .contentTransition(.numericText(value: elapsed))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Spacer(minLength: 4)
+            HStack {
+                GlyphButton(systemName: paused ? "play.fill" : "pause.fill", size: 14, tint: Theme.text,
+                            label: paused ? "Resume" : "Pause", action: actions.togglePause)
+                    .disabled(editing)
+                Spacer(minLength: 4)
+                StopButton(diameter: 36, action: actions.stop)
+                    .disabled(editing)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     /// Which sound and the camera are on, as small glyphs.
-    private var sources: some View {
-        HStack(spacing: 7) {
+    private var sources: some View { sourceStack(vertical: false) }
+
+    private func sourceStack(vertical: Bool) -> some View {
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 5)) : AnyLayout(HStackLayout(spacing: 7))
+        return layout {
             glyph(microphone ? "mic.fill" : "mic.slash.fill", on: microphone)
             glyph(systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill", on: systemAudio)
             glyph(camera ? "video.fill" : "video.slash.fill", on: camera)
