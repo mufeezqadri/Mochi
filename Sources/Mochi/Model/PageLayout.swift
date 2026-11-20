@@ -101,7 +101,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .timer: [.small, .wide, .tall, .large, .full]
         case .record: [.small, .wide, .tall]
         case .battery: [.small, .wide, .tall]
-        case .appShortcuts: [.small, .wide, .large]
+        case .appShortcuts: [.small, .wide, .tall, .large, .extraLarge, .full]
         case .shelf: [.large, .extraLarge, .full]
         case .clipboard: [.large, .extraLarge, .full]
         case .shelfAndClipboard: [.large, .extraLarge, .full]
@@ -143,9 +143,10 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         guard self == .appShortcuts else { return 0 }
         switch size {
         case .small: return 1
-        case .wide: return 4
+        case .wide, .tall: return 4
         case .large: return 8
-        default: return 0
+        case .extraLarge: return 12
+        case .full: return 16
         }
     }
 }

@@ -302,8 +302,8 @@ struct Miniature: View {
         .accessibilityAction { add() }
     }
 
-    /// The widget shown at `size`. App Shortcuts shows a few of the Mac's
-    /// own apps so its miniature says what it does.
+    /// The widget shown at `size`. App Shortcuts shows as many of the Mac's
+    /// own apps as the size holds, so its miniature says what it does.
     static func sample(_ kind: WidgetKind, _ size: WidgetSize) -> WidgetItem {
         let apps = kind == .appShortcuts ? Array(sampleApps.prefix(kind.appLimit(for: size))) : []
         return WidgetItem(id: sampleID, kind: kind, size: size, position: .origin, apps: apps)
@@ -318,6 +318,14 @@ struct Miniature: View {
         ("com.apple.Music", "/System/Applications/Music.app", "Music"),
         ("com.apple.Photos", "/System/Applications/Photos.app", "Photos"),
         ("com.apple.systempreferences", "/System/Applications/System Settings.app", "Settings"),
+        ("com.apple.Maps", "/System/Applications/Maps.app", "Maps"),
+        ("com.apple.MobileSMS", "/System/Applications/Messages.app", "Messages"),
+        ("com.apple.reminders", "/System/Applications/Reminders.app", "Reminders"),
+        ("com.apple.FaceTime", "/System/Applications/FaceTime.app", "FaceTime"),
+        ("com.apple.Preview", "/System/Applications/Preview.app", "Preview"),
+        ("com.apple.TextEdit", "/System/Applications/TextEdit.app", "TextEdit"),
+        ("com.apple.AppStore", "/System/Applications/App Store.app", "App Store"),
+        ("com.apple.Terminal", "/System/Applications/Utilities/Terminal.app", "Terminal"),
     ].map { AppRef(bundleID: $0.0, path: $0.1, name: $0.2) }
 
     /// Why this size can't be added right now.

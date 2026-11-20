@@ -217,13 +217,29 @@ final class CustomizeModelTests {
         model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
         let widget = try #require(widgets(on: model.selectedPage).first)
         model.resize(widget: widget.id, to: .small)
-        let urls = try (0..<10).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+        let urls = try (0..<20).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
         model.addApps(urls, to: widget.id)
         let item = try #require(widgets(on: model.selectedPage).first)
-        #expect(item.size == .large)
-        #expect(item.apps.count == 8)
-        #expect(model.message == CustomizeModel.appLimitMessage(8, largest: true))
+        #expect(item.size == .full)
+        #expect(item.apps.count == 16)
+        #expect(model.message == CustomizeModel.appLimitMessage(16, largest: true))
         #expect(!model.canAddApps(to: widget.id))
+    }
+
+    /// Past Large's eight, it grows to Extra Large (twelve), then Full.
+    @Test func addAppsGrowsPastLarge() throws {
+        let dir = try makeTemporaryDirectory()
+        defer { removeTemporaryDirectory(dir) }
+        model.addWidgetPage()
+        model.add(kind: .appShortcuts, size: .large)
+        let widget = try #require(widgets(on: model.selectedPage).first)
+        let urls = try (0..<13).map { try makeApp("App\($0)", id: "test.app\($0)", in: dir) }
+        model.addApps(Array(urls.prefix(9)), to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.size == .extraLarge)
+        model.addApps(Array(urls.suffix(4)), to: widget.id)
+        #expect(widgets(on: model.selectedPage).first?.size == .full)
+        #expect(widgets(on: model.selectedPage).first?.apps.count == 13)
+        #expect(model.message == nil)
     }
 
     @Test func appLimitMessagesNameTheReason() {
@@ -273,7 +289,7 @@ final class CustomizeModelTests {
         model.addWidgetPage()
         model.drop(kind: .appShortcuts, at: GridPosition(column: 0, row: 0))
         let widget = try #require(widgets(on: model.selectedPage).first)
-        #expect(widget.size == .large)
+        #expect(widget.size == .full)
 
         let a = try makeApp("Alpha", id: "test.alpha", in: dir)
         let folder = dir.appendingPathComponent("Plain", isDirectory: true)

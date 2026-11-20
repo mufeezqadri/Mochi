@@ -48,6 +48,14 @@ final class WidgetSizesTests {
         #expect(WidgetKind.battery.sizes == [.small, .wide, .tall])
     }
 
+    /// More icons at each size; Wide and Tall hold the same four.
+    @Test func appShortcutsHoldMoreAppsAtEachSize() {
+        let kind = WidgetKind.appShortcuts
+        #expect(kind.sizes == [.small, .wide, .tall, .large, .extraLarge, .full])
+        #expect(kind.sizes.map(kind.appLimit(for:)) == [1, 4, 4, 8, 12, 16])
+        #expect(kind.maxAppLimit == 16)
+    }
+
     // MARK: Clock
 
     /// How much of the day has gone, for the Large Clock's bar.

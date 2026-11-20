@@ -185,7 +185,10 @@ import Testing
         #expect(l.canResize(apps, to: .small))
         #expect(l.canResize(apps, to: .wide))
         #expect(l.canResize(apps, to: .large))
-        #expect(!l.canResize(apps, to: .tall))  // not a size App Shortcuts comes in
+        #expect(l.canResize(apps, to: .tall))
+        var (spare, spareID) = emptyPage()
+        let clock = try spare.addWidget(.clock, size: .small, to: spareID)
+        #expect(!spare.canResize(clock, to: .full))  // not a size the Clock comes in
         #expect(!l.canResize(UUID(), to: .small))
         _ = try l.addWidget(.glance, size: .tall, at: GridPosition(column: 2, row: 0), to: id)
         _ = try l.addWidget(.nowPlaying, size: .large, at: GridPosition(column: 0, row: 0), to: id)
@@ -333,14 +336,14 @@ import Testing
     @Test func normalizedKeepsAppsUpToTheLargestSize() throws {
         var (l, id) = emptyPage()
         let w = try l.addWidget(.appShortcuts, size: .large, to: id)
-        let apps = (0..<10).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
+        let apps = (0..<20).map { AppRef(bundleID: "b\($0)", path: "/p\($0)", name: "n\($0)") }
         l.setApps(apps, for: w)
         #expect(widgets(l, id)[0].apps.count == 8)
         try l.resizeWidget(w, to: .small)
         #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
-        // Hand-edited: more than any size holds is cut to the largest limit.
+        // Hand-edited: more than any size holds is cut to the largest limit (Full's 16).
         l.pages[0].widgets[0].apps = apps
-        #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(8)))
+        #expect(widgets(l.normalized(), id)[0].apps == Array(apps.prefix(16)))
     }
 
     @Test func missingVersionDecodesAsOne() throws {
