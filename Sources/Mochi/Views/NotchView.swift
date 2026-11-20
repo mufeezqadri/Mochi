@@ -442,6 +442,16 @@ struct CollapsedView: View {
 
     /// The leading wing's content (internal so tests can measure it).
     @ViewBuilder var leading: some View {
+        if let face = model.peekFace(for: activity) {
+            // Mochi's own peeks, and the ones its face takes over with
+            // reactions on (a finished timer, low battery, a call in a minute).
+            MochiPeekFace(mood: face, accent: model.accent)
+        } else {
+            glyph
+        }
+    }
+
+    @ViewBuilder private var glyph: some View {
         switch activity {
         case .media, .trackChange:
             // Room for the artwork, which the root lays out at the same
@@ -465,14 +475,10 @@ struct CollapsedView: View {
                 RecordingDot(paused: model.recorder.phase.isPaused, size: 8)
             }
         case .timerDone:
-            if model.timerDoneShowsFace {
-                MochiPeekFace(mood: .celebrating, accent: model.accent)
-            } else {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(model.accent.accent)
-                    .symbolEffect(.bounce, options: .nonRepeating, value: activity)
-            }
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(model.accent.accent)
+                .symbolEffect(.bounce, options: .nonRepeating, value: activity)
         case .mochi(let mood, _):
             MochiPeekFace(mood: mood, accent: model.accent)
         case .charging:
@@ -542,7 +548,11 @@ struct CollapsedView: View {
         case .charging(let level):
             percent(level, tint: Theme.charging)
         case .lowBattery(let level):
-            percent(level, tint: Theme.low)
+            Text(model.lowBatteryText(level))
+                .font(Theme.wing)
+                .foregroundStyle(Theme.low)
+                .lineLimit(1)
+                .contentTransition(.numericText(value: Double(level)))
         case .volume(let level, let muted):
             VolumePeekBar(level: level, muted: muted, accent: model.accent)
         case .brightness(let level), .keyboardBacklight(let level):

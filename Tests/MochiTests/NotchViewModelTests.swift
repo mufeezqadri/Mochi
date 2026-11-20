@@ -165,7 +165,8 @@ final class NotchViewModelTests {
         #expect(model.wingWidth == 34)
         #expect(model.wingWidth(for: .media) == 34)
         #expect(model.wingWidth(for: .charging(1)) == 40)
-        #expect(model.wingWidth(for: .lowBattery(1)) == 40)
+        // "3% left" beside Mochi's worried face; just "3%" with reactions off.
+        #expect(model.wingWidth(for: .lowBattery(1)) == 88)
         #expect(model.wingWidth(for: .volume(level: 0, muted: false)) == 46)
         #expect(model.wingWidth(for: .timer) == 54)
         #expect(model.wingWidth(for: .timerDone) == 54)
@@ -185,6 +186,8 @@ final class NotchViewModelTests {
         model.pulse(.trackChange("x"))
         #expect(model.collapsedSize == CGSize(width: 185 + 84 * 2 + 16, height: 32))
         model.pulse(.lowBattery(3))
+        #expect(model.collapsedSize == CGSize(width: 185 + 88 * 2 + 16, height: 32))
+        model.mochiReactions = false
         #expect(model.collapsedSize == CGSize(width: 185 + 40 * 2 + 16, height: 32))
     }
 

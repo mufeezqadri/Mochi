@@ -126,7 +126,10 @@ final class NotchViewModel {
     // MARK: State
 
     var isExpanded = false {
-        didSet { if isExpanded, !oldValue { transcriptHistory.refresh() } }
+        didSet {
+            if isExpanded, !oldValue { transcriptHistory.refresh() }
+            if !isExpanded, oldValue { showDeferredReaction() }
+        }
     }
     /// The selected page. May briefly name a page that no longer exists
     /// (removed, or the temporary Shelf emptied); `currentPage` falls back.
@@ -253,7 +256,8 @@ final class NotchViewModel {
     }
 
     /// Mochi's face reacts: a celebrating face on a finished timer, a happy
-    /// one on a full charge, a sleepy good morning.
+    /// one on a full charge, a sleepy good morning, and the personalities
+    /// in `MochiReactions` (curious, worried, focused, groovy, proud, shy).
     var mochiReactions: Bool {
         didSet { defaults.set(mochiReactions, forKey: MochiReactions.reactionsKey) }
     }
@@ -351,7 +355,8 @@ final class NotchViewModel {
     func start() {
         nowPlaying.start()
         battery.start()
-        let reminder = MeetingReminder(isEnabled: { [weak self] in self?.meetingPeeks ?? false }) { [weak self] due in
+        let reminder = MeetingReminder(isEnabled: { [weak self] in self?.meetingPeeks ?? false },
+                                       oneMinuteNotice: { [weak self] in self?.meetingWantsOneMinuteNotice ?? false }) { [weak self] due in
             self?.pulse(.meeting(title: due.title, minutes: due.minutes, link: due.link, id: due.id))
         }
         self.reminder = reminder
@@ -376,6 +381,7 @@ final class NotchViewModel {
         speechApps.start()
         clipboard.pasteTarget = { [weak self] in self?.speechApps.lastExternalApp }
         clipboard.onRequestCollapse = { [weak self] in self?.onRequestCollapse?() }
+        clipboard.onPin = { [weak self] in self?.clipboardItemPinned() }
         clipboard.onTranscript = { [weak self] item in
             let text = item.text.split(whereSeparator: \.isNewline).joined(separator: " ")
             self?.pulse(.transcript(app: item.source?.name ?? "Dictation", bundleID: item.source?.bundleID,
@@ -400,19 +406,26 @@ final class NotchViewModel {
         }
         nowPlaying.onTrackChange = { [weak self] id in
             guard let self, nowPlaying.isPlaying else { return }
-            pulse(.trackChange(id))
+            trackStarted(id: id, title: nowPlaying.track?.title)
         }
+        nowPlaying.onPlayingChange = { [weak self] playing in self?.musicPlayingChanged(playing) }
+        musicPlayingChanged(nowPlaying.isPlaying)
         battery.onChange = { [weak self] in
             guard let self else { return }
             batteryReadingChanged(level: battery.level, pluggedIn: battery.isPluggedIn)
         }
         // Prime the cycle so an already-full battery at launch stays quiet.
         _ = reactions.batteryChanged(level: battery.level, pluggedIn: battery.isPluggedIn)
+        _ = reactions.lowBatteryWorry(level: battery.level, pluggedIn: battery.isPluggedIn)
         observeWake()
         reactToWake()
-        timers.onFinish = { [weak self] _ in
-            self?.pulse(.timerDone)
+        timers.onFinish = { [weak self] timer in
+            self?.timerFinished(total: timer.total)
         }
+        timers.onStart = { [weak self] timer in
+            self?.timerStarted(total: timer.total)
+        }
+        recorder.onStarted = { [weak self] in self?.recordingStarted() }
         volume.onChange = { [weak self] level, muted in
             self?.pulse(.volume(level: level, muted: muted))
         }
@@ -431,6 +444,7 @@ final class NotchViewModel {
         daylightTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.reactionTick()
                 let next = Theme.daylight(at: .now)
                 guard next != self.daylight else { return }
                 withAnimation(Theme.Motion.drift) { self.daylight = next }
@@ -533,7 +547,8 @@ final class NotchViewModel {
     func wingWidth(for activity: Activity) -> CGFloat {
         switch activity {
         case .media: showsSongName && nowPlaying.track != nil ? max(wingWidth, Self.songWingWidth) : wingWidth
-        case .charging, .lowBattery: max(wingWidth, Self.percentWingWidth)
+        case .lowBattery: max(wingWidth, mochiReactions ? Self.wideTextWingWidth : Self.percentWingWidth)
+        case .charging: max(wingWidth, Self.percentWingWidth)
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, Self.levelWingWidth)
         case .timer, .timerDone: max(wingWidth, Self.timeWingWidth)
         case .recording: max(wingWidth, Self.recordingWingWidth)
@@ -600,12 +615,104 @@ final class NotchViewModel {
 
     // MARK: Mochi's reactions
 
-    /// A battery reading: Mochi is happy once when the charge reaches 100% on power.
+    /// Shows Mochi's face with a line, when it may: reactions are on, ten
+    /// minutes have passed since the last one, and no more important peek
+    /// is up. While the panel is open it waits for the panel to close (a
+    /// minute at most). True when it showed.
+    @discardableResult
+    func react(_ mood: MochiMood, _ text: String) -> Bool {
+        guard mochiReactions, reactions.cooldownClear else { return false }
+        if isExpanded {
+            reactions.deferReaction(mood, text: text)
+            return false
+        }
+        guard pulse(.mochi(mood: mood, text: text)) else { return false }
+        reactions.noteReaction()
+        return true
+    }
+
+    private func showDeferredReaction() {
+        guard let held = reactions.takeDeferred() else { return }
+        react(held.mood, held.text)
+    }
+
+    /// The Mochi face a peek's leading glyph shows, if any: its own on a
+    /// Mochi peek; with reactions on, celebrating on a finished timer and
+    /// worried on low battery or a call a minute away.
+    func peekFace(for activity: Activity) -> MochiMood? {
+        switch activity {
+        case .mochi(let mood, _): mood
+        case .timerDone: mochiReactions ? .celebrating : nil
+        case .lowBattery: mochiReactions ? .worried : nil
+        case .meeting(_, let minutes, _, _): mochiReactions && minutes == 1 ? .worried : nil
+        default: nil
+        }
+    }
+
+    /// The low-battery peek's readout: "10% left" beside Mochi's worried face.
+    func lowBatteryText(_ level: Int) -> String {
+        mochiReactions ? "\(level)% left" : "\(level)%"
+    }
+
+    /// With reactions on, a call gets a second peek a minute before it
+    /// starts, with Mochi's worried face.
+    var meetingWantsOneMinuteNotice: Bool { mochiReactions }
+
+    /// A battery reading: Mochi is happy once when the charge reaches 100%
+    /// on power, and worried (on the urgent low-battery peek, outside the
+    /// cooldown) when it falls to 10% unplugged.
     func batteryReadingChanged(level: Int, pluggedIn: Bool) {
         guard mochiReactions else { return }
-        if reactions.batteryChanged(level: level, pluggedIn: pluggedIn) {
-            pulse(.mochi(mood: .happy, text: "Fully charged"))
+        if reactions.lowBatteryWorry(level: level, pluggedIn: pluggedIn) {
+            pulse(.lowBattery(level))
         }
+        if reactions.batteryChanged(level: level, pluggedIn: pluggedIn) {
+            react(.happy, "Fully charged")
+        }
+    }
+
+    /// Music started or stopped.
+    func musicPlayingChanged(_ playing: Bool) {
+        reactions.musicChanged(playing: playing)
+    }
+
+    /// A new song is playing: after half an hour without music Mochi is
+    /// curious (in place of the song peek), otherwise the song peek.
+    func trackStarted(id: String, title: String?) {
+        if reactions.songStarted(), react(.curious, MochiReactions.curiousText(title: title)) { return }
+        pulse(.trackChange(id))
+    }
+
+    /// Now and then (the minute timer): twenty minutes of music, Mochi grooves.
+    func reactionTick() {
+        guard mochiReactions, reactions.cooldownClear, reactions.grooveDue() else { return }
+        react(.groovy, "Good vibes")
+    }
+
+    /// A timer started: 15 minutes or more is a focus session.
+    func timerStarted(total: TimeInterval) {
+        guard mochiReactions, reactions.focusTimerStarted(duration: total) else { return }
+        react(.focused, "Focus mode")
+    }
+
+    /// A timer finished: the done peek, or on a focus streak Mochi's proud face.
+    func timerFinished(total: TimeInterval) {
+        if mochiReactions, let streak = reactions.focusCompleted(duration: total),
+           react(.proud, "\(streak)-day streak!") {
+            return
+        }
+        pulse(.timerDone)
+    }
+
+    /// A screen recording started (not a resume).
+    func recordingStarted() {
+        react(.focused, "Recording")
+    }
+
+    /// A clipping was pinned: the day's first makes Mochi shy.
+    func clipboardItemPinned() {
+        guard mochiReactions, reactions.firstPinToday() else { return }
+        react(.shy, "I'll keep that safe")
     }
 
     /// Whether the login screen is up. A greeting then would go unseen and
@@ -618,9 +725,9 @@ final class NotchViewModel {
     /// A wake, unlock or launch: the first of the day (from 5am) gets a sleepy
     /// good morning, once it can be seen (unlocked, notch not hidden or open).
     func reactToWake() {
-        guard mochiReactions, !isScreenLocked(), !isSuppressed, !isExpanded else { return }
+        guard mochiReactions, !isScreenLocked(), !isSuppressed, !isExpanded, reactions.cooldownClear else { return }
         if reactions.greetingDue() {
-            pulse(.mochi(mood: .sleepy, text: "Good morning"))
+            react(.sleepy, "Good morning")
         }
     }
 
@@ -647,12 +754,14 @@ final class NotchViewModel {
     ///
     /// Quiet while the panel is open or a fullscreen app is in front (unless
     /// urgent), and never cuts off a more important peek still on screen.
-    func pulse(_ activity: Activity, seconds: Double? = nil) {
-        if !activity.isUrgent, isExpanded || isSuppressed { return }
+    /// True when it showed.
+    @discardableResult
+    func pulse(_ activity: Activity, seconds: Double? = nil) -> Bool {
+        if !activity.isUrgent, isExpanded || isSuppressed { return false }
         if let current = transientActivity,
            current.priority > activity.priority,
            !current.isSameKind(as: activity) {
-            return
+            return false
         }
 
         pulseTask?.cancel()
@@ -668,6 +777,7 @@ final class NotchViewModel {
             guard !Task.isCancelled else { return }
             Theme.Motion.animate(Theme.Motion.settle) { self?.transientActivity = nil }
         }
+        return true
     }
 
     /// Joins the meeting the collapsed island is showing (a click on the

@@ -20,20 +20,28 @@ enum PeekViews {
 extension EnvironmentValues {
     /// The island's height (design points), for wing content that must fit it.
     @Entry var wingHeight: CGFloat = 32
+    /// Draws Mochi's peek face at rest, without its bounce or bob (renders).
+    @Entry var mochiFaceSettled = false
 }
 
 // MARK: Mochi
 
-/// Mochi's face in the wing: bounces in, then rests. Sized to fit the island.
+/// Mochi's face in the wing: bounces in, then rests (a groovy face keeps
+/// bobbing to the music). Sized to fit the island. Reduce Motion keeps it still.
 struct MochiPeekFace: View {
     let mood: MochiMood
     let accent: Accent
     @Environment(\.wingHeight) private var wingHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.mochiFaceSettled) private var fixed
     @State private var settled = false
+    @State private var bobbing = false
+
+    private var reduceMotion: Bool { systemReduceMotion || fixed }
 
     var body: some View {
         let side = PeekViews.iconSide(18, notchHeight: wingHeight)
+        let bob = mood == .groovy && !reduceMotion
         ZStack {
             // A body of its own on the black notch (the pill's smoky glass
             // vanishes here): the theme colour, deepened so the white face
@@ -41,9 +49,12 @@ struct MochiPeekFace: View {
             Circle().fill(LinearGradient(colors: [accent.from, accent.to], startPoint: .topLeading, endPoint: .bottomTrailing))
             Circle().fill(Color.black.opacity(0.34))
             Circle().strokeBorder(accent.from.opacity(0.9), lineWidth: 0.8)
-            Face(mood: mood.face, gaze: .zero, blinking: false)
+            Face(mood: mood.face, gaze: .zero, blinking: false, accent: accent.accentText)
                 .frame(width: 40, height: 40)
                 .scaleEffect(side / 26)
+                .offset(y: bob && bobbing ? side * 0.07 : 0)
+                .rotationEffect(.degrees(bob ? (bobbing ? 4 : -4) : 0))
+                .animation(bob ? .easeInOut(duration: 0.42).repeatForever(autoreverses: true) : nil, value: bobbing)
         }
         .frame(width: side, height: side)
         .clipShape(Circle())
@@ -52,9 +63,24 @@ struct MochiPeekFace: View {
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.spring(duration: 0.45, bounce: 0.5)) { settled = true }
+            bobbing = true
         }
         .accessibilityElement()
-        .accessibilityLabel("Mochi")
+        .accessibilityLabel(Self.label(mood))
+    }
+}
+
+extension MochiPeekFace {
+    static func label(_ mood: MochiMood) -> String {
+        switch mood {
+        case .celebrating, .happy, .sleepy: "Mochi"
+        case .curious: "Mochi, curious"
+        case .worried: "Mochi, worried"
+        case .focused: "Mochi, focused"
+        case .groovy: "Mochi, grooving"
+        case .proud: "Mochi, proud"
+        case .shy: "Mochi, shy"
+        }
     }
 }
 

@@ -38,7 +38,10 @@ protocol RecorderPermissionChecking: AnyObject {
 @Observable
 final class RecorderModel {
     private(set) var phase: RecorderPhase = .idle {
-        didSet { if phase != oldValue { changed() } }
+        didSet {
+            if phase != oldValue { changed() }
+            if phase == .recording, oldValue != .recording, oldValue != .paused { onStarted?() }
+        }
     }
     let settings: RecorderSettings
     /// A permission that was refused: the setup panel explains how to turn it on.
@@ -82,6 +85,8 @@ final class RecorderModel {
     @ObservationIgnored var onFinished: ((RecordingResult) -> Void)?
     /// Anything the window controller shows changed.
     @ObservationIgnored var onChange: (() -> Void)?
+    /// A recording began capturing (not a resume after a pause).
+    @ObservationIgnored var onStarted: (() -> Void)?
 
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var diskTimer: Timer?

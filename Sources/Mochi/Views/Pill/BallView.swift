@@ -60,6 +60,19 @@ enum BallFace {
         case thinking
         /// Drowsy: half-closed eyes, a small flat smile (Mochi's good morning).
         case sleepy
+        // Mochi's personalities in the notch (see `MochiMood`).
+        /// Wide round eyes, the head tilted.
+        case curious
+        /// Raised brows, a small "o".
+        case worried
+        /// Flat-lidded eyes, a flat mouth, a headband in the accent colour.
+        case focused
+        /// Eyes closed in happy arcs, a closed smile (it bobs in the peek).
+        case groovy
+        /// Chin up, sparkles in the eyes, a pleased smirk.
+        case proud
+        /// Looking down and away, cheeks aglow.
+        case shy
     }
 
     static func mood(busy: Bool, hovering: Bool) -> Mood {
@@ -179,24 +192,27 @@ struct Face: View {
     var mood: BallFace.Mood
     var gaze: CGVector
     var blinking: Bool
+    /// The focused face's headband.
+    var accent: Color = Face.rose
 
     private static let ink = Color(red: 0.97, green: 0.97, blue: 1)
-    private static let rose = Color(red: 246 / 255, green: 170 / 255, blue: 190 / 255)
+    static let rose = Color(red: 246 / 255, green: 170 / 255, blue: 190 / 255)
 
     var body: some View {
         // The whole face turns a little toward the pointer; the eyes a bit more.
-        let look = mood == .thinking ? CGVector(dx: 0.6, dy: -0.8) : gaze
+        let look = mood == .thinking ? CGVector(dx: 0.6, dy: -0.8) : mood == .shy ? CGVector(dx: -0.8, dy: 0.9) : gaze
         let face = CGSize(width: look.dx * 2.2, height: look.dy * 1.8)
         let eyes = CGSize(width: face.width + look.dx * 1.3, height: face.height + look.dy * 1.2)
         ZStack {
             // Cheeks.
-            HStack(spacing: 17) {
-                Circle().fill(Self.rose.opacity(mood == .delighted ? 0.5 : 0.32))
-                Circle().fill(Self.rose.opacity(mood == .delighted ? 0.5 : 0.32))
+            HStack(spacing: mood == .shy ? 13 : 17) {
+                Circle().fill(Self.rose.opacity(cheek))
+                Circle().fill(Self.rose.opacity(cheek))
             }
-            .frame(width: 27, height: 5)
+            .frame(width: 27, height: mood == .shy ? 6.5 : 5)
             .blur(radius: 1.2)
-            .offset(x: face.width, y: 4.5 + face.height)
+            // A shy face glows where it is, however far it looks away.
+            .offset(x: mood == .shy ? 0 : face.width, y: 4.5 + face.height)
 
             HStack(spacing: 8) {
                 eye(left: true)
@@ -206,8 +222,34 @@ struct Face: View {
 
             mouth
                 .offset(x: 1.2 + face.width, y: 6.5 + face.height)
+
+            if mood == .worried {
+                HStack(spacing: 6) {
+                    Brow().stroke(Self.ink, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                        .frame(width: 5.5, height: 2.6)
+                    Brow().stroke(Self.ink, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                        .frame(width: 5.5, height: 2.6)
+                        .scaleEffect(x: -1)
+                }
+                .offset(y: -9.6)
+            }
+            if mood == .focused {
+                Rectangle()
+                    .fill(accent)
+                    .frame(width: 40, height: 2.6)
+                    .offset(y: -9.4)
+            }
         }
+        .modifier(Pose(mood: mood))
         .shadow(color: .black.opacity(0.35), radius: 1, y: 0.5)
+    }
+
+    private var cheek: Double {
+        switch mood {
+        case .delighted: 0.5
+        case .shy: 0.85
+        default: 0.32
+        }
     }
 
     @ViewBuilder private func eye(left: Bool) -> some View {
@@ -218,6 +260,46 @@ struct Face: View {
                 .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                 .frame(width: 6, height: 3.5)
                 .frame(width: 6, height: 8)
+        case .groovy:
+            // Closed, happy and lost in the music.
+            HappyEye()
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                .frame(width: 6, height: 3)
+                .frame(width: 6, height: 8)
+        case .curious:
+            // Wide and round.
+            Circle()
+                .fill(Self.ink)
+                .frame(width: 6.6, height: 6.6)
+                .overlay(alignment: .topTrailing) {
+                    Circle().fill(.black.opacity(0.3)).frame(width: 2, height: 2).offset(x: -1, y: 1.2)
+                }
+                .frame(width: 6.6, height: 8)
+        case .focused:
+            // Flat upper lids, set a little inward.
+            UnevenRoundedRectangle(bottomLeadingRadius: 2.6, bottomTrailingRadius: 2.6)
+                .fill(Self.ink)
+                .frame(width: 5.4, height: 4.4)
+                .rotationEffect(.degrees(left ? 9 : -9))
+                .frame(width: 5.4, height: 8)
+                .offset(y: 1)
+        case .proud:
+            Capsule()
+                .fill(Self.ink)
+                .frame(width: 5.2, height: 7.8)
+                .overlay {
+                    Sparkle().fill(.black.opacity(0.5)).frame(width: 3.6, height: 3.6).offset(x: 0.4, y: -1.2)
+                }
+        case .worried:
+            Capsule()
+                .fill(Self.ink)
+                .frame(width: 4.2, height: 6.4)
+                .frame(width: 4.6, height: 7.4)
+        case .shy:
+            Capsule()
+                .fill(Self.ink)
+                .frame(width: 4, height: 5.6)
+                .frame(width: 4.6, height: 7.4)
         case .sleepy:
             // Half-closed lids: a short, flat eye.
             Capsule()
@@ -253,6 +335,37 @@ struct Face: View {
             Circle()
                 .stroke(Self.ink, lineWidth: 1.4)
                 .frame(width: 3.6, height: 3.6)
+        case .worried:
+            Ellipse()
+                .stroke(Self.ink, lineWidth: 1.5)
+                .frame(width: 3.6, height: 4.2)
+                .offset(x: -1.2)
+        case .curious:
+            Smile(depth: 1.6)
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .frame(width: 5, height: 2.5)
+                .offset(x: -1.2)
+        case .focused:
+            Capsule()
+                .fill(Self.ink)
+                .frame(width: 6.5, height: 1.6)
+                .offset(x: -1.2)
+        case .groovy:
+            Smile(depth: 3.4)
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .frame(width: 9, height: 4)
+                .offset(x: -1.2)
+        case .proud:
+            Smile(depth: 2.4)
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .frame(width: 9, height: 3.5)
+                .rotationEffect(.degrees(-12))
+                .offset(x: -0.6)
+        case .shy:
+            Smile(depth: 1)
+                .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                .frame(width: 4, height: 2)
+                .offset(x: -1.2)
         case .sleepy:
             Smile(depth: 1.2)
                 .stroke(Self.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
@@ -277,6 +390,46 @@ private struct Smile: Shape {
         path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY),
                           control: CGPoint(x: rect.midX, y: rect.minY + depth * 2))
         if open { path.closeSubpath() }
+        return path
+    }
+}
+
+/// The curious head tilt and the proud chin. The other faces are left
+/// exactly as they were drawn.
+private struct Pose: ViewModifier {
+    var mood: BallFace.Mood
+
+    func body(content: Content) -> some View {
+        switch mood {
+        case .curious: content.rotationEffect(.degrees(8))
+        case .proud: content.offset(y: -1)
+        default: content
+        }
+    }
+}
+
+/// A worried brow: low at the outer end, raised toward the middle.
+private struct Brow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.midX, y: rect.minY))
+        return path
+    }
+}
+
+/// A four-pointed glint.
+private struct Sparkle: Shape {
+    func path(in rect: CGRect) -> Path {
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let w = rect.width / 2, h = rect.height / 2, pinch: CGFloat = 0.22
+        var path = Path()
+        path.move(to: CGPoint(x: c.x, y: c.y - h))
+        path.addQuadCurve(to: CGPoint(x: c.x + w, y: c.y), control: CGPoint(x: c.x + w * pinch, y: c.y - h * pinch))
+        path.addQuadCurve(to: CGPoint(x: c.x, y: c.y + h), control: CGPoint(x: c.x + w * pinch, y: c.y + h * pinch))
+        path.addQuadCurve(to: CGPoint(x: c.x - w, y: c.y), control: CGPoint(x: c.x - w * pinch, y: c.y + h * pinch))
+        path.addQuadCurve(to: CGPoint(x: c.x, y: c.y - h), control: CGPoint(x: c.x - w * pinch, y: c.y - h * pinch))
+        path.closeSubpath()
         return path
     }
 }

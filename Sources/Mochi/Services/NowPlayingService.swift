@@ -31,7 +31,11 @@ final class NowPlayingService {
 
     private(set) var source: MediaSource?
     private(set) var track: TrackInfo?
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false {
+        didSet { if isPlaying != oldValue { onPlayingChange?(isPlaying) } }
+    }
+    /// Called when playback starts or stops.
+    @ObservationIgnored var onPlayingChange: ((Bool) -> Void)?
     private(set) var artwork: NSImage?
     private(set) var artworkAccent: Accent?
     /// Set when macOS refused Automation access (user must allow it in

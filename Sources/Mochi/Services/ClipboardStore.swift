@@ -68,6 +68,8 @@ final class ClipboardStore {
     @ObservationIgnored var onTranscript: ((Item) -> Void)?
     /// Asks the panel to close (before a paste lands in the target app).
     @ObservationIgnored var onRequestCollapse: (() -> Void)?
+    /// An item was pinned (not unpinned).
+    @ObservationIgnored var onPin: (() -> Void)?
     /// The app a "Paste" should land in.
     @ObservationIgnored var pasteTarget: @MainActor () -> NSRunningApplication? = { nil }
 
@@ -436,6 +438,7 @@ final class ClipboardStore {
             items.insert(moved, at: at)
         }
         save()
+        if moved.pinned { onPin?() }
     }
 
     private var pinnedCount: Int { items.prefix { $0.pinned }.count }

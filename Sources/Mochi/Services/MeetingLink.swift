@@ -123,7 +123,8 @@ struct SystemMeetingOpener: MeetingOpening {
 /// Decides when a meeting peek is due. It is polled (the model ticks it every
 /// few seconds, and after each calendar reload) and fires once per (event, phase):
 /// "lead" within five minutes of the start, "start" from the start to two
-/// minutes in. Both clock and switch are injected for tests.
+/// minutes in, and (when `oneMinuteNotice` says so: Mochi's worried face)
+/// "soon" in the last minute before it. Both clock and switch are injected for tests.
 @MainActor
 final class MeetingReminder {
     struct Reminder: Equatable {
@@ -134,7 +135,7 @@ final class MeetingReminder {
         var link: MeetingLink
     }
 
-    private enum Phase { case lead, start }
+    private enum Phase { case lead, soon, start }
 
     static let leadWindow: TimeInterval = 5 * 60
     static let graceAfterStart: TimeInterval = 2 * 60
@@ -142,14 +143,17 @@ final class MeetingReminder {
 
     private let now: () -> Date
     private let isEnabled: () -> Bool
+    private let oneMinuteNotice: () -> Bool
     private let fire: (Reminder) -> Void
     private var handled: [String: Date] = [:]
     private var lastFired: [String: Date] = [:]
 
     init(now: @escaping () -> Date = Date.init, isEnabled: @escaping () -> Bool,
+         oneMinuteNotice: @escaping () -> Bool = { false },
          fire: @escaping (Reminder) -> Void) {
         self.now = now
         self.isEnabled = isEnabled
+        self.oneMinuteNotice = oneMinuteNotice
         self.fire = fire
     }
 
@@ -167,6 +171,9 @@ final class MeetingReminder {
                 guard untilStart <= Self.leadWindow else { continue }
                 let minutes = max(1, Int((untilStart / 60).rounded(.up)))
                 emit(event, link, .lead, minutes: minutes, at: current)
+                if minutes == 1, oneMinuteNotice() {
+                    emit(event, link, .soon, minutes: 1, at: current)
+                }
             } else if -untilStart <= Self.graceAfterStart {
                 emit(event, link, .start, minutes: 0, at: current)
             }
@@ -179,10 +186,11 @@ final class MeetingReminder {
         guard handled[key] == nil else { return }
         handled[key] = current
         // The lead peek just ran (an event that appeared a minute out): don't repeat it at the start.
-        if phase == .start, let last = lastFired[event.id], current.timeIntervalSince(last) < Self.duplicateGap {
+        if phase != .lead, let last = lastFired[event.id], current.timeIntervalSince(last) < Self.duplicateGap {
             return
         }
-        lastFired[event.id] = current
+        // The one-minute peek doesn't hold back the start's.
+        if phase != .soon { lastFired[event.id] = current }
         fire(Reminder(id: event.id, title: event.title, minutes: minutes, link: link))
     }
 }

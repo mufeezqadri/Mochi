@@ -191,8 +191,11 @@ import Testing
         let scratch = ScratchDefaults()
         defer { scratch.tearDown() }
         let model = makeModel(scratch)
+        let clock = TestClock(date(10, 9))
+        model.reactions = MochiReactions(defaults: scratch.defaults, now: { clock.now }, calendar: calendar())
         model.reactToWake()
         #expect(model.transientActivity == .mochi(mood: .sleepy, text: "Good morning"))
+        clock.advance(10 * 60)                    // one reaction every ten minutes
         model.batteryReadingChanged(level: 100, pluggedIn: true)
         #expect(model.transientActivity == .mochi(mood: .happy, text: "Fully charged"))
     }

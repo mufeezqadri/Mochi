@@ -45,6 +45,8 @@ final class TimerService {
 
     /// Called once when a timer reaches zero.
     @ObservationIgnored var onFinish: ((NotchTimer) -> Void)?
+    /// Called when a timer starts (not when one resumes).
+    @ObservationIgnored var onStart: ((NotchTimer) -> Void)?
     @ObservationIgnored var playsSound = true
     @ObservationIgnored private var wakeTask: Task<Void, Never>?
     /// The clock every start/pause/resume/finish reads. Injectable for tests.
@@ -78,6 +80,7 @@ final class TimerService {
         timers.removeAll(where: \.isFinished)
         timers.append(t)
         schedule()
+        onStart?(t)
         return t.id
     }
 
