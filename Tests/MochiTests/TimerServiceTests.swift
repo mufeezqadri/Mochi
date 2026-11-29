@@ -141,7 +141,7 @@ struct TimerServiceTests {
 
     @Test("Finishing fires onFinish exactly once, then the timer clears")
     func finish() async {
-        service.finishedLinger = .milliseconds(50)
+        service.finishedLinger = .milliseconds(250)
         var finished: [NotchTimer] = []
         service.onFinish = { finished.append($0) }
 

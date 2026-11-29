@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://mochi-ecru-nine.vercel.app">Website</a> •
   <a href="https://github.com/mufeezqadri/Mochi">Repository</a> •
   <a href="#features">Features</a> •
   <a href="#installation">Install</a> •
