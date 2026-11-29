@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en" data-theme="daylight">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mochi — A workspace in your MacBook notch</title>
+  <meta name="description" content="Mochi turns the MacBook notch into a calm workspace: customizable widgets, music controls, a file shelf, searchable clipboard, AI pill, and screen recorder. Free and open source for macOS." />
+  <meta property="og:title" content="Mochi — A workspace in your MacBook notch" />
+  <meta property="og:description" content="Free, native SwiftUI app for macOS 14+. Widgets, music, file shelf, OCR clipboard, AI pill, and screen recorder." />
+  <meta property="og:image" content="assets/poster-16x9.png" />
+  <meta name="theme-color" content="#0D0A09" />
+  <link rel="icon" type="image/png" href="assets/app-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <header class="site-nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/app-icon.png" alt="" width="26" height="26" />
+        <span>Mochi</span>
+      </a>
+
+      <nav class="nav-menu" aria-label="Sections">
+        <a href="#story">Story</a>
+        <a href="#film">Film</a>
+        <a href="#widgets">Widgets</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#source">Open source</a>
+      </nav>
+
+      <div class="nav-cta">
+        <a class="link-quiet" href="https://github.com/mufeezqadri/Mochi" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn-solid" href="https://github.com/mufeezqadri/Mochi/releases/download/v0.1.0/Mochi-0.1.0.dmg">Download v0.1.0</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero: SplitText Line Reveal + GSAP Flip Interactive Notch Stage -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-intro">
+          <h1 class="hero-title">Your Mac's notch, put to work.</h1>
+          <p class="hero-sub">
+            Mochi lives at the top edge of your screen. Hover to reveal customizable widget pages,
+            universal music controls, a drag-and-drop file shelf, an OCR clipboard, an on-demand AI pill,
+            and a screen recorder. Native Swift 6 for macOS 14 and later.
+          </p>
+          <div class="hero-actions">
+            <a class="btn-solid btn-large" href="https://github.com/mufeezqadri/Mochi/releases/download/v0.1.0/Mochi-0.1.0.dmg">
+              Download Mochi 0.1.0
+            </a>
+            <a class="btn-outline btn-large" href="https://github.com/mufeezqadri/Mochi" target="_blank" rel="noopener noreferrer">
+              Source on GitHub
+            </a>
+          </div>
+          <p class="hero-footnote">Free, MIT-licensed, universal Apple silicon &amp; Intel DMG. Draws a floating island on notchless displays.</p>
+        </div>
+
+        <!-- Tactile Interactive Desktop Stage (GSAP Flip + quickTo) -->
+        <div class="stage-frame" id="stage-frame">
+          <div class="stage-toolbar">
+            <div class="theme-switcher" role="group" aria-label="Color palette">
+              <button class="theme-dot is-active" data-set-theme="daylight" type="button"><i class="dot-daylight"></i>Daylight</button>
+              <button class="theme-dot" data-set-theme="mochiPink" type="button"><i class="dot-pink"></i>Mochi Pink</button>
+              <button class="theme-dot" data-set-theme="matcha" type="button"><i class="dot-matcha"></i>Matcha</button>
+              <button class="theme-dot" data-set-theme="ocean" type="button"><i class="dot-ocean"></i>Ocean</button>
+              <button class="theme-dot" data-set-theme="lavender" type="button"><i class="dot-lavender"></i>Lavender</button>
+              <button class="theme-dot" data-set-theme="sunset" type="button"><i class="dot-sunset"></i>Sunset</button>
+            </div>
+            <button id="toggle-notch-btn" class="stage-toggle" type="button">Collapse notch (<kbd>⌥⌘N</kbd>)</button>
+          </div>
+
+          <div class="desktop-canvas" id="desktop-canvas">
+            <div class="menubar" aria-hidden="true">
+              <div class="menubar-group">
+                <span></span>
+                <strong>Finder</strong>
+                <span>File</span>
+                <span>Edit</span>
+              </div>
+              <div class="menubar-group">
+                <span class="status-capsule"></span>
+                <span>84%</span>
+                <span>Tue 9:41 AM</span>
+              </div>
+            </div>
+
+            <div class="notch-housing is-open" id="notch-housing">
+              <div class="camera-lens" aria-hidden="true"></div>
+
+              <button class="notch-wings" id="notch-wings" type="button" aria-label="Open Mochi notch">
+                <span class="wing-track">
+                  <span class="wing-art"></span>
+                  <span class="wing-label">Paper Lanterns</span>
+                </span>
+                <span class="wing-gap" aria-hidden="true"></span>
+                <span class="wing-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              </button>
+
+              <div class="notch-panel" id="notch-panel">
+                <div class="panel-top">
+                  <div class="panel-tabs" role="tablist" aria-label="Workspace pages">
+                    <button class="panel-tab is-active" role="tab" aria-selected="true" data-page="home" type="button">Home</button>
+                    <button class="panel-tab" role="tab" aria-selected="false" data-page="shelf" type="button">Shelf</button>
+                    <button class="panel-tab" role="tab" aria-selected="false" data-page="timer" type="button">Timer</button>
+                  </div>
+                  <span class="panel-battery">84%</span>
+                </div>
+
+                <div class="panel-page is-active" data-page-panel="home">
+                  <div class="notch-tile tile-music">
+                    <div class="tile-art"></div>
+                    <div class="tile-music-meta">
+                      <div class="tile-music-row">
+                        <div>
+                          <div class="tile-title">Paper Lanterns</div>
+                          <div class="tile-sub">Harbor Lights</div>
+                        </div>
+                        <span class="wing-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                      </div>
+                      <div class="tile-progress">
+                        <span>1:17</span>
+                        <div class="progress-track"><div class="progress-fill"></div></div>
+                        <span>-2:17</span>
+                      </div>
+                      <div class="tile-transport">
+                        <button type="button" aria-label="Previous">⏮</button>
+                        <button type="button" id="sim-play-btn" aria-label="Pause or play">⏸</button>
+                        <button type="button" aria-label="Next">⏭</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="notch-tile tile-glance">
+                    <div class="tile-date">Tue 18 Nov, 18°</div>
+                    <div class="tile-clock">9:41 <span>AM</span></div>
+                    <div class="tile-meeting">
+                      <span class="meeting-stripe"></span>
+                      <div>
+                        <div class="tile-meeting-name">Design review</div>
+                        <div class="tile-sub">in 15 min</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="panel-page" data-page-panel="shelf">
+                  <div class="notch-tile tile-shelf">
+                    <div class="tile-kicker">Shelf</div>
+                    <div class="shelf-files">
+                      <div class="shelf-chip">Mockup.fig</div>
+                      <div class="shelf-chip">Demo.mp4</div>
+                    </div>
+                    <div class="tile-sub">Drop files here to park or AirDrop</div>
+                  </div>
+                  <div class="notch-tile tile-clip">
+                    <div class="tile-kicker">Clipboard</div>
+                    <div class="clip-line"><code>swift test --no-parallel</code></div>
+                    <div class="clip-line">github.com/mufeezqadri/Mochi</div>
+                  </div>
+                </div>
+
+                <div class="panel-page" data-page-panel="timer">
+                  <div class="notch-tile tile-timer">
+                    <div class="tile-kicker">Focus timer</div>
+                    <div class="tile-clock" id="sim-timer-readout">25:00</div>
+                    <div class="timer-chips">
+                      <button type="button" class="timer-chip" data-timer="300">5m</button>
+                      <button type="button" class="timer-chip" data-timer="600">10m</button>
+                      <button type="button" class="timer-chip is-selected" data-timer="1500">25m</button>
+                    </div>
+                  </div>
+                  <div class="notch-tile tile-rec">
+                    <div class="tile-kicker">Screen recorder</div>
+                    <button type="button" class="record-pill">Record Screen (⌥⇧R)</button>
+                    <div class="tile-sub">Display, window, or area with camera bubble</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive AI Pill <-> Minimized Ball morph (GSAP Flip) -->
+            <div class="pill-stage">
+              <div class="mini-pill" id="mini-pill" hidden>
+                <div class="mini-pill-top">
+                  <span class="brain-chip">Apple Intelligence</span>
+                  <div class="mini-pill-actions">
+                    <button id="minimize-pill-btn" type="button" aria-label="Minimize to ball">−</button>
+                  </div>
+                </div>
+                <div class="mini-pill-q">what's a good name for a cat?</div>
+                <div class="mini-pill-a">Mochi, Biscuit, or Pixel. Mochi is the cutest: soft, round, and a little sweet.</div>
+              </div>
+
+              <button class="mochi-ball" id="mochi-ball" type="button" aria-label="Expand Mochi AI pill">
+                <div class="ball-face" id="ball-face">
+                  <div class="ball-eyes"><span></span><span></span></div>
+                  <div class="ball-mouth"></div>
+                </div>
+              </button>
+              <span class="ball-caption" id="ball-caption">Click the ball to expand the AI pill, or move your cursor nearby</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pinned Scrollytelling Sequence (ScrollTrigger pin + scrub) -->
+    <section class="story-pin-band" id="story">
+      <div class="wrap story-pin-grid">
+        <div class="story-steps">
+          <article class="story-step is-active" data-step="0">
+            <span class="step-index">01</span>
+            <h2>Hover the notch and it swells open</h2>
+            <p>
+              Instead of fixed tabs, Mochi gives you up to six customizable pages on a 4 × 2 grid.
+              Music artwork glides smoothly from the collapsed wing into the Now Playing card as the panel settles on a soft spring.
+            </p>
+          </article>
+
+          <article class="story-step" data-step="1">
+            <span class="step-index">02</span>
+            <h2>Arrange widgets right inside the notch</h2>
+            <p>
+              Press <kbd>⌘,</kbd> or right-click to open Edit Mode. Drag widgets to move or swap them,
+              drag the corner grip to resize across six footprints, and add from a gallery of live miniatures.
+            </p>
+          </article>
+
+          <article class="story-step" data-step="2">
+            <span class="step-index">03</span>
+            <h2>Summon the AI pill from any app</h2>
+            <p>
+              Tap <kbd>⌥Space</kbd> to type or hold it to speak while on-device speech recognition transcribes live.
+              Answers stream from Apple Intelligence (macOS 26+) or Gemini using your own Keychain key, with handoff to Claude or ChatGPT.
+            </p>
+          </article>
+
+          <article class="story-step" data-step="3">
+            <span class="step-index">04</span>
+            <h2>Tuck it into a reactive companion</h2>
+            <p>
+              Minimize the pill — or leave it idle for 25 seconds — and it curls into a small blinking ball
+              that keeps your conversation alive in memory until you close it with <kbd>Esc</kbd>.
+            </p>
+          </article>
+        </div>
+
+        <div class="story-stage-col">
+          <div class="story-monitor">
+            <img class="story-frame is-visible" data-frame="0" src="assets/frame-home.png" alt="Mochi Home workspace inside the notch" />
+            <img class="story-frame" data-frame="1" src="assets/frame-edit.png" alt="Mochi Edit Mode inside the notch" />
+            <img class="story-frame" data-frame="2" src="assets/frame-pill.png" alt="Mochi AI Pill summoned with Option-Space" />
+            <img class="story-frame" data-frame="3" src="assets/frame-ball.png" alt="Mochi minimized AI ball" />
+          </div>
+          <div class="story-caption-bar" id="story-caption-bar">Home workspace with Now Playing and Glance</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Launch Film (ScrollTrigger scale + reveal) -->
+    <section class="band" id="film">
+      <div class="wrap">
+        <div class="section-intro">
+          <h2>Forty-eight seconds from hover to screen recording</h2>
+          <p>Press <kbd>⌥⇧R</kbd> to record a display, window, or area with mixed mic and system audio plus a draggable camera bubble — then Trim, export as GIF, or transcribe on-device.</p>
+        </div>
+
+        <div class="cinema-frame" id="cinema-frame">
+          <video controls playsinline preload="metadata" poster="assets/poster-16x9.png">
+            <source src="assets/mochi-launch-16x9.mp4" type="video/mp4" />
+          </video>
+        </div>
+
+        <div class="capture-strip">
+          <figure>
+            <img src="assets/pill-answer.png" alt="Streaming answer inside the translucent AI pill" loading="lazy" />
+            <figcaption>Translucent glass pill with Apple Intelligence, Gemini, Claude, and ChatGPT handoff</figcaption>
+          </figure>
+          <figure>
+            <img src="assets/widget-now-playing.png" alt="Now Playing widget" loading="lazy" />
+            <figcaption>Universal Now Playing with MediaRemote adapter and optional LRCLIB synced lyrics</figcaption>
+          </figure>
+          <figure>
+            <img src="assets/widget-weather.png" alt="Weather widget" loading="lazy" />
+            <figcaption>Weather via Open-Meteo with hourly and tomorrow forecasts</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Typographic Index of All 13 Widgets (ScrollTrigger.batch) -->
+    <section class="band" id="widgets">
+      <div class="wrap">
+        <div class="section-intro">
+          <h2>Thirteen widgets on a 4 × 2 grid</h2>
+          <p>Mix Small (1×1), Wide (2×1), Tall (1×2), Large (2×2), Extra Large (3×2), and Full (4×2) cards on every page.</p>
+        </div>
+
+        <dl class="spec-list">
+          <div class="spec-row">
+            <dt>Now Playing</dt>
+            <dd>All 6 sizes — universal playback via MediaRemote adapter (AppleScript fallback) with scrubbing and optional LRCLIB synced lyrics.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Glance &amp; Next Event</dt>
+            <dd>Small through Large — current date, weather temperature, upcoming calendar meeting, and one-click call join buttons.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Clock</dt>
+            <dd>Small through Large — digital typography, tall stacked numerals, and an analog clock face with day progress.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Timer</dt>
+            <dd>Small through Full — presets, custom drag dial, simultaneous countdowns, live wing indicator, and gentle chime.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Record</dt>
+            <dd>Small, Wide, and Tall — start, pause, and stop screen recordings directly from a page.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Battery</dt>
+            <dd>Small, Wide, and Tall — Mac charge level plus connected Bluetooth headphones and AirPods battery readouts.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>App Shortcuts</dt>
+            <dd>All 6 sizes — launch pinned apps straight from the notch; add from running apps or drop from Finder.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Shelf &amp; Clipboard</dt>
+            <dd>Wide through Full — combined or standalone tiles for parked files, AirDrop, search, pins, OCR images, and dictation transcripts.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Ask AI</dt>
+            <dd>Small through Large — open the AI pill or run one-click actions on your latest clipboard text.</dd>
+          </div>
+          <div class="spec-row">
+            <dt>Weather</dt>
+            <dd>Small through Large — Open-Meteo current, hourly, and tomorrow forecasts via typed city or reduced-accuracy location.</dd>
+          </div>
+        </dl>
+
+        <div class="keycap-row" aria-label="Global shortcuts">
+          <div><kbd>⌥⌘N</kbd><span>Toggle notch panel</span></div>
+          <div><kbd>⌥Space</kbd><span>Tap to type, hold to talk</span></div>
+          <div><kbd>⌥⇧R</kbd><span>Start or stop recording</span></div>
+          <div><kbd>⌘,</kbd><span>Edit widgets</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Permissions & Privacy -->
+    <section class="band" id="privacy">
+      <div class="wrap">
+        <div class="section-intro">
+          <h2>Permissions are asked only when you use them</h2>
+          <p>Launching Mochi triggers zero system permission dialogs. Every capability stays dormant until you opt in.</p>
+        </div>
+
+        <table class="clean-table">
+          <thead>
+            <tr>
+              <th>Permission</th>
+              <th>Requested when</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Calendars</td>
+              <td>You click Connect Calendar on Glance</td>
+              <td>Read upcoming events and meeting links</td>
+            </tr>
+            <tr>
+              <td>Location</td>
+              <td>You click Use my location on Weather</td>
+              <td>Reduced-accuracy coordinates rounded to ~1 km for Open-Meteo (city search needs none)</td>
+            </tr>
+            <tr>
+              <td>Bluetooth</td>
+              <td>You enable Headphones Connected peeks</td>
+              <td>Headphone connect peeks and battery percentages</td>
+            </tr>
+            <tr>
+              <td>Downloads folder</td>
+              <td>You enable Download Finished peeks</td>
+              <td>Notify in the notch wings when a download completes</td>
+            </tr>
+            <tr>
+              <td>Microphone &amp; Speech</td>
+              <td>First hold-to-talk with ⌥Space</td>
+              <td>On-device dictation for AI questions</td>
+            </tr>
+            <tr>
+              <td>Screen &amp; System Audio</td>
+              <td>First screen recording or window picker use</td>
+              <td>Capture video and system audio with ScreenCaptureKit</td>
+            </tr>
+            <tr>
+              <td>Camera</td>
+              <td>You turn on the Camera bubble</td>
+              <td>Render your webcam inside the draggable recording bubble</td>
+            </tr>
+            <tr>
+              <td>Automation</td>
+              <td>Only if MediaRemote adapter falls back</td>
+              <td>AppleScript playback controls for Music and Spotify</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Build, Architecture & Open Source -->
+    <section class="band" id="source">
+      <div class="wrap">
+        <div class="split-editorial">
+          <div>
+            <h2>Build it yourself</h2>
+            <p>
+              Mochi is a Swift Package Manager project with zero third-party UI dependencies. Building from source
+              requires Xcode 26+ (Swift 6.2 / macOS 26 SDK); the compiled app runs on macOS 14.0 Sonoma and later.
+            </p>
+            <pre class="terminal-box"><code>git clone https://github.com/mufeezqadri/Mochi.git
+cd Mochi
+make run
+make test</code></pre>
+            <p class="story-detail">
+              Using the prebuilt DMG? Because it is ad-hoc signed while Apple notarization is pending, open Mochi once,
+              dismiss the warning, then click <strong>Open Anyway</strong> in <em>System Settings › Privacy &amp; Security</em>
+              (or run <code>xattr -dr com.apple.quarantine /Applications/Mochi.app</code>).
+            </p>
+          </div>
+
+          <div>
+            <h2>Contribute to Mochi</h2>
+            <p>
+              Logic, grid math, and state machines live in pure unit-testable models separate from AppKit and SwiftUI views,
+              backed by 1,039 Swift Testing tests. Twelve scoped issues are ready for contributors.
+            </p>
+            <ul class="plain-links">
+              <li><a href="https://github.com/mufeezqadri/Mochi/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22" target="_blank" rel="noopener noreferrer">Browse Good First Issues</a> — custom shortcuts, World Clock, clipboard filters, widget guide</li>
+              <li><a href="https://github.com/mufeezqadri/Mochi/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Read CONTRIBUTING.md</a> — dev setup, debug flags, and SwiftUI conventions</li>
+              <li><a href="https://github.com/mufeezqadri/Mochi/discussions" target="_blank" rel="noopener noreferrer">Join GitHub Discussions</a> — pitch widgets, themes, and architecture ideas</li>
+              <li><a href="https://github.com/mufeezqadri/Mochi/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a> — Sparkle, BSD-3-Clause MediaRemote adapter, and Glance for Mac attributions</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <span>Mochi — MIT License, Copyright © 2026 Mufeez Qadri</span>
+      <div class="footer-nav">
+        <a href="https://github.com/mufeezqadri/Mochi" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/mufeezqadri/Mochi/releases/tag/v0.1.0" target="_blank" rel="noopener noreferrer">Release v0.1.0</a>
+        <a href="https://github.com/mufeezqadri/Mochi/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener noreferrer">Code of Conduct</a>
+        <a href="https://github.com/mufeezqadri/Mochi/blob/main/.github/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- GSAP 3.13 (core + ScrollTrigger + SplitText + Flip) + Lenis smooth scroll -->
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/Flip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
