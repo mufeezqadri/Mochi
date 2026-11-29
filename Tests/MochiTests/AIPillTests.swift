@@ -418,6 +418,11 @@ struct GeminiBrainTests {
         }
     }
 
+    @Test func instructionsAskForACompleteAnswer() {
+        #expect(BrainPrompt.instructions.contains("complete, self-contained answer"))
+        #expect(BrainPrompt.instructions.contains("never stop mid-sentence"))
+    }
+
     @Test func historyIsTrimmedToTheMostRecentTurns() {
         let turns = (0..<30).map { ChatTurn(question: "q\($0)", answer: "a\($0)") }
         let kept = BrainPrompt.trimmed(turns, maxTurns: 20, maxCharacters: 24_000)

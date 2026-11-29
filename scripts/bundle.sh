@@ -96,6 +96,19 @@ codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$SP/Autoupdate" >/dev/null
 codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$SP/Updater.app" >/dev/null
 codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP/Contents/Frameworks/Sparkle.framework" >/dev/null
 
+# Character Shadow Clones: Claude Code hook helper + opt-in installer.
+HOOK_BIN="$BIN_DIR/mochi-hook"
+if [[ -x "$HOOK_BIN" ]]; then
+    cp "$HOOK_BIN" "$APP/Contents/MacOS/mochi-hook"
+    cp "scripts/install-claude-hooks.sh" "$APP/Contents/Resources/install-claude-hooks.sh"
+    chmod +x "$APP/Contents/Resources/install-claude-hooks.sh"
+    codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP/Contents/MacOS/mochi-hook" >/dev/null
+else
+    echo "warning: $HOOK_BIN missing; Claude hook helper not bundled" >&2
+fi
+
+cp THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/THIRD-PARTY-NOTICES.md"
+
 codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "$SIGN_ID" "$APP" >/dev/null
 codesign --verify --deep --strict "$APP"
 

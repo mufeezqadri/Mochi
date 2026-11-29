@@ -59,6 +59,8 @@ struct NowPlayingWidget: View {
     let nowPlaying: NowPlayingService
     let size: WidgetSize
     let accent: Accent
+    var lyrics: LyricsService? = nil
+    var lyricsEnabled = false
 
     var body: some View {
         Group {
@@ -157,6 +159,10 @@ struct NowPlayingWidget: View {
                     SpectrumView(isPlaying: nowPlaying.isPlaying, accent: accent, fps: 24)
                         .frame(width: 16, height: 16)
                 }
+                if lyricsEnabled, lyrics != nil {
+                    lyricsBlock(font: .system(size: 11, weight: .medium), secondary: .system(size: 10))
+                        .padding(.top, 4)
+                }
                 Spacer(minLength: 4)
                 progress(track)
                 // 30 + 36 + 30 pt of buttons: with 20 pt gaps they fit the
@@ -180,6 +186,10 @@ struct NowPlayingWidget: View {
                 HStack(alignment: .top, spacing: 12) {
                     titles(track, title: .system(size: 17, weight: .semibold), artist: .system(size: 13), spacing: 3)
                     sourceTag
+                }
+                if lyricsEnabled, lyrics != nil {
+                    lyricsBlock(font: .system(size: 12, weight: .medium), secondary: .system(size: 11))
+                        .padding(.top, 6)
                 }
                 Spacer(minLength: 6)
                 HStack(spacing: 14) {
@@ -228,6 +238,38 @@ struct NowPlayingWidget: View {
         }
         .fixedSize()
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func lyricsBlock(font: Font, secondary: Font) -> some View {
+        if let lyrics {
+            TimelineView(.animation(minimumInterval: 0.25, paused: !nowPlaying.isPlaying)) { context in
+                let t = nowPlaying.position(at: context.date)
+                let current = lyrics.currentLine(at: t)
+                let next = lyrics.nextLine(after: t)
+                VStack(alignment: .leading, spacing: 1) {
+                    if let current {
+                        Text(current)
+                            .font(font)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                            .transition(.opacity)
+                    } else if lyrics.isLoading {
+                        Text("Loading lyrics…")
+                            .font(font)
+                            .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
+                    }
+                    if let next, current != nil {
+                        Text(next)
+                            .font(secondary)
+                            .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private func progress(_ track: TrackInfo) -> some View {

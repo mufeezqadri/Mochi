@@ -171,8 +171,10 @@ enum GeminiWire {
 
 enum BrainPrompt {
     static let instructions = """
-        You answer inside a small floating pill on a Mac. Be brief and plain: a few \
-        sentences unless the person asks for more. Use plain text; avoid tables and headings.
+        You answer inside a floating pill on a Mac. Give a complete, self-contained answer: \
+        finish the thought, never stop mid-sentence, and never trail off. Keep it plain and \
+        easy to scan: short paragraphs, with a list only when it helps. If the question is \
+        simple, answer in a few sentences; if it needs detail, give the detail.
         """
 
     /// The most recent turns that fit in `maxCharacters`, oldest first.

@@ -95,6 +95,13 @@ struct PillRenderTests {
         scratch.tearDown()
     }
 
+    @Test func longAnswersUseTheHeightOfTheScreen() {
+        #expect(PillMetrics.answerHeight(for: 200, screenHeight: 900) == 200)
+        #expect(PillMetrics.answerHeight(for: 1_000, screenHeight: 900) == 680)
+        #expect(PillMetrics.answerHeight(for: 1_000, screenHeight: nil) == 680)
+        scratch.tearDown()
+    }
+
     @Test func restsAtFiftySixPoints() {
         let (model, _) = makeModel()
         let view = PillView(model: model, chrome: makeChrome(), actions: PillActions()).environment(\.pillMaterial, .none)
@@ -203,7 +210,8 @@ struct PillRenderTests {
             }.joined(separator: "\n\n"), brain: .gemini)
             let tall = try render(long, makeChrome(), over: backdrop, name: "long")
             let scale = CGFloat(tall.pixelsWide) / (PillMetrics.width + PillMetrics.margin.leading + PillMetrics.margin.trailing)
-            #expect(CGFloat(tall.pixelsHigh) / scale < PillMetrics.answerMaxHeight + 260)
+            let limit = PillMetrics.answerHeight(for: 1_000, screenHeight: NSScreen.main?.visibleFrame.height)
+            #expect(CGFloat(tall.pixelsHigh) / scale < limit + 260)
         }
         scratch.tearDown()
     }

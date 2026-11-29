@@ -158,6 +158,8 @@ final class NotchViewModel {
     // MARK: Services
 
     let nowPlaying = NowPlayingService()
+    let lyrics = LyricsService()
+    let characterClones = CharacterCloneService()
     let battery = BatteryService()
     let calendar: CalendarService
     let weather: WeatherService
@@ -263,6 +265,20 @@ final class NotchViewModel {
     }
     /// The finished-timer peek shows Mochi's celebrating face, not the checkmark.
     var timerDoneShowsFace: Bool { mochiReactions }
+
+    // Visual features: on by default, but each can be turned off.
+    var lyricsEnabled: Bool {
+        didSet {
+            defaults.set(lyricsEnabled, forKey: Keys.lyrics)
+            if lyricsEnabled { refreshLyrics() } else { lyrics.clear() }
+        }
+    }
+    var characterClonesEnabled: Bool {
+        didSet {
+            defaults.set(characterClonesEnabled, forKey: Keys.characterClones)
+            characterClones.onSettingChanged(enabled: characterClonesEnabled)
+        }
+    }
     /// The rules for when Mochi reacts; tests swap in one with their own clock.
     @ObservationIgnored var reactions: MochiReactions
     @ObservationIgnored private var wakeObservers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
@@ -276,6 +292,8 @@ final class NotchViewModel {
         static let bluetooth = "notch.peek.bluetooth"
         static let downloads = "notch.peek.downloads"
         static let volume = "notch.peek.volume"
+        static let lyrics = "notch.feature.lyrics"
+        static let characterClones = "notch.feature.characterClones"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -328,6 +346,8 @@ final class NotchViewModel {
         theme = NotchTheme.load(from: defaults)
         themeFollowsArtwork = NotchTheme.loadFollowsArtwork(from: defaults)
         mochiReactions = defaults.object(forKey: MochiReactions.reactionsKey) as? Bool ?? true
+        lyricsEnabled = defaults.object(forKey: Keys.lyrics) as? Bool ?? true
+        characterClonesEnabled = defaults.object(forKey: Keys.characterClones) as? Bool ?? true
         reactions = MochiReactions(defaults: defaults)
         // An edit while the panel is closed: the next open starts on the
         // first page instead of wherever a reorder left it.
@@ -405,10 +425,15 @@ final class NotchViewModel {
             pulse(.lowBattery(battery.level))
         }
         nowPlaying.onTrackChange = { [weak self] id in
-            guard let self, nowPlaying.isPlaying else { return }
+            guard let self else { return }
+            refreshLyrics()
+            guard nowPlaying.isPlaying else { return }
             trackStarted(id: id, title: nowPlaying.track?.title)
         }
-        nowPlaying.onPlayingChange = { [weak self] playing in self?.musicPlayingChanged(playing) }
+        nowPlaying.onPlayingChange = { [weak self] playing in
+            self?.musicPlayingChanged(playing)
+            self?.refreshLyrics()
+        }
         musicPlayingChanged(nowPlaying.isPlaying)
         battery.onChange = { [weak self] in
             guard let self else { return }
@@ -419,6 +444,8 @@ final class NotchViewModel {
         _ = reactions.lowBatteryWorry(level: battery.level, pluggedIn: battery.isPluggedIn)
         observeWake()
         reactToWake()
+        if lyricsEnabled { refreshLyrics() }
+        characterClones.onSettingChanged(enabled: characterClonesEnabled)
         timers.onFinish = { [weak self] timer in
             self?.timerFinished(total: timer.total)
         }
@@ -669,6 +696,20 @@ final class NotchViewModel {
         if reactions.batteryChanged(level: level, pluggedIn: pluggedIn) {
             react(.happy, "Fully charged")
         }
+    }
+
+    func refreshLyrics() {
+        guard lyricsEnabled, let track = nowPlaying.track else {
+            if !lyrics.lines.isEmpty || lyrics.isLoading { lyrics.clear() }
+            return
+        }
+        lyrics.trackChanged(
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            duration: track.duration,
+            enabled: lyricsEnabled
+        )
     }
 
     /// Music started or stopped.

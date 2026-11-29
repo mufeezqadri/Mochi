@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import ServiceManagement
 
 @MainActor
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
+    private let featuresMenu = NSMenu(title: "Features")
     private let calendarsMenu = NSMenu(title: "Calendars")
     private let batteryMenu = NSMenu(title: "Battery in Header")
     private let weatherMenu = NSMenu(title: "Weather")
@@ -138,6 +140,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         peeksItem.submenu = peeksMenu
         menu.addItem(peeksItem)
 
+        let featuresItem = NSMenuItem(title: "Features", action: nil, keyEquivalent: "")
+        featuresMenu.delegate = self
+        featuresItem.submenu = featuresMenu
+        menu.addItem(featuresItem)
+
         let calendarsItem = NSMenuItem(title: "Calendars", action: nil, keyEquivalent: "")
         calendarsMenu.delegate = self
         calendarsItem.submenu = calendarsMenu
@@ -179,6 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildDisplayMenu()
         } else if menu === peeksMenu {
             rebuildPeeksMenu()
+        } else if menu === featuresMenu {
+            rebuildFeaturesMenu()
         } else if menu === calendarsMenu {
             rebuildCalendarsMenu()
         } else if menu === batteryMenu {
@@ -277,6 +286,118 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .screenshotsToShelf: model.screenshotsToShelf.toggle()
         case .songName: model.showsSongName.toggle()
         case .mochi: model.mochiReactions.toggle()
+        case nil: break
+        }
+    }
+
+    // MARK: Features (opt-in)
+
+    private enum Feature: Int {
+        case lyrics, characterClones
+    }
+
+    private func rebuildFeaturesMenu() {
+        featuresMenu.removeAllItems()
+        let model = controller.model
+        let rows: [(Feature, String, Bool, String)] = [
+            (.lyrics, "Synced Lyrics", model.lyricsEnabled, "Show synced lyrics in Now Playing (Large/Extra Large/Full) using LRCLIB."),
+            (.characterClones, "Character Shadow Clones", model.characterClonesEnabled, "Show animated shadow clones for active background agents/tasks."),
+        ]
+        for (feature, title, on, tip) in rows {
+            let item = NSMenuItem(title: title, action: #selector(toggleFeature(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = feature.rawValue
+            item.state = on ? .on : .off
+            item.toolTip = tip
+            featuresMenu.addItem(item)
+        }
+        featuresMenu.addItem(.separator())
+        let hookStatus = NSMenuItem(title: claudeHooksStatus(), action: nil, keyEquivalent: "")
+        hookStatus.isEnabled = false
+        featuresMenu.addItem(hookStatus)
+        let hooks = NSMenuItem(title: "Install Claude Hooks…", action: #selector(installClaudeHooks), keyEquivalent: "")
+        hooks.target = self
+        hooks.toolTip = "Adds opt-in SubagentStart/SubagentStop hooks to ~/.claude/settings.json (a backup is kept)."
+        featuresMenu.addItem(hooks)
+    }
+
+    private func claudeHooksStatus() -> String {
+        let settings = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
+        guard let data = try? Data(contentsOf: settings),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hooks = object["hooks"] as? [String: Any] else {
+            return "  Claude Code hooks: not installed"
+        }
+        let installed = hooks.values.compactMap { $0 as? [[String: Any]] }
+            .flatMap { $0 }
+            .compactMap { $0["hooks"] as? [[String: Any]] }
+            .flatMap { $0 }
+            .contains { ($0["command"] as? String)?.contains("mochi-hook") == true }
+        return "  Claude Code hooks: \(installed ? "installed" : "not installed")"
+    }
+
+    @objc private func installClaudeHooks() {
+        runFeatureScript(named: "install-claude-hooks.sh", title: "Claude Code hooks")
+    }
+
+    /// Runs a bundled opt-in installer without blocking the menu. The scripts
+    /// touch only files in the user's own home; failures leave settings alone.
+    private func runFeatureScript(named name: String, title: String) {
+        guard let script = bundledScript(named: name) else {
+            showFeatureAlert(title: title, message: "Couldn't find \(name) in this build.")
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: script)
+        var environment = ProcessInfo.processInfo.environment
+        let bundle = Bundle.main.bundleURL.path
+        if (bundle as NSString).lastPathComponent == "Mochi.app" { environment["MOCHI_APP"] = bundle }
+        process.environment = environment
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try process.run()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let text = String(decoding: data, as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let ok = process.terminationStatus == 0
+                DispatchQueue.main.async {
+                    self.showFeatureAlert(
+                        title: ok ? "\(title) complete" : "\(title) failed",
+                        message: text.isEmpty ? (ok ? "Done." : "The installer returned an error.") : text
+                    )
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.showFeatureAlert(title: "\(title) failed", message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func bundledScript(named name: String) -> String? {
+        let files = FileManager.default
+        if let resource = Bundle.main.resourceURL?.appendingPathComponent(name).path,
+           files.isExecutableFile(atPath: resource) { return resource }
+        let local = files.currentDirectoryPath + "/scripts/" + name
+        return files.isExecutableFile(atPath: local) ? local : nil
+    }
+
+    private func showFeatureAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    @objc private func toggleFeature(_ sender: NSMenuItem) {
+        let model = controller.model
+        switch Feature(rawValue: sender.tag) {
+        case .lyrics: model.lyricsEnabled.toggle()
+        case .characterClones: model.characterClonesEnabled.toggle()
         case nil: break
         }
     }

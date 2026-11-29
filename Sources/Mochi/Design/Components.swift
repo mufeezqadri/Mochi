@@ -187,9 +187,8 @@ struct DriftingOrb: View {
     }
 }
 
-/// Lightweight animated equalizer, synthesized from layered sines. It stops
-/// redrawing when playback stops. Keep `fps` at 12 in the collapsed wings
-/// (idle cost); 24 is fine inside the expanded panel.
+/// Lightweight animated equalizer synthesized from layered sines. Stops
+/// redrawing when playback is paused.
 struct SpectrumView: View {
     var isPlaying: Bool
     var accent: Accent
@@ -205,6 +204,7 @@ struct SpectrumView: View {
                         Capsule()
                             .fill(accent.verticalGradient)
                             .frame(height: max(3, geo.size.height * level(i, t)))
+                            .animation(.easeOut(duration: 0.12), value: level(i, t))
                     }
                 }
                 .frame(maxHeight: .infinity)
@@ -214,13 +214,13 @@ struct SpectrumView: View {
         .accessibilityHidden(true)
     }
 
-    private func level(_ i: Int, _ t: Double) -> Double {
+    private func level(_ i: Int, _ t: Double) -> CGFloat {
         guard isPlaying else { return 0.22 }
         let d = Double(i)
         let v = sin(t * (5.1 + d * 1.7) + d * 1.3) * 0.5
             + sin(t * (8.3 - d * 0.9) + d * 2.1) * 0.3
             + sin(t * 2.2 + d) * 0.2
-        return 0.3 + 0.7 * abs(v)
+        return CGFloat(0.3 + 0.7 * abs(v))
     }
 }
 

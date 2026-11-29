@@ -18,6 +18,10 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
             ]
         ),
+        .executableTarget(
+            name: "mochi-hook",
+            path: "Sources/MochiHook"
+        ),
         .testTarget(
             name: "MochiTests",
             dependencies: ["Mochi"],

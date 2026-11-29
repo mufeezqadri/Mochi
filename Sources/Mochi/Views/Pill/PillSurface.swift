@@ -16,8 +16,13 @@ enum PillMetrics {
     /// Mochi's face at the start of the input row.
     static let faceSide: CGFloat = 26
     static let rowSpacing: CGFloat = 10
-    /// Tallest the answer gets before it scrolls.
+    /// The old fixed cap, kept for layouts measured without a screen.
     static let answerMaxHeight: CGFloat = 300
+    /// On a real Mac the pill can grow until the answer would leave the screen.
+    static func answerHeight(for height: CGFloat, screenHeight: CGFloat?) -> CGFloat {
+        let ceiling = max(answerMaxHeight, (screenHeight ?? 900) - 220)
+        return min(height, ceiling)
+    }
     static let leadingPadding: CGFloat = 15
     static let trailingPadding: CGFloat = 15
     /// Centres the input row in the resting capsule.

@@ -369,8 +369,8 @@ private struct QuestionEcho: View {
 }
 
 /// The answer, revealed word by word as it streams (all at once under
-/// Reduce Motion). Grows the pill until it's tall, then scrolls, pinned to
-/// the newest words while they arrive.
+/// Reduce Motion). Grows the pill until it would leave the screen, then
+/// scrolls, pinned to the newest words while they arrive.
 private struct AnswerView: View {
     let model: PillModel
     let link: Color
@@ -379,39 +379,35 @@ private struct AnswerView: View {
 
     var body: some View {
         let reveal = model.reveal
-        let overflowing = height > PillMetrics.answerMaxHeight
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    TimelineView(RevealSchedule(finish: reduceMotion ? .distantPast : reveal.finish)) { context in
-                        Text(PillView.rendered(reduceMotion ? model.answer : reveal.visibleText(at: context.date)))
-                            .font(.system(size: PillMetrics.answerFontSize, weight: .regular))
-                            .lineSpacing(3.5)
-                            .tint(link)
-                            .pillText()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                    Color.clear.frame(height: 1).id("end")
+        let visibleHeight = PillMetrics.answerHeight(for: height, screenHeight: NSScreen.main?.visibleFrame.height)
+        let overflowing = height > visibleHeight
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                TimelineView(RevealSchedule(finish: reduceMotion ? .distantPast : reveal.finish)) { context in
+                    Text(PillView.rendered(reduceMotion ? model.answer : reveal.visibleText(at: context.date)))
+                        .font(.system(size: PillMetrics.answerFontSize, weight: .regular))
+                        .lineSpacing(3.5)
+                        .tint(link)
+                        .pillText()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .frame(height: min(max(height, 1), PillMetrics.answerMaxHeight))
-            .mask {
-                // Fade the edges once it scrolls, so cut-off lines read as more.
-                LinearGradient(
-                    stops: overflowing
-                        ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
-                           .init(color: .black, location: 0.92), .init(color: .clear, location: 1)]
-                        : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
-            .onChange(of: height) {
-                if overflowing, model.isBusy || !model.reveal.isComplete(at: Date()) {
-                    proxy.scrollTo("end", anchor: .bottom)
-                }
-            }
+        }
+        // New words arrive at the bottom: keep the newest line in view instead
+        // of leaving the last words below the fold.
+        .defaultScrollAnchor(overflowing ? .bottom : nil)
+        .frame(height: min(max(height, 1), visibleHeight))
+        .mask {
+            // Fade the edges once it scrolls, so cut-off lines read as more.
+            LinearGradient(
+                stops: overflowing
+                    ? [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
+                       .init(color: .black, location: 0.92), .init(color: .clear, location: 1)]
+                    : [.init(color: .black, location: 0), .init(color: .black, location: 1)],
+                startPoint: .top, endPoint: .bottom
+            )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.answer)
