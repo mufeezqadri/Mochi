@@ -143,7 +143,14 @@ struct GlanceWidget: View {
 
     /// Hour and minute without the day period ("3:28", or "15:28" on a 24-hour clock).
     nonisolated static func clock(_ date: Date, locale: Locale = .current) -> String {
-        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute().locale(locale))
+        let template = DateFormatter.dateFormat(fromTemplate: "jmm", options: 0, locale: locale) ?? "HH:mm"
+        let pattern = template
+            .replacingOccurrences(of: "[abB]+", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = pattern.isEmpty ? "HH:mm" : pattern
+        return formatter.string(from: date)
     }
 
     /// "AM"/"PM" when the locale uses a 12-hour clock, otherwise nil.
