@@ -604,7 +604,7 @@ private struct AppPicker: View {
             .background(SurfaceShape(radius: 8).fill(Theme.base).opacity(0.5))
         }
         .padding(3)
-        .background(SurfaceShape(radius: 10).strokeBorder(targeted ? accent.accent : Color.clear, lineWidth: 1.5))
+        .background(SurfaceShape(radius: 10).strokeBorder(accent.accent, lineWidth: 1.5).opacity(targeted ? 1 : 0))
         .frame(maxWidth: .infinity, alignment: .leading)
         .dropDestination(for: URL.self) { urls, _ in
             let apps = urls.filter { $0.pathExtension.lowercased() == "app" }
