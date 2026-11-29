@@ -1,0 +1,54 @@
+# Suggested GitHub Labels for mufeezqadri/Mochi
+# Can be synced with `gh label create` or a GitHub label sync action.
+
+- name: "good first issue"
+  color: "7057ff"
+  description: "Self-contained task well-suited for first-time contributors"
+
+- name: "help wanted"
+  color: "008672"
+  description: "Extra attention or community PRs are welcome"
+
+- name: "bug"
+  color: "d73a4a"
+  description: "Something isn't working as expected"
+
+- name: "enhancement"
+  color: "a2eeef"
+  description: "New feature, widget, or improvement"
+
+- name: "documentation"
+  color: "0075ca"
+  description: "Improvements or additions to docs, guides, or comments"
+
+- name: "accessibility"
+  color: "5319e7"
+  description: "VoiceOver, keyboard navigation, Reduce Motion, and contrast"
+
+- name: "performance"
+  color: "e99695"
+  description: "CPU, memory, battery, or rendering optimization"
+
+- name: "UI/UX"
+  color: "fbca04"
+  description: "Visual polish, layout, interaction, or animation"
+
+- name: "testing"
+  color: "bfd4f2"
+  description: "Unit tests, test reliability, and CI coverage"
+
+- name: "widgets"
+  color: "c5def5"
+  description: "Notch grid widgets and edit mode"
+
+- name: "ai-pill"
+  color: "d4c5f9"
+  description: "AI pill, speech input, brains, and minimized ball"
+
+- name: "screen-recorder"
+  color: "f9d0c4"
+  description: "ScreenCaptureKit recording, camera bubble, trim, GIF, and transcripts"
+
+- name: "macos-compatibility"
+  color: "fef2c0"
+  description: "macOS version support, multi-display, and system framework behavior"

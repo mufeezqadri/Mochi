@@ -1,0 +1,40 @@
+name: Feature Request
+description: Propose a new widget, integration, or improvement for Mochi
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome thoughtful feature ideas that make Mochi's notch workspace even more useful while keeping it calm, fast, and native to macOS.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Being Solved
+      description: What workflow friction or missing capability does this address?
+      placeholder: e.g. When working across multiple timezones, I want to see a teammate's local time directly in the notch...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working in Mochi (widget sizes, shortcuts, menu bar toggles, etc.).
+    validations:
+      required: true
+
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Why This Would Benefit Mochi
+      description: Explain how this fits Mochi's design philosophy (lightweight, privacy-first, native macOS).
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context, Mockups, or Implementation Ideas
+      description: Optional sketches, references, or thoughts on where it fits in the codebase.

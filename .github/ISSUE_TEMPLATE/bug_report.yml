@@ -1,0 +1,81 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Mochi
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please fill out the details below so maintainers and contributors can reproduce and fix the issue.
+        > **Privacy notice:** Never paste API keys (such as your Gemini key), personal files, passwords, or private clipboard contents into logs or screenshots.
+
+  - type: input
+    id: mochi_version
+    attributes:
+      label: Mochi Version
+      description: Found in Menu Bar → Mochi → About Mochi, or `Resources/Info.plist` if built from source.
+      placeholder: e.g. 0.1.0 (build 1) or commit SHA
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version
+      description: Found in Apple Menu → About This Mac.
+      placeholder: e.g. macOS 15.3 (24D60)
+    validations:
+      required: true
+
+  - type: input
+    id: mac_model
+    attributes:
+      label: Mac Hardware / Display Setup
+      description: Model, chip, and whether you are using a built-in notch display or an external monitor.
+      placeholder: e.g. MacBook Pro 14" (M3 Pro), built-in display + external 4K monitor
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear, numbered steps to trigger the issue.
+      placeholder: |
+        1. Open Mochi with ⌥⌘N
+        2. Right-click → Edit Widgets…
+        3. Drag the Weather widget to...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behaviour
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behaviour
+      description: What actually happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or Screen Recordings
+      description: Optional. Drag and drop images or short clips here (make sure no personal or sensitive desktop content is visible).
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: |
+        Optional. You can inspect Mochi logs with:
+        `log show --predicate 'subsystem == "io.github.mufeezqadri.mochi"' --last 10m`
+        **Warning:** Review logs before pasting and remove any secrets, file paths with sensitive names, or personal data.
+      render: shell
