@@ -32,8 +32,8 @@ Thank you for your interest in contributing to **Mochi**! Whether you are fixing
 
 ### Prerequisites
 
-- **macOS 14.0 (Sonoma)** or newer (macOS 26+ is only needed if you are testing Apple Intelligence / `FoundationModels` integration).
-- **Xcode** with a **Swift 6** toolchain (`Package.swift` uses `swift-tools-version: 6.0`).
+- **macOS 14.0 (Sonoma)** or newer to run the compiled app (`macOS 26+` is needed at runtime only for Apple Intelligence / `FoundationModels`).
+- **Xcode 26+** with the **Swift 6.2+ / macOS 26 SDK** to build from source (`isolated deinit` and `NSGlassEffectView` require the macOS 26 SDK).
 - **Command Line Tools** (`xcode-select --install` if needed).
 - No third-party package managers are required — `Sparkle` is resolved automatically via Swift Package Manager, and `mediaremote-adapter` is vendored in `Vendor/mediaremote-adapter/`.
 

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **CI Workflow**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) for running `swift test --no-parallel` and `scripts/bundle.sh debug` on `macos-15`.
+- **CI Workflow**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) for running `swift test --no-parallel` and `scripts/bundle.sh debug` on `macos-26`.
 
 ## [0.1.0] - 2026-11-29
 

@@ -86,10 +86,10 @@ These adapt ideas and code from [Glance for Mac](https://github.com/glanceformac
 
 ## Requirements & Compatibility
 
-- **Supported macOS:** macOS 14.0 (Sonoma) and later (`LSMinimumSystemVersion = 14.0`).
+- **Supported macOS (runtime):** macOS 14.0 (Sonoma) and later (`LSMinimumSystemVersion = 14.0`).
 - **Architectures:** Universal binary (`arm64` Apple silicon and `x86_64` Intel).
 - **On-device AI (`Apple Intelligence`):** Requires macOS 26+ on an Apple Intelligence-eligible Mac; Gemini with your own API key works on macOS 14+.
-- **Build Toolchain:** Xcode with Swift 6 (`swift-tools-version: 6.0` in `Package.swift`).
+- **Build Toolchain:** Xcode 26+ / Swift 6.2+ with the macOS 26 SDK (uses Swift 6.2 `isolated deinit`, `NSGlassEffectView`, and `FoundationModels` guarded by `#available(macOS 26, *)`).
 
 ---
 
