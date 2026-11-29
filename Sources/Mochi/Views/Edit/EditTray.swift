@@ -592,7 +592,7 @@ private struct AppPicker: View {
                     ForEach(suggestions, id: \.self) { app in
                         SuggestionButton(app: app, dimmed: !canAdd) {
                             if canAdd {
-                                Theme.Motion.animate(Theme.Motion.flow) { editor.addApps(refs: [app], to: widget.id) }
+                                Theme.Motion.animate(Theme.Motion.flow) { _ = editor.addApps(refs: [app], to: widget.id) }
                             } else {
                                 editor.explainAppLimit(for: widget.id)
                             }
