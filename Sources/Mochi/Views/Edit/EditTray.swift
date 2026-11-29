@@ -601,7 +601,7 @@ private struct AppPicker: View {
                 }
             }
             .frame(height: 32)
-            .background(SurfaceShape(radius: 8).fill(Theme.base.opacity(0.5)))
+            .background(SurfaceShape(radius: 8).fill(Theme.base).opacity(0.5))
         }
         .padding(3)
         .background(SurfaceShape(radius: 10).strokeBorder(targeted ? accent.accent : Color.clear, lineWidth: 1.5))
