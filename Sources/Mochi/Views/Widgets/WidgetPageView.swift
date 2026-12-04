@@ -103,6 +103,9 @@ struct WidgetView: View {
         case .record:
             RecordWidget(recorder: model.recorder, size: item.size, accent: model.accent,
                          editing: model.isEditing, onOpen: { model.onRequestCollapse?() })
+        case .freeFlow:
+            FreeFlowWidget(freeFlow: model.freeFlow, size: item.size, accent: model.accent,
+                           editing: model.isEditing, onOpen: { model.onRequestCollapse?() })
         case .battery:
             BatteryWidget(battery: model.battery, size: item.size, devices: model.deviceBatteries, accent: model.accent)
         case .appShortcuts:

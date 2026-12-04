@@ -34,7 +34,7 @@ enum WidgetSize: String, CaseIterable, Codable, Hashable, Sendable {
 /// the gallery's order: Shelf & Clipboard leads the feature widgets so it
 /// reads as the obvious choice. Stored by raw value, so reordering is safe.
 enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
-    case nowPlaying, glance, clock, nextEvent, shelfAndClipboard, shelf, clipboard, timer, record, battery, appShortcuts, askAI, weather
+    case nowPlaying, glance, clock, nextEvent, shelfAndClipboard, shelf, clipboard, timer, record, battery, appShortcuts, askAI, weather, freeFlow
 
     var title: String {
         switch self {
@@ -51,6 +51,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .shelfAndClipboard: "Shelf & Clipboard"
         case .askAI: "Ask AI"
         case .weather: "Weather"
+        case .freeFlow: "FreeFlow"
         }
     }
 
@@ -69,6 +70,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .shelfAndClipboard: "tray.2.fill"
         case .askAI: "sparkles"
         case .weather: "cloud.sun.fill"
+        case .freeFlow: "waveform"
         }
     }
 
@@ -88,6 +90,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .shelfAndClipboard: "Files and copies in one"
         case .askAI: "Type or talk to AI"
         case .weather: "Temperature and the next few hours"
+        case .freeFlow: "Dictate anywhere"
         }
     }
 
@@ -107,6 +110,7 @@ enum WidgetKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .shelfAndClipboard: [.wide, .tall, .large, .extraLarge, .full]
         case .askAI: [.small, .wide, .tall, .large]
         case .weather: [.small, .wide, .tall, .large]
+        case .freeFlow: [.small, .wide, .tall]
         }
     }
 

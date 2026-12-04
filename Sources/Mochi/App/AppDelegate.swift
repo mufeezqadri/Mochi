@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var recorder = RecorderController(notch: controller)
     private let recordItem = NSMenuItem(title: "Record Screen…", action: #selector(recordScreen), keyEquivalent: "")
 
+    // FreeFlow dictation.
+    private lazy var freeFlow = FreeFlowController(model: controller.model.freeFlow, notch: controller)
+    private let dictateItem = NSMenuItem(title: "Dictate…", action: #selector(dictate), keyEquivalent: "")
+    private let freeFlowSettingsItem = NSMenuItem(title: "FreeFlow Settings…", action: #selector(openFreeFlowSettings), keyEquivalent: "")
+
     // Updates.
     private let updater = Updater()
 
@@ -68,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !pillOnly {
             controller.show()
             setUpRecorder()
+            freeFlow.install()
             setUpStatusItem()
             hotKey.onPress = { [weak self] in self?.controller.toggle() }
             hotKey.register()
@@ -95,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.reposition()
         pill.screensChanged()
         recorder.screensChanged()
+        freeFlow.screensChanged()
     }
 
     private func setUpStatusItem() {
@@ -128,6 +135,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let aiSettingsItem = NSMenuItem(title: "AI Settings…", action: #selector(openAISettings), keyEquivalent: "")
         aiSettingsItem.target = self
         menu.addItem(aiSettingsItem)
+        menu.addItem(.separator())
+
+        dictateItem.target = self
+        updateDictateItem()
+        menu.addItem(dictateItem)
+        freeFlowSettingsItem.target = self
+        menu.addItem(freeFlowSettingsItem)
         menu.addItem(.separator())
 
         let displayItem = NSMenuItem(title: "Display", action: nil, keyEquivalent: "")
@@ -199,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
+            updateDictateItem()
         }
     }
 
@@ -647,6 +662,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func recordScreen() {
         recorder.menuChosen()
+    }
+
+    // MARK: FreeFlow
+
+    /// "Dictate…", "Stop Dictating" or "Cancel Dictating", as dictation stands.
+    private func updateDictateItem() {
+        dictateItem.title = freeFlow.menuItemTitle
+    }
+
+    @objc private func dictate() {
+        controller.model.onRequestCollapse?()
+        freeFlow.menuChosen()
+    }
+
+    @objc private func openFreeFlowSettings() {
+        freeFlow.openSettings()
     }
 
     @objc private func askAI() {

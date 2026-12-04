@@ -108,6 +108,9 @@ else
 fi
 
 cp THIRD-PARTY-NOTICES.md "$APP/Contents/Resources/THIRD-PARTY-NOTICES.md"
+# FreeFlow's dictation engine is compiled in; its MIT licence ships beside the notices.
+mkdir -p "$APP/Contents/Resources/freeflow"
+cp Vendor/freeflow/LICENSE "$APP/Contents/Resources/freeflow/LICENSE"
 
 codesign "${SIGN_FLAGS[@]}" --entitlements "$ENTITLEMENTS" --sign "$SIGN_ID" "$APP" >/dev/null
 codesign --verify --deep --strict "$APP"

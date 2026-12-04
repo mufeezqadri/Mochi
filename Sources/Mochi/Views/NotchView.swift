@@ -474,6 +474,16 @@ struct CollapsedView: View {
             } else {
                 RecordingDot(paused: model.recorder.phase.isPaused, size: 8)
             }
+        case .dictation:
+            if model.freeFlow.phase == .listening {
+                DictationBars(level: model.freeFlow.level)
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        case .dictationFailed:
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.low)
         case .timerDone:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 14, weight: .semibold))
@@ -567,6 +577,22 @@ struct CollapsedView: View {
             TranscriptPeekText(app: app, text: text, accent: model.accent)
         case .meeting(let title, let minutes, _, _):
             MeetingPeekText(title: title, minutes: minutes, accent: model.accent)
+        case .dictation:
+            switch model.freeFlow.phase {
+            case .transcribing:
+                Text("Typing")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(Theme.textSecondary)
+            case .initializing:
+                Text("Start")
+                    .font(Theme.wingCaption)
+                    .foregroundStyle(Theme.textSecondary)
+            default:
+                DictationTimeText(freeFlow: model.freeFlow)
+            }
+        case .dictationFailed(let text):
+            MarqueeText(text: text, font: Theme.label, color: Theme.text, speed: 30, gap: 24, isActive: true)
+                .frame(maxWidth: 80, alignment: .trailing)
         }
     }
 

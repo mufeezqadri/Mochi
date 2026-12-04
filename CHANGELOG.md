@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **FreeFlow Dictation**: The [FreeFlow](https://github.com/zachlatta/freeflow) dictation engine is vendored (`Vendor/freeflow`, MIT) and runs inside Mochi. Hold `Fn` (or tap `⌘Fn`) to dictate into any app; the words are transcribed, cleaned up and typed where you were writing. While listening, the notch's wings show a live microphone indicator and the time; a click on the closed notch stops a tap-to-toggle dictation. A new **FreeFlow** widget (Small, Wide, Tall) starts and stops dictation, the menu bar has **Dictate…** and **FreeFlow Settings…**, and a Mochi-styled settings panel covers the basics: Accessibility and microphone access, the Groq (or OpenAI-compatible) API key, URL, model, language, the two shortcuts and a custom vocabulary.
 - **CI Workflow**: Added GitHub Actions workflow (`.github/workflows/ci.yml`) for running `swift test --no-parallel` and `scripts/bundle.sh debug` on `macos-26`.
 
 ## [0.1.0] - 2026-11-29

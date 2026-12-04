@@ -53,7 +53,7 @@ Mochi is developed openly so Mac users and Swift developers can inspect every pe
 ## Features
 
 - **Customizable Pages**: Organize up to 6 pages (defaults: Home, Shelf, and Timer) instead of fixed tabs. Switch pages from the header or with a two-finger horizontal swipe inside the panel. Empty pages stay visible during editing so you can drop widgets onto them, and clean themselves up when you finish.
-- **13 Widgets on a 4 × 2 Grid**: Place and resize widgets across `Small` (1×1), `Wide` (2×1), `Tall` (1×2), `Large` (2×2), `Extra Large` (3×2), and `Full` (4×2):
+- **14 Widgets on a 4 × 2 Grid**: Place and resize widgets across `Small` (1×1), `Wide` (2×1), `Tall` (1×2), `Large` (2×2), `Extra Large` (3×2), and `Full` (4×2):
   - **Now Playing**: Universal playback info, artwork, scrubbing, and controls across media apps (plus optional synced lyrics).
   - **Glance**: Date, temperature, and your next calendar event with one-click meeting join links.
   - **Clock**: Time and weekday across compact and analog-face layouts.
@@ -65,11 +65,13 @@ Mochi is developed openly so Mac users and Swift developers can inspect every pe
   - **Shelf & Clipboard** (combined or standalone): Files and clipboard history in one tile or dedicated full-width tiles.
   - **Ask AI**: Quick launch into the AI pill (with optional copied-text actions).
   - **Weather**: Current conditions, hourly outlook, and tomorrow's forecast via Open-Meteo (with system, °C, or °F units, and either typed city search or reduced-accuracy CoreLocation).
+  - **FreeFlow**: Dictate into any app (see below).
 - **In-Notch Edit Mode**: Right-click the open panel → **Edit Widgets…**, click the grid button beside the battery, or press `⌘,` from the menu bar item. Drag widgets to move or swap, drag the corner grip to resize, add from a gallery of live miniatures, and rename, reorder, or change page SF Symbols.
 - **Shelf**: Drag files onto the notch to park them, then drag them out, open them, or AirDrop them. Dragging a file over the notch automatically jumps to the Shelf page (or creates a temporary Shelf page while holding files).
 - **Clipboard History**: Tracks the last 50 copied items (text, links, images, and files) with pinning, search, and on-device Vision OCR text recognition for copied images. Password-manager items marked concealed or transient (`org.nspasteboard.ConcealedType`, `TransientType`, 1Password) are skipped. Dictation transcripts from Handy and Superwhisper are also captured cleanly.
 - **Screen Recording (`⌥⇧R`)**: Powered by ScreenCaptureKit and AVAssetWriter. Pick whole display, one window, or a dragged area; mix microphone and system audio into a single H.264 + AAC `.mp4` saved to `~/Movies/Mochi Recordings/` and placed on the Shelf; optionally include a draggable camera bubble (double-click to resize). Includes post-recording **Trim**, **Export GIF**, and on-device **Transcript** tools.
 - **Live Activities, Peeks & Themes**: Collapsed wings show live recording, music, timer, charging, and low-battery indicators, plus brief peeks for track changes, finished timers, volume, brightness, keyboard backlight, headphone connections (with battery), finished downloads, screenshots, and 1-minute meeting reminders. Choose from Daylight (`Automatic`), `Mochi Pink`, `Matcha`, `Ocean`, `Lavender`, `Sunset`, `Mono`, or `Match Album Art`, along with Mochi's notch personalities and reactions.
+- **FreeFlow Dictation (Fn)**: Mochi ships the engine of [FreeFlow](https://github.com/zachlatta/freeflow), the open-source alternative to Wispr Flow. Hold `Fn` (or tap `⌘Fn` to start and stop) and whatever you say is transcribed, cleaned up with context from the app you're in, and typed where you were writing. While listening, the notch's wings show a live microphone indicator and the time; click the closed notch to stop a tap-to-toggle dictation, and if it fails the wings say why. It needs a free Groq key (or any OpenAI-compatible provider, including local models), set up in **FreeFlow Settings…** from the menu bar or the **FreeFlow** widget, which also starts and stops dictation. Audio is sent to the provider you choose; there is no Mochi or FreeFlow server.
 - **AI Pill (`⌥Space`) & Minimized Ball**: Tap `⌥Space` to type or hold to speak (on-device speech recognition); answers stream into a translucent glass pill you can drag anywhere. Supports Apple's on-device model (macOS 26+ with Apple Intelligence) or Google Gemini using your own free Google AI Studio key stored in your Keychain, plus quick handoff to Claude or ChatGPT. Minimize (`–`) or leave idle for 25 seconds to shrink into an interactive floating ball that preserves the session until closed (`Esc` or `×`).
 - **Multi-Display & Fullscreen Aware**: Pick a target screen in Menu Bar → **Display** (`Automatic` prefers the built-in notch display). Over fullscreen apps, the collapsed island steps aside and returns on top-edge hover or `⌥⌘N`.
 - **Accessibility & System Integration**: Respects macOS **Reduce Motion** (replacing springs with gentle fades), **Increase Contrast**, VoiceOver labels, and optional **Launch at Login**.
@@ -213,19 +215,21 @@ NOTCH_PIN_OPEN=1 NOTCH_TAB=timer build/Mochi.app/Contents/MacOS/Mochi
 Sources/
 ├── Mochi/
 │   ├── App/           # Entry point, AppDelegate, MainMenu, NotchMigration, SettingsBackup, Sparkle Updater, Debug runners
-│   ├── Window/        # NotchController, NotchPanel, PillController, RecorderController, DisplayPreference, FullscreenWatcher, HotKey, CameraBubble, TrimWindow
-│   ├── Model/         # Observable state & pure logic: NotchViewModel, PageLayout, LayoutStore, WidgetGrid, EditPlan, CustomizeModel, PillModel, RecorderModel, MochiReactions
+│   ├── Window/        # NotchController, NotchPanel, PillController, RecorderController, FreeFlowController, DisplayPreference, FullscreenWatcher, HotKey, CameraBubble, TrimWindow
+│   ├── Model/         # Observable state & pure logic: NotchViewModel, PageLayout, LayoutStore, WidgetGrid, EditPlan, CustomizeModel, PillModel, RecorderModel, FreeFlowModel, MochiReactions
 │   ├── Views/         # Root NotchView, ShelfView, ClipboardView, TimerView, PeekViews
 │   │   ├── Edit/      # In-notch edit canvas, header, gallery/inspector tray, SF Symbol picker
 │   │   ├── Onboarding/# Welcome Tour views
 │   │   ├── Pill/      # AI pill, glass surface, minimized ball, AI Settings, shortcut recorder
 │   │   ├── Recorder/  # Recording setup panel, countdown, area picker, finished peek
-│   │   └── Widgets/   # WidgetPageView + all 13 widget implementations
+│   │   ├── FreeFlow/  # FreeFlow Settings (access, provider key, shortcuts, vocabulary)
+│   │   └── Widgets/   # WidgetPageView + all 14 widget implementations
 │   ├── Services/      # Media (MediaRemote + AppleScript + LyricsService), AI (AppleBrain, GeminiBrain, SpeechListener, SecretStore), Recorder (ScreenCaptureKit + AVAssetWriter + AudioMixer + Trim/GIF/Transcript), Battery, Bluetooth, Calendar, Weather, Clipboard, Shelf, Downloads, Screenshots, Speech history, CharacterCloneService
 │   └── Design/        # Theme tokens, OKLCH color math, NotchTheme, Motion, Surfaces, Components, NotchShape
 └── MochiHook/         # Lightweight CLI helper for opt-in Claude Code subagent hooks
 Tests/MochiTests/      # Swift Testing suite covering models, layout, AI pill, recorder, media, weather, and rendering
 Vendor/mediaremote-adapter/ # Vendored BSD-3-Clause adapter sources + build.sh
+Vendor/freeflow/       # FreeFlow's MIT dictation engine (unmodified) + Mochi's bridge to it; see its README
 Resources/             # Info.plist, Mochi.entitlements, AppIcon.icns, AppIcon-1024.png
 scripts/               # bundle.sh, make_dmg.sh, make_appcast.sh, publish_release.sh, set_version.sh, make_icon.swift, install-claude-hooks.sh
 ```
@@ -245,6 +249,7 @@ A permission is asked for **only when a feature that needs it is used**, never a
 | **Microphone & Speech Recognition** | The first time you hold the AI shortcut to talk | Hear your question; speech is turned into text on this Mac |
 | **Screen & System Audio Recording** | The first time you start a screen recording (or list windows to record) | Record the screen and the Mac's sound. macOS asks once; after you turn Mochi on, quit and reopen it. If it's off, the panel explains where to turn it on with a button to System Settings |
 | **Microphone** | The first time you turn on Microphone in the recording panel (or start a recording with it on) | Record your voice |
+| **Accessibility** | The first time you set up or start FreeFlow dictation | Type what you dictated into the app you were writing in, and see the `Fn` shortcut in every app. FreeFlow needs this; it's asked for from FreeFlow Settings, never at launch |
 | **Camera** | The first time you turn on the Camera bubble | Show you in the round bubble on screen |
 | **Automation (Music, Spotify)** | Only if the MediaRemote adapter is unavailable and the AppleScript fallback is in use | Show and control Music/Spotify |
 
@@ -268,6 +273,7 @@ Mochi includes or adapts the following open-source components (see [`THIRD-PARTY
 
 - **[mediaremote-adapter](https://github.com/ungive/mediaremote-adapter)** (`v0.7.7`, BSD-3-Clause, Copyright (c) 2025 Jonas van den Berg and contributors): Vendored unmodified under `Vendor/mediaremote-adapter/`, with its `LICENSE` and `VERSION` bundled at `Contents/Resources/mediaremote-adapter/`. It reads Apple's private MediaRemote framework via `/usr/bin/perl`; if a macOS update breaks it, Mochi falls back to AppleScript (Music and Spotify only) without errors.
 - **[Sparkle](https://github.com/sparkle-project/Sparkle)** (`2.10.1`, BSD-3-Clause-style license): Automatic app updates via signed appcast and EdDSA verification, bundled in `Contents/Frameworks/Sparkle.framework`.
+- **[FreeFlow](https://github.com/zachlatta/freeflow)** (MIT License, Copyright (c) 2026 Zach Latta): The dictation engine behind Mochi's FreeFlow Dictation, vendored in `Vendor/freeflow/` with its `LICENSE` bundled at `Contents/Resources/freeflow/`. Only the engine ships; FreeFlow's own windows, menu bar item and updater are not included (see [`Vendor/freeflow/README.md`](Vendor/freeflow/README.md)).
 - **[Glance for Mac](https://github.com/glanceformac/glance)** (MIT License, Copyright (c) 2026 Glance for Mac contributors): Ideas and adapted code for Mochi's optional Synced Lyrics and Character Shadow Clones features.
 
 ---

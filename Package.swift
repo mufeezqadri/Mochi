@@ -11,7 +11,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Mochi",
-            dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+            dependencies: [
+                .product(name: "Sparkle", package: "Sparkle"),
+                "FreeFlow",
+            ],
             path: "Sources/Mochi",
             linkerSettings: [
                 // Sparkle.framework ships inside the app, in Contents/Frameworks.
@@ -21,6 +24,15 @@ let package = Package(
         .executableTarget(
             name: "mochi-hook",
             path: "Sources/MochiHook"
+        ),
+        // FreeFlow's dictation engine, vendored (see Vendor/freeflow/README.md).
+        // It is written for Swift 5, so it keeps that language mode; Mochi
+        // talks to it through the @MainActor `FreeFlowBridge` only.
+        .target(
+            name: "FreeFlow",
+            path: "Vendor/freeflow",
+            sources: ["Sources", "Mochi"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "MochiTests",

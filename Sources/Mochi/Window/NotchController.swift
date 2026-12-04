@@ -321,7 +321,7 @@ final class NotchController {
             // The collapsed island never takes clicks itself (the panel ignores
             // mouse events until it opens), so a click on it while a clickable
             // peek is up (a meeting, a screenshot) is seen here, by the global monitor.
-            if !model.isExpanded, model.transientActivity?.isClickable == true,
+            if !model.isExpanded, model.transientActivity?.isClickable == true || model.freeFlow.clickStopsDictation,
                rect(model.collapsedSize).insetBy(dx: -4, dy: 0).contains(NSEvent.mouseLocation) {
                 pendingOpen?.cancel()
                 pendingOpen = nil

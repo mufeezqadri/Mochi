@@ -17,11 +17,15 @@ final class NotchViewModel {
         case timer
         /// A screen recording is running, paused or saving.
         case recording
+        /// FreeFlow is listening, or typing what was said.
+        case dictation
         // Peeks
         case trackChange(String)
         case charging(Int)
         case lowBattery(Int)
         case timerDone
+        /// FreeFlow couldn't type what was said (the reason, when known).
+        case dictationFailed(String)
         /// Mochi's face and a line of text (full charge, good morning).
         case mochi(mood: MochiMood, text: String)
         case volume(level: Double, muted: Bool)
@@ -46,6 +50,8 @@ final class NotchViewModel {
             case .transcript: 55
             case .download: 50
             case .screenshot: 45
+            case .dictation: 45
+            case .dictationFailed: 55
             case .trackChange: 40
             case .mochi: 35
             case .volume, .brightness, .keyboardBacklight: 30
@@ -65,6 +71,7 @@ final class NotchViewModel {
             case .meeting: 6
             case .screenshot: 4
             case .transcript: 3
+            case .dictationFailed: 6
             default: 2.5
             }
         }
@@ -92,7 +99,8 @@ final class NotchViewModel {
                  (.charging, .charging), (.lowBattery, .lowBattery), (.timerDone, .timerDone),
                  (.volume, .volume), (.brightness, .brightness), (.keyboardBacklight, .keyboardBacklight),
                  (.device, .device), (.download, .download), (.screenshot, .screenshot),
-                 (.transcript, .transcript), (.meeting, .meeting), (.mochi, .mochi):
+                 (.transcript, .transcript), (.meeting, .meeting), (.mochi, .mochi),
+                 (.dictation, .dictation), (.dictationFailed, .dictationFailed):
                 true
             default:
                 false
@@ -117,6 +125,8 @@ final class NotchViewModel {
             case .download: "download"
             case .screenshot: "screenshot"
             case .transcript: "transcript"
+            case .dictation: "dictation"
+            case .dictationFailed: "dictationFailed"
             case .meeting: "meeting"
             case .mochi: "mochi"
             }
@@ -303,6 +313,8 @@ final class NotchViewModel {
     /// Connected Bluetooth devices' last battery levels, read when each
     /// connected (with Bluetooth peeks on), for the Battery widget.
     private(set) var deviceBatteries: [DeviceBattery] = []
+    /// FreeFlow dictation. Inert until the app connects the engine.
+    let freeFlow = FreeFlowModel()
     /// Tests that check a peek after slow async work hold every peek this
     /// long, so a busy machine can't time the peek out first. nil in the app.
     @ObservationIgnored var peekHoldOverride: Double?
@@ -482,9 +494,11 @@ final class NotchViewModel {
 
     // MARK: Derived state
 
-    /// The ongoing activity, if any: a recording outranks a timer, which outranks music.
+    /// The ongoing activity, if any: a recording outranks dictation, which
+    /// outranks a timer, which outranks music.
     var ongoingActivity: Activity? {
         if recorder.phase.isLive { return .recording }
+        if freeFlow.isActive { return .dictation }
         if timers.isActive { return .timer }
         if nowPlaying.isPlaying { return .media }
         return nil
@@ -578,10 +592,10 @@ final class NotchViewModel {
         case .charging: max(wingWidth, Self.percentWingWidth)
         case .volume, .brightness, .keyboardBacklight: max(wingWidth, Self.levelWingWidth)
         case .timer, .timerDone: max(wingWidth, Self.timeWingWidth)
-        case .recording: max(wingWidth, Self.recordingWingWidth)
+        case .recording, .dictation: max(wingWidth, Self.recordingWingWidth)
         case .trackChange: trackBannerWingWidth
         case .device, .download, .meeting: max(wingWidth, Self.textWingWidth)
-        case .screenshot, .mochi, .transcript: max(wingWidth, Self.wideTextWingWidth)
+        case .screenshot, .mochi, .transcript, .dictationFailed: max(wingWidth, Self.wideTextWingWidth)
         }
     }
 
@@ -835,7 +849,8 @@ final class NotchViewModel {
 
     /// The collapsed island was clicked (see `NotchController`): acts on the
     /// peek it shows. A meeting joins the call; a screenshot opens the Shelf.
-    /// False when the peek has no click action.
+    /// A tap-to-toggle dictation stops and types what was said. False when
+    /// nothing has a click action (the notch opens as usual).
     @discardableResult
     func handleCollapsedClick() -> Bool {
         switch transientActivity {
@@ -848,7 +863,9 @@ final class NotchViewModel {
             onRequestExpand?()
             return true
         default:
-            return false
+            guard freeFlow.clickStopsDictation else { return false }
+            freeFlow.finish()
+            return true
         }
     }
 

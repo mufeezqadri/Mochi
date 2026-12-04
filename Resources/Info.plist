@@ -37,11 +37,13 @@
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Mochi uses your approximate location to show the weather where you are. It is never stored or shared.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Mochi listens while you hold the AI shortcut, so you can ask a question by voice, and records your voice in screen recordings when you turn the microphone on.</string>
+    <string>Mochi listens while you hold the AI shortcut, so you can ask a question by voice, records your voice in screen recordings when you turn the microphone on, and hears you dictate with FreeFlow.</string>
     <key>NSCameraUsageDescription</key>
     <string>Mochi shows your camera in a round bubble on screen, so it appears in your screen recordings, when you turn the camera bubble on.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Mochi turns what you say into text on this Mac while you hold the AI shortcut.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>Mochi needs Accessibility to type what you dictate with FreeFlow and to see its shortcuts in any app.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>SUFeedURL</key>

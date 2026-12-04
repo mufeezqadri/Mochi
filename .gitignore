@@ -5,3 +5,5 @@ build/
 xcuserdata/
 .DS_Store
 .superpowers/
+# Local launch media (DMG, MP4, posters) — publish these as Release assets
+Ready to post/
