@@ -31,6 +31,7 @@ let package = Package(
         .target(
             name: "FreeFlow",
             path: "Vendor/freeflow",
+            exclude: ["LICENSE", "README.md", "UPSTREAM_COMMIT"],
             sources: ["Sources", "Mochi"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
