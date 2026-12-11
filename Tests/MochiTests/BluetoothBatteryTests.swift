@@ -63,6 +63,14 @@ import Testing
 }
 
 /// Replies from a script, one per read; counts the reads.
+/// A one-shot flag the model flips from its battery task.
+private final class FinishedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+}
+
 private final class FakeReader: BluetoothBatteryReading, @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [BluetoothBattery?]
@@ -123,14 +131,15 @@ private final class FakeReader: BluetoothBatteryReading, @unchecked Sendable {
         defer { scratch.tearDown() }
         let reader = FakeReader([nil, BluetoothBattery(case: 40), BluetoothBattery(), BluetoothBattery(single: 50)])
         let model = makeModel(reader)
+        let finished = FinishedFlag()
+        model.onBatteryReadingFinished = { finished.set() }
         model.deviceConnected(device)
-        await wait { reader.reads >= 3 }
-        try? await Task.sleep(for: .milliseconds(150))
+        // The model signals when the retry loop ends, so no fixed sleep is
+        // involved: after that signal the counts below cannot change.
+        #expect(await waitUntil(timeout: 10) { finished.isSet })
         #expect(reader.reads == 3)
         #expect(reader.slowFlags == [false, false, true])
         #expect(battery(of: model) == nil)
-        // Still the plain peek, unless a slow, busy run let it time out
-        // (2.5s) while the three reads were spaced out: either way, no battery.
         #expect(model.transientActivity == .device(name: "Pods", symbol: "airpods", connected: true))
     }
 

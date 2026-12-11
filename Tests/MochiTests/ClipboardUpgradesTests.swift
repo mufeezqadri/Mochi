@@ -175,7 +175,7 @@ final class ImageTextTests {
     }
 
     @Test func imagesAreReadOneAtATime() async {
-        let probe = ConcurrencyProbe()
+        let probe = GatedOCRProbe()
         let store = ClipboardStore(pasteboard: pasteboard, defaults: scratch.defaults, recognizeText: { _ in
             probe.run { "text" }
         })
@@ -184,6 +184,19 @@ final class ImageTextTests {
             pasteboard.setData(textPNG("Img \(n)", size: CGSize(width: 100 + n, height: 60)), forType: .png)
             store.poll()
         }
+        // The first read is in flight, blocked on the gate. The other two
+        // cannot have started: the queue runs one at a time and this read has
+        // not returned yet — true however long the machine takes, so there is
+        // nothing to sleep through.
+        #expect(await waitUntil(timeout: 10) { probe.startedCount >= 1 })
+        #expect(probe.startedCount == 1)
+        probe.releaseOne()
+        #expect(await waitUntil(timeout: 10) { probe.startedCount >= 2 })
+        #expect(probe.startedCount == 2)
+        probe.releaseOne()
+        #expect(await waitUntil(timeout: 10) { probe.startedCount >= 3 })
+        #expect(probe.startedCount == 3)
+        probe.releaseOne()
         #expect(await waitUntil(timeout: 10) { store.items.allSatisfy { $0.ocrText != nil } })
         #expect(probe.maxConcurrent == 1)
     }
@@ -208,18 +221,42 @@ final class ImageTextTests {
     }
 }
 
-/// Records the most simultaneous calls into `run`.
-final class ConcurrencyProbe: @unchecked Sendable {
-    private let lock = NSLock()
+/// Blocks each read until the test releases it, so "one at a time" is
+/// observable without any sleeping: a read cannot return — and therefore the
+/// next cannot start — until `releaseOne()` is called.
+final class GatedOCRProbe: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var started = 0
+    private var released = 0
     private var current = 0
     private var peak = 0
 
-    var maxConcurrent: Int { lock.lock(); defer { lock.unlock() }; return peak }
+    var startedCount: Int {
+        condition.lock(); defer { condition.unlock() }
+        return started
+    }
+
+    var maxConcurrent: Int {
+        condition.lock(); defer { condition.unlock() }
+        return peak
+    }
 
     func run<T>(_ body: () -> T) -> T {
-        lock.lock(); current += 1; peak = max(peak, current); lock.unlock()
-        Thread.sleep(forTimeInterval: 0.05)
-        defer { lock.lock(); current -= 1; lock.unlock() }
+        condition.lock()
+        started += 1
+        current += 1
+        peak = max(peak, current)
+        let ticket = started
+        while released < ticket { condition.wait() }
+        current -= 1
+        condition.unlock()
         return body()
+    }
+
+    func releaseOne() {
+        condition.lock()
+        released += 1
+        condition.broadcast()
+        condition.unlock()
     }
 }

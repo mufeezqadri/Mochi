@@ -312,6 +312,9 @@ final class NotchViewModel {
     /// How headphone battery is read; replaced in tests.
     @ObservationIgnored var batteryReader: any BluetoothBatteryReading = LiveBluetoothBatteryReader()
     @ObservationIgnored var batteryRetryInterval: Duration = .seconds(1)
+    /// Called when a device's battery retry loop ends (read, exhausted, or
+    /// cancelled); tests wait on it instead of sleeping.
+    @ObservationIgnored var onBatteryReadingFinished: (() -> Void)?
     /// Connected Bluetooth devices' last battery levels, read when each
     /// connected (with Bluetooth peeks on), for the Battery widget.
     private(set) var deviceBatteries: [DeviceBattery] = []
@@ -893,6 +896,7 @@ final class NotchViewModel {
         let reader = batteryReader
         let interval = batteryRetryInterval
         batteryTask = Task { [weak self] in
+            defer { self?.onBatteryReadingFinished?() }
             // Levels often arrive a second or two after the connection.
             for attempt in 0..<Self.batteryAttempts {
                 try? await Task.sleep(for: interval)
