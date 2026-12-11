@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keyName: notchSettings.shortcut.keyName
     )
     private var notchShortcutPanel: PillPanel?
+    private var wakeSettleTask: Task<Void, Never>?
     private var statusItem: NSStatusItem?
     private let openItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
@@ -106,6 +107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+        // Waking (especially from clamshell) can settle the display set in
+        // stages, or not fire a screen-parameters change at all.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(woke),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
     }
 
     @objc private func screensChanged() {
@@ -113,6 +122,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pill.screensChanged()
         recorder.screensChanged()
         freeFlow.screensChanged()
+    }
+
+    @objc private func woke() {
+        screensChanged()
+        // One settle re-run: the display set right after wake can still be
+        // the pre-sleep one, with the real change a beat behind it.
+        wakeSettleTask?.cancel()
+        wakeSettleTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.screensChanged()
+        }
     }
 
     private func setUpStatusItem() {

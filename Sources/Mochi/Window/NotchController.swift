@@ -46,6 +46,10 @@ final class NotchController {
     private var pendingClose: Task<Void, Never>?
     private var pendingFade: Task<Void, Never>?
     private var pendingResize: Task<Void, Never>?
+    /// Bounded retries while the display set is momentarily unresolvable
+    /// (wake / clamshell settling), so the panel doesn't stay stranded.
+    private var repositionRetryTask: Task<Void, Never>?
+    private var repositionRetries = 0
     private var isPresentingModal = false
     /// The button went down outside the panel in edit mode (see `.leftMouseUp`).
     private var editingClickOutside = false
@@ -131,7 +135,14 @@ final class NotchController {
     }
 
     func reposition() {
-        guard let panel, let screen = NotchGeometry.preferredScreen() else { return }
+        guard let panel else { return }
+        guard let screen = NotchGeometry.preferredScreen() else {
+            scheduleRepositionRetry()
+            return
+        }
+        repositionRetryTask?.cancel()
+        repositionRetryTask = nil
+        repositionRetries = 0
         let geometry = NotchGeometry(screen: screen)
         currentScreen = screen
         screenFrame = screen.frame
@@ -157,6 +168,20 @@ final class NotchController {
         fullscreen.screen = screen
         fullscreen.scheduleCheck()
         onGeometryChange?(geometry)
+    }
+
+    /// No screen resolved (displays momentarily gone mid-transition): try
+    /// again shortly, a couple of times. The next real screen-change
+    /// notification always repositions too, so giving up is safe.
+    private func scheduleRepositionRetry() {
+        guard repositionRetries < 2 else { return }
+        repositionRetries += 1
+        repositionRetryTask?.cancel()
+        repositionRetryTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.reposition()
+        }
     }
 
     /// Opens or closes the panel (the ⌥⌘N hotkey). Opened this way it stays
