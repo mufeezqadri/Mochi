@@ -410,6 +410,30 @@ final class WidgetFitTests {
         }
     }
 
+    /// Dictation's setup, permission, live, warning and failure faces all stay
+    /// inside their cells, including long actionable messages.
+    @Test func freeFlowEveryStateFits() {
+        let states: [FreeFlowFaceState] = [
+            .needsSetup,
+            .ready(blocked: nil),
+            .ready(blocked: "Accessibility and microphone access are required"),
+            .listening(elapsed: 3599, canStop: true),
+            .listening(elapsed: 3599, canStop: false),
+            .typing,
+            .warning("Cleanup unavailable — used raw transcript"),
+            .failed("The transcription provider could not be reached"),
+        ]
+        for state in states {
+            for size in WidgetKind.freeFlow.sizes {
+                let face = FreeFlowWidgetFace(
+                    state: state, level: 0.8, size: size, accent: model.accent,
+                    hint: "Hold Right Option or tap Command-Fn"
+                )
+                expectFits(face, in: size, "FreeFlow \(state) \(size)")
+            }
+        }
+    }
+
     /// The gallery shows each kind at each size, App Shortcuts with sample apps.
     @Test(arguments: WidgetKind.allCases.filter(\.isAvailable))
     func galleryMiniaturesFit(kind: WidgetKind) {

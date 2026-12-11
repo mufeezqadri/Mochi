@@ -40,5 +40,11 @@ let package = Package(
             dependencies: ["Mochi"],
             path: "Tests/MochiTests"
         ),
+        .testTarget(
+            name: "FreeFlowTests",
+            dependencies: ["FreeFlow"],
+            path: "Tests/FreeFlowTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

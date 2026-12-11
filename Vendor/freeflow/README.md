@@ -13,13 +13,18 @@ ships its engine so you can dictate from the notch.
 
 | Path | What |
 |---|---|
-| `Sources/` | FreeFlow's engine, **unmodified**: audio capture, transcription and cleanup, context capture, the shortcut matcher, and `AppState`, which runs the whole pipeline. |
+| `Sources/` | FreeFlow's upstream engine: audio capture, transcription and cleanup, context capture, the shortcut matcher, and `AppState`, which runs the whole pipeline. Narrow Mochi integration points add validated provider URLs, explicit cleanup-provider selection, local text processing, and safe failure/session handling. |
 | `Mochi/` | Mochi-owned files compiled into the same module. |
 
 The module is built in the Swift 5 language mode (`Package.swift`), because
 the upstream sources are written for it. Mochi's own code never imports the
 engine types directly; it goes through the `@MainActor` `FreeFlowBridge` in
-`Mochi/FreeFlowBridge.swift`, which is the whole public surface.
+`Mochi/FreeFlowBridge.swift`, which is the whole public surface. The bridge
+injects a type-erased text processor for Apple Intelligence, so this module
+does not import Foundation Models or depend back on Mochi. Apple mode covers
+cleanup, Edit Mode, translation, and text-only context; it never captures a
+screenshot or falls back to a cloud model. Audio transcription still uses the
+configured provider. Cloud model IDs are preserved when switching modes.
 
 ### `Mochi/`
 
@@ -30,8 +35,12 @@ engine types directly; it goes through the `@MainActor` `FreeFlowBridge` in
   Upstream, that file owns a panel that drops down from the notch. Mochi owns
   the notch, so the panel is gone; the manager only keeps the state of the
   current dictation (phase, level, start time, trigger mode) for the bridge.
-  Its method signatures and main-queue hops match upstream, so `AppState.swift`
-  needs no changes. Mochi shows dictation in the notch's wings instead.
+  Its method signatures and main-queue hops match upstream. Mochi shows
+  dictation in the notch's wings and distinguishes fatal errors from a safe
+  raw-transcript cleanup warning.
+- `LocalTextProcessing.swift`: the type-erased local model closure, cleanup
+  choice, and validated OpenAI-compatible URL construction shared by cleanup
+  and context.
 - `UpdateManager+Mochi.swift`: a stub for upstream `UpdateManager.swift`.
   Upstream checks FreeFlow's GitHub releases and installs a FreeFlow build in
   place; inside Mochi that would replace Mochi, so nothing is ever available.
@@ -59,7 +68,10 @@ them.
    "Not vendored".
 3. Re-check that `RecordingOverlayManager` and `UpdateManager` in `Mochi/`
    still cover every member `AppState.swift` uses.
-4. `swift build`.
+4. Reapply/review Mochi's narrow integration points: cleanup-provider and
+   local-processor plumbing, text-only Apple context, validated provider URLs,
+   warning/error mapping, and insertion-generation checks. Run the provider
+   boundary tests in `Tests/FreeFlowTests` and the full suite.
 
 ## What the engine keeps on disk
 

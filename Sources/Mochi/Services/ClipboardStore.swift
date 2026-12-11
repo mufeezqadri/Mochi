@@ -333,7 +333,7 @@ final class ClipboardStore {
     /// marked as a transcript, never duplicated or moved. Returns true when new.
     @discardableResult
     func ingestTranscript(_ raw: String, from source: SourceApp, at date: Date, announce: Bool = true,
-                          replacing previous: String? = nil) -> Bool {
+                          replacing previous: String? = nil, pastedInto destination: SourceApp? = nil) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         let key = "t:" + text
@@ -347,16 +347,22 @@ final class ClipboardStore {
             return false
         }
         if let idx = items.firstIndex(where: { $0.key == key }) {
+            var changed = false
             if !items[idx].isTranscript {
                 items[idx].isTranscript = true
                 items[idx].source = source
-                save()
+                changed = true
             }
+            if let destination, items[idx].pastedInto != destination {
+                items[idx].pastedInto = destination
+                changed = true
+            }
+            if changed { save() }
             return false
         }
         let item = Item(id: UUID(), kind: Self.isLink(text) ? .link : .text, text: String(text.prefix(10_000)),
                         thumbnail: nil, imageData: nil, pinned: false, date: date, key: key,
-                        source: source, isTranscript: true, pastedInto: nil)
+                        source: source, isTranscript: true, pastedInto: destination)
         let index = items.indices.first { !items[$0].pinned && items[$0].date < date } ?? items.count
         items.insert(item, at: index)
         trim()

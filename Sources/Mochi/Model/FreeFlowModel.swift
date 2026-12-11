@@ -43,10 +43,25 @@ enum DictationShortcut: Equatable, Hashable, Identifiable {
     }
 }
 
+/// Which model cleans the transcript and summarizes text-based app context.
+enum DictationCleanupProvider: String, CaseIterable, Hashable {
+    case cloud
+    case appleIntelligence
+
+    var title: String {
+        switch self {
+        case .cloud: "Cloud"
+        case .appleIntelligence: "Apple Intelligence"
+        }
+    }
+}
+
 /// The basics of FreeFlow's settings, for the settings panel. The API key
 /// itself stays with FreeFlow; Mochi only learns whether one is saved.
 struct DictationSettings: Equatable {
     var hasAPIKey = false
+    var cleanupProvider: DictationCleanupProvider = .cloud
+    var contextCaptureEnabled = false
     /// An OpenAI-compatible base URL; empty is FreeFlow's default (Groq).
     var baseURL = ""
     var transcriptionModel = ""
@@ -91,6 +106,8 @@ final class FreeFlowModel {
         case listening
         /// Transcribing, cleaning up and typing what was said.
         case transcribing
+        /// Cleanup failed safely; the raw transcript was used.
+        case warning
         /// It didn't work; `message` says why, when FreeFlow knows.
         case failed
     }
@@ -119,11 +136,28 @@ final class FreeFlowModel {
     private(set) var holdShortcut = "Fn"
     private(set) var toggleShortcut = "⌘ Fn"
     private(set) var settings = DictationSettings()
+    /// Refreshed when settings opens, so the panel can explain Apple status.
+    private(set) var appleStatus: AppleModelStatus = .unsupported
 
     /// The notch shows FreeFlow in its wings: starting, listening or typing.
     var isActive: Bool { phase == .initializing || phase == .listening || phase == .transcribing }
     /// The microphone is open (or opening).
     var isListening: Bool { phase == .initializing || phase == .listening }
+
+    /// A short, actionable reason dictation cannot start yet.
+    var readinessProblem: String? {
+        if !hasAccessibility { return "Allow Accessibility" }
+        if !hasMicrophone { return "Allow microphone" }
+        return shortcutProblem
+    }
+
+    /// The same reason, short enough for a one-column widget.
+    var compactReadinessProblem: String? {
+        if !hasAccessibility { return "Permissions" }
+        if !hasMicrophone { return "Mic access" }
+        if shortcutProblem != nil { return "Shortcuts" }
+        return nil
+    }
 
     /// Seconds since the first audio arrived.
     var elapsed: TimeInterval {
@@ -145,6 +179,17 @@ final class FreeFlowModel {
         case ("nothing", _): "Tap \(toggle) to dictate"
         case (_, "nothing"): "Hold \(hold) to dictate"
         default: "Hold \(hold) or tap \(toggle)"
+        }
+    }
+
+    /// The one shortcut a one-column widget can name without cutting it off.
+    var compactShortcutHint: String {
+        let hold = holdShortcut
+        let toggle = toggleShortcut
+        return switch (hold, toggle) {
+        case ("nothing", "nothing"): "Tap to start"
+        case ("nothing", _): "Tap \(toggle)"
+        case (_, _): "Hold \(hold)"
         }
     }
 
@@ -195,6 +240,12 @@ final class FreeFlowModel {
         if self.settings != settings { self.settings = settings }
     }
 
-    /// What the wings say when dictation failed.
-    var failureText: String { message ?? "Dictation failed" }
+    func apply(appleStatus: AppleModelStatus) {
+        if self.appleStatus != appleStatus { self.appleStatus = appleStatus }
+    }
+
+    /// What the widget says after a warning or failure.
+    var failureText: String {
+        message ?? (phase == .warning ? "Cleanup unavailable — used raw transcript" : "Dictation failed")
+    }
 }

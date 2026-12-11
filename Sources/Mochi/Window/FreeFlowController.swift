@@ -17,6 +17,7 @@ final class FreeFlowController {
     private let notch: NotchController
     private var settingsPanel: PillPanel?
     private var settingsSize = CGSize.zero
+    private var accessRefreshTask: Task<Void, Never>?
     private let placement = NotchPlacement()
 
     init(model: FreeFlowModel, notch: NotchController) {
@@ -24,7 +25,27 @@ final class FreeFlowController {
         self.notch = notch
         // Reads FreeFlow's saved settings; starts nothing.
         bridge = FreeFlowBridge()
+        bridge.setLocalTextProcessor { instructions, prompt in
+            try await AppleDictationCleaner.clean(instructions: instructions, prompt: prompt)
+        }
+        model.apply(appleStatus: AppleModel.status())
         bridge.onChange = { [weak self] snapshot in self?.apply(snapshot) }
+        bridge.onSettingsChange = { [weak self] settings in
+            guard let self else { return }
+            self.model.apply(settings: Self.settings(from: settings))
+        }
+        bridge.onTranscript = { [weak self] transcript in
+            guard let self else { return }
+            let destination = (transcript.destinationName ?? transcript.destinationBundleID).map {
+                SourceApp(bundleID: transcript.destinationBundleID, name: $0)
+            }
+            self.notch.model.clipboard.ingestTranscript(
+                transcript.text,
+                from: SourceApp(bundleID: Bundle.main.bundleIdentifier, name: "Mochi"),
+                at: Date(),
+                pastedInto: destination
+            )
+        }
         model.onToggle = { [weak self] in self?.toggle() }
         model.onFinish = { [weak self] in self?.bridge.finish() }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
@@ -32,6 +53,7 @@ final class FreeFlowController {
 
     /// After the notch is up: the shortcuts start if FreeFlow was set up.
     func install() {
+        model.apply(appleStatus: AppleModel.status())
         bridge.start()
         apply(bridge.snapshot)
     }
@@ -71,7 +93,7 @@ final class FreeFlowController {
         switch model.phase {
         case .initializing, .listening: "Stop Dictating"
         case .transcribing: "Cancel Dictating"
-        case .idle, .failed: model.isSetUp ? "Dictate…" : "Set Up FreeFlow…"
+        case .idle, .warning, .failed: model.isSetUp ? "Dictate…" : "Set Up FreeFlow…"
         }
     }
 
@@ -84,6 +106,7 @@ final class FreeFlowController {
             return
         }
         closeSettings()
+        model.apply(appleStatus: AppleModel.status())
         bridge.retryShortcuts()
         apply(bridge.snapshot)
         let panel = PillPanel()
@@ -92,6 +115,12 @@ final class FreeFlowController {
         let view = FreeFlowSettingsView(freeFlow: model, actions: FreeFlowSettingsActions(
             saveProvider: { [weak self] key, url, model in
                 self?.bridge.saveProvider(apiKey: key, baseURL: url, model: model) ?? nil
+            },
+            setCleanupProvider: { [weak self] provider in
+                self?.bridge.setCleanupProvider(Self.engineCleanupProvider(provider))
+            },
+            setContextCaptureEnabled: { [weak self] enabled in
+                self?.bridge.setContextCaptureEnabled(enabled)
             },
             setLanguage: { [weak self] code in
                 _ = self?.bridge.setLanguage(code)
@@ -102,6 +131,9 @@ final class FreeFlowController {
             },
             setVocabulary: { [weak self] words in
                 _ = self?.bridge.setVocabulary(words)
+            },
+            clearHistory: { [weak self] in
+                self?.bridge.clearHistory() ?? nil
             },
             requestAccessibility: { [weak self] in
                 _ = self?.bridge.requestAccessibility()
@@ -124,11 +156,27 @@ final class FreeFlowController {
         panel.orderFrontRegardless()
         panel.makeKey()
         settingsPanel = panel
+        startAccessRefresh()
     }
 
     func closeSettings() {
+        accessRefreshTask?.cancel()
+        accessRefreshTask = nil
         settingsPanel?.orderOut(nil)
         settingsPanel = nil
+    }
+
+    /// Permission grants made in System Settings should appear without
+    /// closing and reopening this panel. The task exists only while it is open.
+    private func startAccessRefresh() {
+        accessRefreshTask?.cancel()
+        accessRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.bridge.refreshAccess()
+            }
+        }
     }
 
     /// Displays came or went: the panel follows the notch's screen.
@@ -146,6 +194,7 @@ final class FreeFlowController {
         case .initializing: .initializing
         case .listening: .listening
         case .transcribing: .transcribing
+        case .warning: .warning
         case .failed: .failed
         }
         model.apply(
@@ -165,6 +214,8 @@ final class FreeFlowController {
     private static func settings(from source: FreeFlowSettings) -> DictationSettings {
         DictationSettings(
             hasAPIKey: source.hasAPIKey,
+            cleanupProvider: cleanupProvider(source.cleanupProvider),
+            contextCaptureEnabled: source.contextCaptureEnabled,
             baseURL: source.baseURL,
             transcriptionModel: source.transcriptionModel,
             language: source.language,
@@ -172,6 +223,20 @@ final class FreeFlowController {
             toggle: shortcut(source.toggle),
             vocabulary: source.vocabulary
         )
+    }
+
+    private static func cleanupProvider(_ source: FreeFlowCleanupProvider) -> DictationCleanupProvider {
+        switch source {
+        case .cloud: .cloud
+        case .appleIntelligence: .appleIntelligence
+        }
+    }
+
+    private static func engineCleanupProvider(_ source: DictationCleanupProvider) -> FreeFlowCleanupProvider {
+        switch source {
+        case .cloud: .cloud
+        case .appleIntelligence: .appleIntelligence
+        }
     }
 
     private static func shortcut(_ source: FreeFlowShortcut) -> DictationShortcut {

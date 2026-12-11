@@ -7,10 +7,13 @@ struct FreeFlowSettingsActions {
     /// replaces the saved one, nil keeps it, "" removes it. Returns a problem
     /// to show, or nil.
     var saveProvider: (_ apiKey: String?, _ baseURL: String, _ model: String) -> String? = { _, _, _ in nil }
+    var setCleanupProvider: (DictationCleanupProvider) -> Void = { _ in }
+    var setContextCaptureEnabled: (Bool) -> Void = { _ in }
     var setLanguage: (String) -> Void = { _ in }
     /// Sets the hold (or tap) shortcut. Returns a problem to show, or nil.
     var setShortcut: (DictationShortcut, _ hold: Bool) -> String? = { _, _ in nil }
     var setVocabulary: (String) -> Void = { _ in }
+    var clearHistory: () -> String? = { nil }
     var requestAccessibility: () -> Void = {}
     var requestMicrophone: () -> Void = {}
     var done: () -> Void = {}
@@ -24,6 +27,8 @@ struct FreeFlowSettingsView: View {
     var actions: FreeFlowSettingsActions
 
     @State private var keyDraft = ""
+    @State private var cleanupProvider: DictationCleanupProvider
+    @State private var contextCaptureEnabled: Bool
     @State private var baseURL: String
     @State private var model: String
     @State private var language: String
@@ -32,6 +37,8 @@ struct FreeFlowSettingsView: View {
     @State private var vocabulary: String
     @State private var problem: String?
     @State private var savedFlash = false
+    @State private var confirmingHistoryClear = false
+    @State private var historyProblem: String?
     @FocusState private var keyFocused: Bool
 
     private var accent: Accent { Theme.daylight(at: .now) }
@@ -40,6 +47,8 @@ struct FreeFlowSettingsView: View {
         self.freeFlow = freeFlow
         self.actions = actions
         let settings = freeFlow.settings
+        _cleanupProvider = State(initialValue: settings.cleanupProvider)
+        _contextCaptureEnabled = State(initialValue: settings.contextCaptureEnabled)
         _baseURL = State(initialValue: settings.baseURL)
         _model = State(initialValue: settings.transcriptionModel)
         _language = State(initialValue: settings.language)
@@ -60,13 +69,21 @@ struct FreeFlowSettingsView: View {
                     .foregroundStyle(Theme.base)
                     .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: true))
             }
-            accessCard
-            providerCard
-            shortcutCard
-            vocabularyCard
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    accessCard
+                    providerCard
+                    cleanupCard
+                    shortcutCard
+                    vocabularyCard
+                    historyCard
+                }
+                .padding(.bottom, 2)
+            }
+            .scrollIndicators(.automatic)
         }
         .padding(14)
-        .frame(width: 388)
+        .frame(width: 388, height: 620)
         .background {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Theme.base)
@@ -183,10 +200,78 @@ struct FreeFlowSettingsView: View {
                 .frame(width: 180)
                 .onChange(of: language) { _, code in actions.setLanguage(code) }
             }
-            Text("Audio of what you say goes to this provider to be transcribed. The key is stored by FreeFlow on this Mac.")
+            Text("Audio goes to this provider for transcription. The key is stored by FreeFlow on this Mac. Cleanup and context choices are separate below.")
                 .font(Theme.caption)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Cleanup & context
+
+    private var cleanupCard: some View {
+        section("Cleanup & context") {
+            HStack(spacing: 6) {
+                ForEach(cleanupChoices, id: \.self) { choice in
+                    let selected = cleanupProvider == choice
+                    Button(choice.title) {
+                        cleanupProvider = choice
+                        actions.setCleanupProvider(choice)
+                    }
+                    .buttonText()
+                    .foregroundStyle(selected ? Theme.base : Theme.textSecondary)
+                    .buttonStyle(SurfaceButtonStyle(accent: accent, prominent: selected))
+                }
+            }
+            Text(cleanupExplanation)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if freeFlow.appleStatus.isOffered || cleanupProvider == .appleIntelligence {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Circle()
+                        .fill(freeFlow.appleStatus == .ready ? Theme.charging : Theme.warning)
+                        .frame(width: 6, height: 6)
+                    Text(freeFlow.appleStatus.explanation)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Toggle("Use app context for cleanup", isOn: $contextCaptureEnabled)
+                .font(Theme.body)
+                .foregroundStyle(Theme.textSecondary)
+                .onChange(of: contextCaptureEnabled) { _, enabled in
+                    actions.setContextCaptureEnabled(enabled)
+                }
+            if contextCaptureEnabled {
+                Text(contextExplanation)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var cleanupChoices: [DictationCleanupProvider] {
+        freeFlow.appleStatus.isOffered || cleanupProvider == .appleIntelligence ? DictationCleanupProvider.allCases : [.cloud]
+    }
+
+    private var cleanupExplanation: String {
+        switch cleanupProvider {
+        case .cloud:
+            "Your transcription provider also cleans the text. If cleanup fails, Mochi uses the raw transcript instead of silently changing providers."
+        case .appleIntelligence:
+            "Apple Intelligence cleans the text on this Mac and never falls back to the cloud. Audio still goes to the transcription provider above."
+        }
+    }
+
+    private var contextExplanation: String {
+        switch cleanupProvider {
+        case .cloud:
+            "Cloud context can include the app and window name, selected text, and a screenshot. macOS may ask for Screen Recording access."
+        case .appleIntelligence:
+            "Only the app and window name and selected text are used, on this Mac. No screenshot is captured."
         }
     }
 
@@ -213,17 +298,18 @@ struct FreeFlowSettingsView: View {
     private func saveKey() { save(keyDraft) }
 
     /// Saves the provider with the key typed (or the one already saved).
-    private func save(_ typed: String?) {
+    @discardableResult
+    private func save(_ typed: String?) -> Bool {
         let url = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let issue = actions.saveProvider(typed?.trimmingCharacters(in: .whitespacesAndNewlines), url, name)
         problem = issue
-        if issue == nil {
-            keyDraft = ""
-            baseURL = url.isEmpty ? "" : url
-            model = name.isEmpty ? DictationSettings.defaultModel : name
-            flashSaved()
-        }
+        guard issue == nil else { return false }
+        keyDraft = ""
+        baseURL = url.isEmpty ? DictationSettings.defaultBaseURL : url
+        model = name.isEmpty ? DictationSettings.defaultModel : name
+        flashSaved()
+        return true
     }
 
     /// The URL and model were edited but no key typed: keep the saved key.
@@ -277,7 +363,9 @@ struct FreeFlowSettingsView: View {
             .labelsHidden()
             .frame(maxWidth: 150)
             .onChange(of: selection.wrappedValue) { _, choice in
-                problem = actions.setShortcut(choice, hold)
+                let issue = actions.setShortcut(choice, hold)
+                problem = issue
+                if issue != nil { selection.wrappedValue = current }
             }
         }
     }
@@ -327,9 +415,45 @@ struct FreeFlowSettingsView: View {
         }
     }
 
+    // MARK: Local history
+
+    private var historyCard: some View {
+        section("Local history") {
+            HStack(alignment: .center, spacing: 8) {
+                Text("FreeFlow keeps the latest 20 transcripts and their audio on this Mac.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Clear…") { confirmingHistoryClear = true }
+                    .buttonText()
+                    .buttonStyle(SurfaceButtonStyle(accent: accent))
+            }
+            if let historyProblem {
+                Text(historyProblem)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .confirmationDialog(
+            "Delete all saved dictations and their audio?",
+            isPresented: $confirmingHistoryClear,
+            titleVisibility: .visible
+        ) {
+            Button("Delete History", role: .destructive) {
+                historyProblem = actions.clearHistory()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
     // MARK: Done
 
     private func done() {
+        // Return is not required to commit a text field: Done saves every
+        // pending provider edit as well as vocabulary, and stays open on error.
+        guard save(freeFlow.hasAPIKey ? nil : keyDraft) else { return }
         let words = vocabulary.trimmingCharacters(in: .whitespacesAndNewlines)
         if words != freeFlow.settings.vocabulary.trimmingCharacters(in: .whitespacesAndNewlines) {
             actions.setVocabulary(vocabulary)

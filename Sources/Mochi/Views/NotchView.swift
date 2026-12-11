@@ -580,7 +580,7 @@ struct CollapsedView: View {
         case .dictation:
             switch model.freeFlow.phase {
             case .transcribing:
-                Text("Typing")
+                Text("Working")
                     .font(Theme.wingCaption)
                     .foregroundStyle(Theme.textSecondary)
             case .initializing:
