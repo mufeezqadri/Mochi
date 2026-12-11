@@ -14,8 +14,11 @@ struct FreeFlowSettingsActions {
     var setShortcut: (DictationShortcut, _ hold: Bool) -> String? = { _, _ in nil }
     var setVocabulary: (String) -> Void = { _ in }
     var clearHistory: () -> String? = { nil }
+    var deleteHistoryEntry: (UUID) -> Void = { _ in }
     var requestAccessibility: () -> Void = {}
     var requestMicrophone: () -> Void = {}
+    /// Re-reads permissions and shortcut state (e.g. after System Settings).
+    var refreshAccess: () -> Void = {}
     var done: () -> Void = {}
 }
 
@@ -25,6 +28,10 @@ struct FreeFlowSettingsActions {
 struct FreeFlowSettingsView: View {
     let freeFlow: FreeFlowModel
     var actions: FreeFlowSettingsActions
+    /// The active theme, injected by the caller so the panel matches the rest
+    /// of Mochi (including Match Album Art). Daylight is only the preview
+    /// fallback.
+    var accent: Accent = Theme.daylight(at: .now)
 
     @State private var keyDraft = ""
     @State private var cleanupProvider: DictationCleanupProvider
@@ -39,13 +46,14 @@ struct FreeFlowSettingsView: View {
     @State private var savedFlash = false
     @State private var confirmingHistoryClear = false
     @State private var historyProblem: String?
+    @State private var micTest = MicLevelTester()
     @FocusState private var keyFocused: Bool
 
-    private var accent: Accent { Theme.daylight(at: .now) }
-
-    init(freeFlow: FreeFlowModel, actions: FreeFlowSettingsActions) {
+    init(freeFlow: FreeFlowModel, actions: FreeFlowSettingsActions,
+         accent: Accent = Theme.daylight(at: .now)) {
         self.freeFlow = freeFlow
         self.actions = actions
+        self.accent = accent
         let settings = freeFlow.settings
         _cleanupProvider = State(initialValue: settings.cleanupProvider)
         _contextCaptureEnabled = State(initialValue: settings.contextCaptureEnabled)
@@ -72,6 +80,7 @@ struct FreeFlowSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     accessCard
+                    setupCard
                     providerCard
                     cleanupCard
                     shortcutCard
@@ -93,6 +102,7 @@ struct FreeFlowSettingsView: View {
         }
         .foregroundStyle(Theme.text)
         .environment(\.colorScheme, .dark)
+        .onDisappear { micTest.stop() }
     }
 
     // MARK: Access
@@ -112,7 +122,14 @@ struct FreeFlowSettingsView: View {
                     .font(Theme.caption)
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Shortcut problem: \(issue)")
             }
+            Button("Refresh status") {
+                actions.refreshAccess()
+            }
+            .buttonText()
+            .buttonStyle(SurfaceButtonStyle(accent: accent))
+            .accessibilityHint("Re-checks Accessibility and Microphone after changing them in System Settings")
         }
     }
 
@@ -137,6 +154,68 @@ struct FreeFlowSettingsView: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(granted ? "allowed" : "not allowed")")
+        .accessibilityValue(granted ? "Allowed" : why)
+        .accessibilityHint(granted ? "" : "Use the Allow button, or grant access in System Settings and refresh")
+    }
+
+    // MARK: Test setup
+
+    private var setupCard: some View {
+        section("Test setup") {
+            HStack(spacing: 8) {
+                DictationBars(level: micTest.level, tint: Theme.record, height: 12)
+                    .frame(width: 34, alignment: .leading)
+                Text(micTest.isTesting ? "Hearing you" : "Microphone input")
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 8)
+                if !freeFlow.hasMicrophone {
+                    Button("Allow") { actions.requestMicrophone() }
+                        .buttonText()
+                        .buttonStyle(SurfaceButtonStyle(accent: accent))
+                        .accessibilityHint("Asks macOS for microphone access")
+                } else {
+                    Button(micTest.isTesting ? "Stop" : "Test") {
+                        micTest.isTesting ? micTest.stop() : micTest.start()
+                    }
+                    .buttonText()
+                    .buttonStyle(SurfaceButtonStyle(accent: accent))
+                    .accessibilityLabel(micTest.isTesting ? "Stop microphone test" : "Test microphone")
+                }
+            }
+            if let problem = micTest.problem {
+                Text(problem)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Microphone test failed: \(problem)")
+            }
+            setupRow("Provider", ok: freeFlow.hasAPIKey,
+                     detail: freeFlow.hasAPIKey ? "Key saved" : "Add a provider key below")
+            setupRow("Accessibility", ok: freeFlow.hasAccessibility,
+                     detail: freeFlow.hasAccessibility ? "Allowed" : "Needed to type and see Fn")
+            setupRow("Shortcuts", ok: freeFlow.shortcutProblem == nil,
+                     detail: freeFlow.shortcutProblem ?? "Ready")
+        }
+    }
+
+    private func setupRow(_ title: String, ok: Bool, detail: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(ok ? Theme.charging : Theme.warning)
+            Text(title)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 8)
+            Text(detail)
+                .font(Theme.caption)
+                .foregroundStyle(ok ? Theme.textTertiary : Theme.warning)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(ok ? "ready" : detail)")
     }
 
     // MARK: Provider
@@ -162,6 +241,8 @@ struct FreeFlowSettingsView: View {
                         .textFieldStyle(.plain)
                         .font(Theme.body)
                         .focused($keyFocused)
+                        .accessibilityLabel("API key")
+                        .accessibilityHint("Stored locally by FreeFlow; the value is never read aloud")
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.raised))
@@ -198,6 +279,8 @@ struct FreeFlowSettingsView: View {
                 }
                 .labelsHidden()
                 .frame(width: 180)
+                .accessibilityLabel("Spoken language")
+                .accessibilityHint("Choose the language you dictate in, or detect it automatically")
                 .onChange(of: language) { _, code in actions.setLanguage(code) }
             }
             Text("Audio goes to this provider for transcription. The key is stored by FreeFlow on this Mac. Cleanup and context choices are separate below.")
@@ -284,6 +367,7 @@ struct FreeFlowSettingsView: View {
             TextField(placeholder, text: text)
                 .textFieldStyle(.plain)
                 .font(Theme.mono)
+                .accessibilityLabel(title)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.raised))
@@ -362,6 +446,9 @@ struct FreeFlowSettingsView: View {
             }
             .labelsHidden()
             .frame(maxWidth: 150)
+            .accessibilityLabel("\(title) shortcut")
+            .accessibilityValue(selection.wrappedValue.title)
+            .accessibilityHint("Choose the key to \(hold ? "hold down" : "tap") to dictate")
             .onChange(of: selection.wrappedValue) { _, choice in
                 let issue = actions.setShortcut(choice, hold)
                 problem = issue
@@ -383,6 +470,8 @@ struct FreeFlowSettingsView: View {
                 .foregroundStyle(Theme.text)
                 .scrollContentBackground(.hidden)
                 .frame(height: 64)
+                .accessibilityLabel("Words to keep")
+                .accessibilityHint("Names, jargon and project words, one per line")
                 .padding(.horizontal, 6)
                 .overlay(alignment: .topLeading) {
                     if vocabulary.isEmpty {
@@ -429,6 +518,20 @@ struct FreeFlowSettingsView: View {
                     .buttonText()
                     .buttonStyle(SurfaceButtonStyle(accent: accent))
             }
+            if freeFlow.history.isEmpty {
+                Text("No dictations yet.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+            } else {
+                ForEach(freeFlow.history.prefix(5)) { entry in
+                    historyRow(entry)
+                }
+                if freeFlow.history.count > 5 {
+                    Text("\(freeFlow.history.count - 5) more saved locally.")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
             if let historyProblem {
                 Text(historyProblem)
                     .font(Theme.caption)
@@ -446,6 +549,43 @@ struct FreeFlowSettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private func historyRow(_ entry: DictationHistoryEntry) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.text)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                Text("\(entry.isEdit ? "Edit" : "Dictation") · \(entry.app ?? "Mochi") · \(entry.date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.text, forType: .string)
+            } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.textSecondary)
+            .help("Copy transcript")
+            .accessibilityLabel("Copy transcript")
+            Button {
+                actions.deleteHistoryEntry(entry.id)
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.textSecondary)
+            .help("Delete transcript and its audio")
+            .accessibilityLabel("Delete this transcript and its audio")
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: Done

@@ -17,7 +17,7 @@ final class FreeFlowController {
     private let notch: NotchController
     private var settingsPanel: PillPanel?
     private var settingsSize = CGSize.zero
-    private var accessRefreshTask: Task<Void, Never>?
+    private var activationObserver: NSObjectProtocol?
     private let placement = NotchPlacement()
 
     init(model: FreeFlowModel, notch: NotchController) {
@@ -49,13 +49,24 @@ final class FreeFlowController {
         model.onToggle = { [weak self] in self?.toggle() }
         model.onFinish = { [weak self] in self?.bridge.finish() }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
+        // Returning from System Settings activates Mochi; re-read the
+        // permissions then, instead of polling while the panel is open.
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAccessIfOpen() }
+        }
     }
+
+    // The controller lives for the app's lifetime; the activation observer
+    // only holds a weak reference and needs no teardown.
 
     /// After the notch is up: the shortcuts start if FreeFlow was set up.
     func install() {
         model.apply(appleStatus: AppleModel.status())
         bridge.start()
         apply(bridge.snapshot)
+        refreshHistory()
     }
 
     // MARK: Entry points
@@ -109,6 +120,7 @@ final class FreeFlowController {
         model.apply(appleStatus: AppleModel.status())
         bridge.retryShortcuts()
         apply(bridge.snapshot)
+        refreshHistory()
         let panel = PillPanel()
         panel.onCancel = { [weak self] in _ = self?.closeSettings() }
         let notch = self.notch
@@ -133,7 +145,15 @@ final class FreeFlowController {
                 _ = self?.bridge.setVocabulary(words)
             },
             clearHistory: { [weak self] in
-                self?.bridge.clearHistory() ?? nil
+                guard let self else { return nil }
+                let problem = self.bridge.clearHistory()
+                self.refreshHistory()
+                return problem
+            },
+            deleteHistoryEntry: { [weak self] id in
+                guard let self else { return }
+                self.bridge.deleteHistoryEntry(id: id)
+                self.refreshHistory()
             },
             requestAccessibility: { [weak self] in
                 _ = self?.bridge.requestAccessibility()
@@ -144,10 +164,11 @@ final class FreeFlowController {
                     self.apply(self.bridge.snapshot)
                 }
             },
+            refreshAccess: { [weak self] in self?.refreshAccessIfOpen() },
             done: { [weak self] in
                 _ = self?.closeSettings()
             }
-        ))
+        ), accent: notch.model.accent)
         .padding(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
         let size = NSHostingView(rootView: view).fittingSize
         settingsSize = size
@@ -156,27 +177,28 @@ final class FreeFlowController {
         panel.orderFrontRegardless()
         panel.makeKey()
         settingsPanel = panel
-        startAccessRefresh()
     }
 
     func closeSettings() {
-        accessRefreshTask?.cancel()
-        accessRefreshTask = nil
         settingsPanel?.orderOut(nil)
         settingsPanel = nil
     }
 
-    /// Permission grants made in System Settings should appear without
-    /// closing and reopening this panel. The task exists only while it is open.
-    private func startAccessRefresh() {
-        accessRefreshTask?.cancel()
-        accessRefreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard let self, !Task.isCancelled else { return }
-                self.bridge.refreshAccess()
-            }
-        }
+    /// Reads permissions and shortcut state again while the panel is open.
+    private func refreshAccessIfOpen() {
+        guard settingsPanel?.isVisible == true else { return }
+        bridge.refreshAccess()
+        apply(bridge.snapshot)
+        refreshHistory()
+    }
+
+    private func refreshHistory() {
+        model.apply(history: bridge.history.map {
+            DictationHistoryEntry(
+                id: $0.id, date: $0.date, text: $0.text,
+                app: $0.app, isEdit: $0.isEdit
+            )
+        })
     }
 
     /// Displays came or went: the panel follows the notch's screen.

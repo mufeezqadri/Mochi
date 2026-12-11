@@ -578,17 +578,25 @@ struct CollapsedView: View {
         case .meeting(let title, let minutes, _, _):
             MeetingPeekText(title: title, minutes: minutes, accent: model.accent)
         case .dictation:
-            switch model.freeFlow.phase {
-            case .transcribing:
-                Text("Working")
+            if model.freeFlow.isCommandMode {
+                Text(model.freeFlow.phase == .transcribing ? "Editing" : "Edit")
                     .font(Theme.wingCaption)
                     .foregroundStyle(Theme.textSecondary)
-            case .initializing:
-                Text("Start")
-                    .font(Theme.wingCaption)
-                    .foregroundStyle(Theme.textSecondary)
-            default:
-                DictationTimeText(freeFlow: model.freeFlow)
+                    .lineLimit(1)
+                    .accessibilityLabel("Editing the selected text")
+            } else {
+                switch model.freeFlow.phase {
+                case .transcribing:
+                    Text("Working")
+                        .font(Theme.wingCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                case .initializing:
+                    Text("Start")
+                        .font(Theme.wingCaption)
+                        .foregroundStyle(Theme.textSecondary)
+                default:
+                    DictationTimeText(freeFlow: model.freeFlow)
+                }
             }
         case .dictationFailed(let text):
             MarqueeText(text: text, font: Theme.label, color: Theme.text, speed: 30, gap: 24, isActive: true)

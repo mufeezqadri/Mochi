@@ -56,6 +56,16 @@ enum DictationCleanupProvider: String, CaseIterable, Hashable {
     }
 }
 
+/// One recent dictation, for the local history list. Audio stays with the
+/// engine; Mochi only shows the text and where it went.
+struct DictationHistoryEntry: Identifiable, Equatable {
+    let id: UUID
+    var date: Date
+    var text: String
+    var app: String?
+    var isEdit: Bool
+}
+
 /// The basics of FreeFlow's settings, for the settings panel. The API key
 /// itself stays with FreeFlow; Mochi only learns whether one is saved.
 struct DictationSettings: Equatable {
@@ -136,6 +146,8 @@ final class FreeFlowModel {
     private(set) var holdShortcut = "Fn"
     private(set) var toggleShortcut = "⌘ Fn"
     private(set) var settings = DictationSettings()
+    /// Recent dictations, newest first, read when Settings opens.
+    private(set) var history: [DictationHistoryEntry] = []
     /// Refreshed when settings opens, so the panel can explain Apple status.
     private(set) var appleStatus: AppleModelStatus = .unsupported
 
@@ -242,6 +254,10 @@ final class FreeFlowModel {
 
     func apply(appleStatus: AppleModelStatus) {
         if self.appleStatus != appleStatus { self.appleStatus = appleStatus }
+    }
+
+    func apply(history: [DictationHistoryEntry]) {
+        if self.history != history { self.history = history }
     }
 
     /// What the widget says after a warning or failure.

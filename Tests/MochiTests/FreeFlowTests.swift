@@ -14,11 +14,12 @@ final class FreeFlowTests {
         microphone: Bool = true,
         shortcutProblem: String? = nil,
         hold: String = "Fn",
-        toggle: String = "⌘ Fn"
+        toggle: String = "⌘ Fn",
+        commandMode: Bool = false
     ) {
         model.apply(
             phase: phase, level: 0, startedAt: nil, isToggle: false,
-            isCommandMode: false, message: message, isSetUp: isSetUp,
+            isCommandMode: commandMode, message: message, isSetUp: isSetUp,
             hasAPIKey: isSetUp, hasAccessibility: accessibility,
             hasMicrophone: microphone, shortcutProblem: shortcutProblem,
             holdShortcut: hold, toggleShortcut: toggle
@@ -77,6 +78,21 @@ final class FreeFlowTests {
         #expect(model.settings.cleanupProvider == .appleIntelligence)
         #expect(model.settings.contextCaptureEnabled)
         #expect(model.appleStatus == .ready)
+    }
+
+    @Test("Command mode and local history are visible to the UI")
+    func commandModeAndHistory() {
+        let model = FreeFlowModel()
+        apply(model, phase: .listening, commandMode: true)
+        #expect(model.isCommandMode)
+        #expect(model.isActive)
+
+        let entry = DictationHistoryEntry(
+            id: UUID(), date: Date(), text: "Make this shorter.",
+            app: "Notes", isEdit: true
+        )
+        model.apply(history: [entry])
+        #expect(model.history == [entry])
     }
 
     @Test("First-party transcripts include their destination and dedupe")

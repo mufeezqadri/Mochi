@@ -26,6 +26,16 @@ public enum FreeFlowPhase: String, Sendable, Equatable {
     case failed
 }
 
+/// One recent dictation, for Mochi's local history view. The text stays on
+/// this Mac; the engine keeps the audio.
+public struct FreeFlowHistoryEntry: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let date: Date
+    public let text: String
+    public let app: String?
+    public let isEdit: Bool
+}
+
 /// A dictation shortcut as Mochi offers it. FreeFlow also allows arbitrary
 /// custom key combinations; those arrive as `.custom` and keep their binding.
 public enum FreeFlowShortcut: Sendable, Equatable, Identifiable {
@@ -398,6 +408,25 @@ public final class FreeFlowBridge {
         state.clearPipelineHistory()
         refresh()
         return state.errorMessage
+    }
+
+    /// The latest dictations, newest first (the engine keeps 20).
+    public var history: [FreeFlowHistoryEntry] {
+        state.pipelineHistory.map { item in
+            FreeFlowHistoryEntry(
+                id: item.id,
+                date: item.timestamp,
+                text: item.postProcessedTranscript.isEmpty ? item.rawTranscript : item.postProcessedTranscript,
+                app: item.contextAppName,
+                isEdit: item.intent != .dictation
+            )
+        }
+    }
+
+    /// Deletes one history entry and its local audio recording.
+    public func deleteHistoryEntry(id: UUID) {
+        state.deleteHistoryEntry(id: id)
+        refresh()
     }
 
     private func completeSetup() {
