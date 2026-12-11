@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let batteryMenu = NSMenu(title: "Battery in Header")
     private let weatherMenu = NSMenu(title: "Weather")
     private let themeMenu = NSMenu(title: "Theme")
+    private let diagnosticsMenu = NSMenu(title: "Diagnostics")
 
     // The AI pill.
     private let pillSettings = PillSettings()
@@ -198,6 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         weatherItem.submenu = weatherMenu
         menu.addItem(weatherItem)
 
+        let diagnosticsItem = NSMenuItem(title: "Diagnostics", action: nil, keyEquivalent: "")
+        diagnosticsMenu.delegate = self
+        diagnosticsItem.submenu = diagnosticsMenu
+        menu.addItem(diagnosticsItem)
+
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -229,6 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildWeatherMenu()
         } else if menu === themeMenu {
             rebuildThemeMenu()
+        } else if menu === diagnosticsMenu {
+            rebuildDiagnosticsMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -557,6 +565,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleMatchAlbumArt() {
         Theme.Motion.animate(Theme.Motion.drift) { controller.model.themeFollowsArtwork.toggle() }
+    }
+
+    // MARK: Diagnostics
+
+    private func rebuildDiagnosticsMenu() {
+        diagnosticsMenu.removeAllItems()
+        let nowPlaying = controller.model.nowPlaying
+        let backend = NSMenuItem(
+            title: nowPlaying.isUniversal ? "Now Playing: MediaRemote adapter" : "Now Playing: AppleScript fallback",
+            action: nil, keyEquivalent: ""
+        )
+        backend.isEnabled = false
+        diagnosticsMenu.addItem(backend)
+
+        let detail = NSMenuItem(title: nowPlaying.backendDiagnostic, action: nil, keyEquivalent: "")
+        detail.isEnabled = false
+        detail.toolTip = "Reports and troubleshooting use this line."
+        diagnosticsMenu.addItem(detail)
     }
 
     // MARK: Header battery
