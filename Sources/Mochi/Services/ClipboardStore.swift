@@ -55,6 +55,12 @@ final class ClipboardStore {
 
     static let maxItems = 50
     private static let defaultsKey = "clipboard.history.v1"
+    /// Bundle IDs whose copies are never recorded (`selection` stays put).
+    static let excludedDefaultsKey = "clipboard.excluded.bundleIDs"
+
+    /// Apps the user asked Mochi to ignore (lowercased bundle IDs). Built-in
+    /// pasteboard markers and 1Password are always skipped as well.
+    private(set) var excludedBundleIDs: [String]
 
     /// Poll rates: fast while a dictation app is running (they restore the
     /// previous clipboard as soon as ~250ms after pasting), relaxed otherwise.
@@ -114,6 +120,7 @@ final class ClipboardStore {
         self.runningSpeechApps = runningSpeechApps
         self.frontmostApp = frontmostApp
         self.now = now
+        self.excludedBundleIDs = Self.normalizedIDs(defaults.stringArray(forKey: Self.excludedDefaultsKey) ?? [])
         self.lastChange = pasteboard.changeCount
         // Remember what was on the pasteboard before launch (without capturing
         // it), so a dictation app restoring it after the first transcript is
@@ -135,6 +142,33 @@ final class ClipboardStore {
     var sources: [SourceApp] {
         var seen = Set<String>()
         return items.compactMap(\.source).filter { seen.insert($0.key).inserted }
+    }
+
+    // MARK: Exclusions
+
+    /// Whether copies from `bundleID` are skipped.
+    func isExcluded(_ bundleID: String?) -> Bool {
+        guard let id = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !id.isEmpty else { return false }
+        return excludedBundleIDs.contains(id)
+    }
+
+    /// Replaces the ignored apps. Duplicates, blanks and the built-in
+    /// markers are dropped; the list is persisted and applies to the next
+    /// copy (already-recorded clips stay).
+    func setExcludedBundleIDs(_ ids: [String]) {
+        let normalized = Self.normalizedIDs(ids)
+        guard normalized != excludedBundleIDs else { return }
+        excludedBundleIDs = normalized
+        defaults.set(normalized, forKey: Self.excludedDefaultsKey)
+    }
+
+    nonisolated static func normalizedIDs(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && !secretMarkers.contains($0) && seen.insert($0).inserted }
+            .sorted()
     }
 
     // MARK: Polling
@@ -265,6 +299,8 @@ final class ClipboardStore {
             frontmost: frontmostApp(), changeJump: jump,
             nameForBundleID: SpeechAppMonitor.displayName(forBundleID:)
         )
+        // A user-ignored app: nothing it copies reaches the history.
+        guard !isExcluded(who.source?.bundleID) else { return }
         var new: Item?
         let now = now()
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],

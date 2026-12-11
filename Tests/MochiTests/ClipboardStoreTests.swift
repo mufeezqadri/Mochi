@@ -83,6 +83,33 @@ final class ClipboardStoreTests {
         #expect(store.items.map(\.text) == ["fine"])
     }
 
+    private func copyExternally(_ string: String, from bundleID: String) {
+        let marker = NSPasteboard.PasteboardType(ClipboardStore.sourceMarker)
+        pasteboard.declareTypes([.string, marker], owner: nil)
+        pasteboard.setString(string, forType: .string)
+        pasteboard.setString(bundleID, forType: marker)
+    }
+
+    @Test("Copies from ignored bundle IDs are skipped and the list persists")
+    func excludedBundleIDs() {
+        store.setExcludedBundleIDs([" com.example.Secret ", "com.example.secret", "", "com.agilebits.onepassword"])
+        #expect(store.excludedBundleIDs == ["com.example.secret"])
+
+        copyExternally("password: hunter2", from: "com.example.secret")
+        store.poll()
+        #expect(store.items.isEmpty)
+
+        copyExternally("ordinary", from: "com.apple.Safari")
+        store.poll()
+        #expect(store.items.map(\.text) == ["ordinary"])
+
+        let reopened = ClipboardStore(pasteboard: pasteboard, defaults: scratch.defaults)
+        #expect(reopened.excludedBundleIDs == ["com.example.secret"])
+        reopened.setExcludedBundleIDs([])
+        #expect(reopened.excludedBundleIDs.isEmpty)
+        #expect(scratch.defaults.stringArray(forKey: ClipboardStore.excludedDefaultsKey) == [])
+    }
+
     @Test("Dedupe moves a repeat to the top and keeps its pin")
     func dedupe() {
         for s in ["a", "b", "c"] {

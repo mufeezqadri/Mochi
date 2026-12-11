@@ -134,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shortcutItem = NSMenuItem(title: "Notch Shortcut…", action: #selector(changeNotchShortcut), keyEquivalent: "")
         shortcutItem.target = self
         menu.addItem(shortcutItem)
+        let privacyItem = NSMenuItem(title: "Clipboard Privacy…", action: #selector(editClipboardPrivacy), keyEquivalent: "")
+        privacyItem.target = self
+        menu.addItem(privacyItem)
         let tourItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showWelcomeTour), keyEquivalent: "")
         tourItem.target = self
         menu.addItem(tourItem)
@@ -740,6 +743,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showWelcomeTour() {
         onboarding.show()
+    }
+
+    // MARK: Clipboard privacy
+
+    @objc private func editClipboardPrivacy() {
+        let store = controller.model.clipboard
+        let current = store.excludedBundleIDs.isEmpty ? "None yet." : store.excludedBundleIDs.joined(separator: ", ")
+        let alert = NSAlert()
+        alert.messageText = "Clipboard Privacy"
+        alert.informativeText = """
+        Mochi already skips concealed and transient copies and 1Password. Add other apps by bundle identifier, separated by commas; their copies are never recorded.
+
+        Ignored now: \(current)
+        """
+        let field = NSTextField(string: store.excludedBundleIDs.joined(separator: ", "))
+        field.placeholderString = "com.example.passwordmanager"
+        field.frame = NSRect(x: 0, y: 0, width: 340, height: 24)
+        field.setAccessibilityLabel("Ignored bundle identifiers")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            let ids = field.stringValue
+                .split(whereSeparator: { $0 == "," || $0 == "\n" })
+                .map(String.init)
+            store.setExcludedBundleIDs(ids)
+        }
     }
 
     // MARK: Settings transfer
