@@ -215,6 +215,7 @@ Before opening a pull request:
 ### Documentation Expectations
 
 - New widgets: follow [docs/adding-a-widget.md](docs/adding-a-widget.md).
+- New user-facing strings: wrap them in `String(localized:bundle:)` and add them to the String Catalog — see [docs/localization.md](docs/localization.md).
 - Document any new environment variables, permissions, shortcuts, or `Makefile` targets in `README.md`.
 - Add concise `///` doc comments to new public/internal types and non-obvious helpers.
 
