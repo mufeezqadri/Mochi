@@ -12,6 +12,8 @@ final class HotKey {
     /// Virtual key code (`kVK_*`) and Carbon modifier mask (`cmdKey | optionKey`…).
     private(set) var keyCode: UInt32
     private(set) var modifiers: UInt32
+    /// The key's printed name, for a menu equivalent ("N", "Space").
+    private(set) var keyName: String
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
 
@@ -24,12 +26,13 @@ final class HotKey {
 
     /// ⌥⌘N
     static func toggleNotch() -> HotKey {
-        HotKey(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey | optionKey))
+        HotKey(keyCode: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey | optionKey), keyName: "N")
     }
 
-    init(keyCode: UInt32, modifiers: UInt32) {
+    init(keyCode: UInt32, modifiers: UInt32, keyName: String = "") {
         self.keyCode = keyCode
         self.modifiers = modifiers
+        self.keyName = keyName
         self.id = Self.nextID
         Self.nextID += 1
     }
@@ -51,13 +54,14 @@ final class HotKey {
     /// Moves the shortcut to another key and registers it. Returns false
     /// (and goes back to the old key) if the new one is taken.
     @discardableResult
-    func change(keyCode: UInt32, modifiers: UInt32) -> Bool {
-        let old = (self.keyCode, self.modifiers)
+    func change(keyCode: UInt32, modifiers: UInt32, keyName: String? = nil) -> Bool {
+        let old = (self.keyCode, self.modifiers, self.keyName)
         unregister()
         self.keyCode = keyCode
         self.modifiers = modifiers
+        if let keyName { self.keyName = keyName }
         if register() { return true }
-        (self.keyCode, self.modifiers) = old
+        (self.keyCode, self.modifiers, self.keyName) = old
         register()
         return false
     }
@@ -69,7 +73,7 @@ final class HotKey {
     }
 
     /// Menu-friendly rendering of the shortcut, for `NSMenuItem`.
-    var keyEquivalent: String { keyCode == UInt32(kVK_ANSI_N) ? "n" : "" }
+    var keyEquivalent: String { keyName.lowercased() }
     var keyEquivalentModifierMask: NSEvent.ModifierFlags { Self.modifierFlags(modifiers) }
 
     /// AppKit modifier flags for a Carbon modifier mask.

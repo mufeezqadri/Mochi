@@ -1,12 +1,20 @@
 import AppKit
 import CoreGraphics
 import ServiceManagement
+import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = NotchController()
-    private let hotKey = HotKey.toggleNotch()
+    private let notchSettings = NotchSettings()
+    private lazy var hotKey = HotKey(
+        keyCode: notchSettings.shortcut.keyCode,
+        modifiers: notchSettings.shortcut.modifiers,
+        keyName: notchSettings.shortcut.keyName
+    )
+    private var notchShortcutPanel: PillPanel?
     private var statusItem: NSStatusItem?
+    private let openItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
@@ -111,7 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        let toggleItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: hotKey.keyEquivalent)
+        let toggleItem = openItem
+        toggleItem.keyEquivalent = hotKey.keyEquivalent
         toggleItem.keyEquivalentModifierMask = hotKey.keyEquivalentModifierMask
         toggleItem.target = self
         menu.addItem(toggleItem)
@@ -120,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
+        let shortcutItem = NSMenuItem(title: "Notch Shortcut…", action: #selector(changeNotchShortcut), keyEquivalent: "")
+        shortcutItem.target = self
+        menu.addItem(shortcutItem)
         let tourItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showWelcomeTour), keyEquivalent: "")
         tourItem.target = self
         menu.addItem(tourItem)
@@ -706,6 +718,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePanel() {
         controller.toggle()
+    }
+
+    // MARK: Notch shortcut
+
+    @objc private func changeNotchShortcut() {
+        if let panel = notchShortcutPanel {
+            panel.makeKey()
+            return
+        }
+        let panel = PillPanel()
+        panel.onCancel = { [weak self] in self?.closeNotchShortcutPanel() }
+        let view = NotchShortcutView(
+            shortcut: notchSettings.shortcut,
+            accent: controller.model.accent,
+            apply: { [weak self] candidate in
+                self?.applyNotchShortcut(candidate) ?? "Mochi isn't available."
+            },
+            onRecording: { [weak self] recording in
+                guard let self else { return }
+                if recording { self.hotKey.unregister() } else { self.hotKey.register() }
+            },
+            done: { [weak self] in self?.closeNotchShortcutPanel() }
+        )
+        let size = NSHostingView(rootView: view).fittingSize
+        panel.contentView = NotchHostingView(rootView: view)
+        if let screen = controller.currentScreen {
+            let geometry = NotchGeometry(screen: screen)
+            let top = screen.frame.maxY - geometry.topInset - geometry.notchSize.height - 10
+            let frame = CGRect(x: screen.frame.midX - size.width / 2, y: top - size.height,
+                               width: size.width, height: size.height)
+            panel.setFrame(frame.integral, display: true)
+        }
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        notchShortcutPanel = panel
+    }
+
+    private func closeNotchShortcutPanel() {
+        notchShortcutPanel?.orderOut(nil)
+        notchShortcutPanel = nil
+    }
+
+    private func applyNotchShortcut(_ candidate: Shortcut) -> String? {
+        let others = [pillSettings.shortcut, pillSettings.clipboardShortcut]
+        if let problem = notchSettings.problem(for: candidate, otherShortcuts: others) {
+            return problem
+        }
+        guard hotKey.change(keyCode: candidate.keyCode, modifiers: candidate.modifiers,
+                            keyName: candidate.keyName) else {
+            return "That shortcut is already taken by another app."
+        }
+        notchSettings.shortcut = candidate
+        updateOpenItem()
+        return nil
+    }
+
+    private func updateOpenItem() {
+        openItem.keyEquivalent = notchSettings.shortcut.keyName.lowercased()
+        openItem.keyEquivalentModifierMask = HotKey.modifierFlags(notchSettings.shortcut.modifiers)
     }
 
     @objc private func toggleLaunchAtLogin() {
