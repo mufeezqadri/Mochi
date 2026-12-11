@@ -175,6 +175,8 @@ final class NotchViewModel {
     let weather: WeatherService
     let shelf: ShelfStore
     let clipboard: ClipboardStore
+    /// The Clock widget's choices (an optional second city).
+    let clockSettings = ClockSettings()
     let timers = TimerService()
     let volume = VolumeService()
     let brightness = BrightnessService()
