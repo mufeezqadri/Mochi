@@ -110,6 +110,56 @@ final class ClipboardStoreTests {
         #expect(scratch.defaults.stringArray(forKey: ClipboardStore.excludedDefaultsKey) == [])
     }
 
+    private func clip(_ kind: ClipboardStore.Kind, transcript: Bool = false, pinned: Bool = false) -> ClipboardStore.Item {
+        ClipboardStore.Item(id: UUID(), kind: kind, text: "clip", thumbnail: nil, imageData: nil,
+                            pinned: pinned, date: .now, key: UUID().uuidString,
+                            source: SourceApp(bundleID: "com.apple.Safari", name: "Safari"),
+                            isTranscript: transcript)
+    }
+
+    @Test("Kind filters keep only their kind (transcripts stay out of Text and Links)")
+    func kindFilters() {
+        let text = clip(.text), link = clip(.link), image = clip(.image), file = clip(.file)
+        let dictation = clip(.text, transcript: true)
+        let pinnedText = clip(.text, pinned: true)
+
+        #expect(ClipboardStore.Filter.all.includes(text))
+        #expect(ClipboardStore.Filter.text.includes(text))
+        #expect(!ClipboardStore.Filter.text.includes(dictation))
+        #expect(!ClipboardStore.Filter.text.includes(link))
+        #expect(ClipboardStore.Filter.links.includes(link))
+        #expect(ClipboardStore.Filter.images.includes(image))
+        #expect(ClipboardStore.Filter.files.includes(file))
+        #expect(!ClipboardStore.Filter.files.includes(text))
+        #expect(ClipboardStore.Filter.transcripts.includes(dictation))
+        #expect(!ClipboardStore.Filter.transcripts.includes(text))
+        #expect(ClipboardStore.Filter.pinned.includes(pinnedText))
+        #expect(!ClipboardStore.Filter.pinned.includes(text))
+        #expect(ClipboardStore.Filter.app("com.apple.safari").includes(text))
+        #expect(!ClipboardStore.Filter.app("com.apple.notes").includes(text))
+    }
+
+    @Test("A lower history cap trims at once, keeps pins, and persists")
+    func historyCap() {
+        for i in 0..<30 {
+            copyExternally("clip \(i)")
+            store.poll()
+        }
+        store.togglePin(store.items.first { $0.text == "clip 4" }!)
+
+        store.setHistoryCap(10)
+        #expect(store.historyCap == 10)
+        #expect(store.items.count == 10) // the pin plus 9 unpinned newest clips
+        #expect(store.items.contains { $0.text == "clip 4" && $0.pinned })
+
+        store.setHistoryCap(1)
+        #expect(store.historyCap == 10) // clamped to the minimum of 10
+        #expect(ClipboardStore.clampedHistoryCap(9999) == 500)
+
+        let reopened = ClipboardStore(pasteboard: pasteboard, defaults: scratch.defaults)
+        #expect(reopened.historyCap == 10)
+    }
+
     @Test("Dedupe moves a repeat to the top and keeps its pin")
     func dedupe() {
         for s in ["a", "b", "c"] {

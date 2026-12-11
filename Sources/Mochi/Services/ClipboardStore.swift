@@ -6,6 +6,25 @@ import Observation
 final class ClipboardStore {
     enum Kind: String, Codable, Sendable { case text, link, image, file }
 
+    /// The clipboard's quick filters. `app` keeps one source's clips.
+    enum Filter: Hashable, Sendable {
+        case all, pinned, text, links, images, files, transcripts, app(String)
+
+        /// Whether a clip belongs in the filtered list (search is separate).
+        nonisolated func includes(_ item: Item) -> Bool {
+            switch self {
+            case .all: true
+            case .pinned: item.pinned
+            case .text: item.kind == .text && !item.isTranscript
+            case .links: item.kind == .link && !item.isTranscript
+            case .images: item.kind == .image
+            case .files: item.kind == .file
+            case .transcripts: item.isTranscript
+            case .app(let key): item.source?.key == key
+            }
+        }
+    }
+
     struct Item: Identifiable, Equatable {
         let id: UUID
         var kind: Kind
@@ -54,9 +73,16 @@ final class ClipboardStore {
     private(set) var items: [Item] = []
 
     static let maxItems = 50
+    /// Limits offered in the menu, smallest first.
+    static let historyCapChoices = [25, 50, 100, 200]
+    static let historyCapKey = "clipboard.historyLimit"
     private static let defaultsKey = "clipboard.history.v1"
     /// Bundle IDs whose copies are never recorded (`selection` stays put).
     static let excludedDefaultsKey = "clipboard.excluded.bundleIDs"
+
+    /// How many clips are kept in total. Pinned clips are never evicted, so
+    /// they displace the oldest unpinned ones instead.
+    private(set) var historyCap: Int
 
     /// Apps the user asked Mochi to ignore (lowercased bundle IDs). Built-in
     /// pasteboard markers and 1Password are always skipped as well.
@@ -120,6 +146,9 @@ final class ClipboardStore {
         self.runningSpeechApps = runningSpeechApps
         self.frontmostApp = frontmostApp
         self.now = now
+        self.historyCap = Self.clampedHistoryCap(
+            defaults.object(forKey: Self.historyCapKey) as? Int ?? Self.maxItems
+        )
         self.excludedBundleIDs = Self.normalizedIDs(defaults.stringArray(forKey: Self.excludedDefaultsKey) ?? [])
         self.lastChange = pasteboard.changeCount
         // Remember what was on the pasteboard before launch (without capturing
@@ -169,6 +198,22 @@ final class ClipboardStore {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty && !secretMarkers.contains($0) && seen.insert($0).inserted }
             .sorted()
+    }
+
+    // MARK: History limit
+
+    /// Changes how many unpinned clips are kept, trimming right away.
+    func setHistoryCap(_ count: Int) {
+        let clamped = Self.clampedHistoryCap(count)
+        guard clamped != historyCap else { return }
+        historyCap = clamped
+        defaults.set(clamped, forKey: Self.historyCapKey)
+        trim()
+        save()
+    }
+
+    nonisolated static func clampedHistoryCap(_ count: Int) -> Int {
+        min(max(count, 10), 500)
     }
 
     // MARK: Polling
@@ -409,7 +454,7 @@ final class ClipboardStore {
     }
 
     private func trim() {
-        while items.count > Self.maxItems, let i = items.lastIndex(where: { !$0.pinned }) {
+        while items.count > historyCap, let i = items.lastIndex(where: { !$0.pinned }) {
             items.remove(at: i)
         }
     }

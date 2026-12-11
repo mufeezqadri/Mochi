@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let batteryMenu = NSMenu(title: "Battery in Header")
     private let weatherMenu = NSMenu(title: "Weather")
     private let themeMenu = NSMenu(title: "Theme")
+    private let clipboardHistoryMenu = NSMenu(title: "Clipboard History")
     private let diagnosticsMenu = NSMenu(title: "Diagnostics")
 
     // The AI pill.
@@ -207,6 +208,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         diagnosticsItem.submenu = diagnosticsMenu
         menu.addItem(diagnosticsItem)
 
+        let historyItem = NSMenuItem(title: "Clipboard History", action: nil, keyEquivalent: "")
+        clipboardHistoryMenu.delegate = self
+        historyItem.submenu = clipboardHistoryMenu
+        menu.addItem(historyItem)
+
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -240,6 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildThemeMenu()
         } else if menu === diagnosticsMenu {
             rebuildDiagnosticsMenu()
+        } else if menu === clipboardHistoryMenu {
+            rebuildClipboardHistoryMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -568,6 +576,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleMatchAlbumArt() {
         Theme.Motion.animate(Theme.Motion.drift) { controller.model.themeFollowsArtwork.toggle() }
+    }
+
+    // MARK: Clipboard history limit
+
+    private func rebuildClipboardHistoryMenu() {
+        clipboardHistoryMenu.removeAllItems()
+        let cap = controller.model.clipboard.historyCap
+        for choice in ClipboardStore.historyCapChoices {
+            let item = NSMenuItem(title: "\(choice) items", action: #selector(chooseClipboardHistoryCap(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice
+            item.state = choice == cap ? .on : .off
+            clipboardHistoryMenu.addItem(item)
+        }
+    }
+
+    @objc private func chooseClipboardHistoryCap(_ sender: NSMenuItem) {
+        guard let count = sender.representedObject as? Int else { return }
+        controller.model.clipboard.setHistoryCap(count)
     }
 
     // MARK: Diagnostics
