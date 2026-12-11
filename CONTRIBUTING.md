@@ -140,7 +140,7 @@ MOCHI_WIDGET_RENDERS=/tmp/mochi-widgets swift test --filter "WidgetRenderTests"
 
 - Look for issues labeled **`good first issue`** or **`help wanted`** in the [GitHub Issues](https://github.com/mufeezqadri/Mochi/issues) tab.
 - Many parts of Mochi are isolated and easy to approach without knowing the whole app:
-  - **Widgets** (`Sources/Mochi/Views/Widgets/`) — self-contained SwiftUI cards with clear size variants (`small`, `wide`, `tall`, `large`, `extraLarge`, `full`).
+  - **Widgets** (`Sources/Mochi/Views/Widgets/`) — self-contained SwiftUI cards with clear size variants (`small`, `wide`, `tall`, `large`, `extraLarge`, `full`). See the [Adding a Widget guide](docs/adding-a-widget.md) for a step-by-step walkthrough.
   - **Themes & Motion** (`Sources/Mochi/Design/`) — OKLCH color palettes, contrast checks, and animation tokens.
   - **Services** (`Sources/Mochi/Services/`) — protocol-backed services that are straightforward to unit-test.
   - **Documentation & Accessibility** — VoiceOver labels, keyboard navigation, and guides.
@@ -214,6 +214,7 @@ Before opening a pull request:
 
 ### Documentation Expectations
 
+- New widgets: follow [docs/adding-a-widget.md](docs/adding-a-widget.md).
 - Document any new environment variables, permissions, shortcuts, or `Makefile` targets in `README.md`.
 - Add concise `///` doc comments to new public/internal types and non-obvious helpers.
 
