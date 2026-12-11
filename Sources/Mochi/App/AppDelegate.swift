@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -135,6 +136,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tourItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showWelcomeTour), keyEquivalent: "")
         tourItem.target = self
         menu.addItem(tourItem)
+        let exportItem = NSMenuItem(title: "Export Settings…", action: #selector(exportSettings), keyEquivalent: "")
+        exportItem.target = self
+        menu.addItem(exportItem)
+        let importItem = NSMenuItem(title: "Import Settings…", action: #selector(importSettings), keyEquivalent: "")
+        importItem.target = self
+        menu.addItem(importItem)
         menu.addItem(.separator())
 
         recordItem.target = self
@@ -707,6 +714,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showWelcomeTour() {
         onboarding.show()
+    }
+
+    // MARK: Settings transfer
+
+    @objc private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.title = "Export Mochi Settings"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = "Mochi Settings.plist"
+        panel.allowedContentTypes = [.propertyList]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try SettingsTransfer.export(from: .standard, to: url)
+            showFeatureAlert(
+                title: "Settings exported",
+                message: "\(count) settings were written to \(url.lastPathComponent). API keys stay in the Keychain and are not included."
+            )
+        } catch {
+            showFeatureAlert(title: "Couldn't export settings", message: error.localizedDescription)
+        }
+    }
+
+    @objc private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Mochi Settings"
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [.propertyList]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try SettingsTransfer.importSettings(from: url, into: .standard)
+            settingsBackup.flush()
+            let alert = NSAlert()
+            alert.messageText = "Settings imported"
+            alert.informativeText = "\(count) settings were applied. Quit and reopen Mochi to use them. API keys stay in the Keychain, so enter them again if this Mac doesn't have them yet."
+            alert.addButton(withTitle: "Quit Mochi")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSApp.terminate(nil)
+            }
+        } catch {
+            showFeatureAlert(title: "Couldn't import settings", message: error.localizedDescription)
+        }
     }
 
     /// The standard About box (name, version and icon from Info.plist). The app
