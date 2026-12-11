@@ -494,8 +494,8 @@ struct BrainChoiceTests {
     }
 
     @Test func appleIsHiddenWhereUnsupported() {
-        #expect(BrainChoice.offered(apple: .unsupported) == [.gemini])
-        #expect(BrainChoice.offered(apple: .notReady) == [.apple, .gemini])
+        #expect(BrainChoice.offered(apple: .unsupported) == [.gemini, .local])
+        #expect(BrainChoice.offered(apple: .notReady) == [.apple, .gemini, .local])
     }
 }
 
