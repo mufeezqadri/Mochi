@@ -26,19 +26,19 @@ Mochi lives in the MacBook notch. Hover over the notch and it swells open into a
 Built natively in **Swift 6** and **SwiftUI** for **macOS 14.0 (Sonoma)** and later, Mochi brings together customizable widget pages, universal music controls, a drag-and-drop file Shelf, a searchable clipboard history, an on-demand AI pill, and a built-in screen recorder — without forcing permissions at launch.
 
 > [!NOTE]
-> **Screenshots & Demo GIF:** Live screen-recorded walkthrough GIFs and full open-notch screenshots are being prepared for the public v0.1.0 launch (see [`launch/demo-video-script.md`](launch/demo-video-script.md)). Clean offscreen renders from Mochi's built-in preview generators are shown below.
+> **Demo GIF:** The walkthrough below is composed from Mochi's built-in preview renders (see [`launch/demo-gif.swift`](launch/demo-gif.swift)); a live screen-recorded version following [`launch/demo-video-script.md`](launch/demo-video-script.md) is still to come. Clean offscreen renders are shown below.
+
+![Mochi demo](docs/assets/mochi-demo.gif)
 
 ## Previews
 
 | Notch Workspace | AI Pill (`⌥Space`) | Screen Recorder (`⌥⇧R`) |
 | :---: | :---: | :---: |
-| ![Mochi Notch Preview](docs/assets/welcome-notch.png) | ![Mochi AI Pill Preview](docs/assets/welcome-ai-pill.png) | ![Mochi Screen Recorder Preview](docs/assets/welcome-recorder.png) |
+| ![Mochi Notch Preview](docs/assets/home-notch.png) | ![Mochi AI Pill Preview](docs/assets/welcome-ai-pill.png) | ![Mochi Screen Recorder Preview](docs/assets/welcome-recorder.png) |
 
 | Now Playing Widget | Weather Widget |
 | :---: | :---: |
 | ![Now Playing Widget](docs/assets/widget-now-playing.png) | ![Weather Widget](docs/assets/widget-weather.png) |
-
-<!-- Placeholder: add docs/assets/mochi-demo.gif here once recorded via launch/demo-video-script.md -->
 
 ---
 
