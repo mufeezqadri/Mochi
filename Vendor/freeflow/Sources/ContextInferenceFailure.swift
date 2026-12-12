@@ -9,6 +9,7 @@ enum ContextInferenceFailure: Error {
     case timeout
     case network
     case missingAPIKey
+    case localModelUnavailable
 
     var summary: String {
         let reason: String
@@ -26,6 +27,7 @@ enum ContextInferenceFailure: Error {
         case .timeout: reason = "Provider request timed out. Try again or select a faster context model."
         case .network: reason = "Could not reach the context provider. Check your connection and API Base URL."
         case .missingAPIKey: reason = "No API key is configured. Add an API key in Settings."
+        case .localModelUnavailable: reason = "Apple Intelligence isn't ready. Turn it on or choose Cloud cleanup in FreeFlow Settings."
         }
         return "Context summary failed: \(reason)"
     }

@@ -184,6 +184,33 @@ final class WidgetRenderTests {
         try await flush()
     }
 
+    /// Every dictation face, including states the generic idle render misses.
+    @Test func renderFreeFlowStates() async throws {
+        let states: [(String, FreeFlowFaceState)] = [
+            ("setup", .needsSetup),
+            ("ready", .ready(blocked: nil)),
+            ("blocked", .ready(blocked: "Allow microphone")),
+            ("listening", .listening(elapsed: 754, canStop: true)),
+            ("holding", .listening(elapsed: 754, canStop: false)),
+            ("transcribing", .typing),
+            ("warning", .warning("Cleanup unavailable — used raw transcript")),
+            ("failed", .failed("The transcription provider could not be reached")),
+        ]
+        for size in WidgetKind.freeFlow.sizes {
+            for (name, state) in states {
+                let compact: String? = switch state {
+                case .ready(let blocked): blocked == nil ? "Hold Fn" : "Mic access"
+                default: nil
+                }
+                try save(FreeFlowWidgetFace(
+                    state: state, level: 0.72, size: size, accent: model.accent,
+                    hint: "Hold Fn or tap ⌘ Fn", compactHint: compact
+                ), size, "freeFlow-\(size.rawValue)-\(name)")
+            }
+        }
+        try await flush()
+    }
+
     /// Clip card headers, resting and hovered, with a short and a very long
     /// app name, at the narrowest and widest card widths.
     @Test func renderClipHeaders() async throws {

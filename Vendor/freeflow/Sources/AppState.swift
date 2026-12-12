@@ -331,6 +331,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
     }
 
+    @Published var cleanupProvider: FreeFlowCleanupProvider {
+        didSet {
+            UserDefaults.standard.set(cleanupProvider.rawValue, forKey: "mochi.cleanupProvider")
+            rebuildContextService()
+        }
+    }
+
     @Published var postProcessingModel: String {
         didSet {
             UserDefaults.standard.set(postProcessingModel, forKey: postProcessingModelStorageKey)
@@ -654,6 +661,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var transcriptionTask: Task<Void, Never>?
     private var transcribingAudioFileName: String?
     private var contextService: AppContextService
+    /// Mochi-owned on-device model, injected through FreeFlowBridge.
+    var localTextProcessor: FreeFlowTextProcessor? {
+        didSet { rebuildContextService() }
+    }
+    private var usesLocalTextProcessor: Bool { cleanupProvider == .appleIntelligence }
     private var contextCaptureGeneration = UUID()
     private var contextCaptureTask: Task<AppContext?, Never>?
     private var capturedContext: AppContext?
@@ -670,6 +682,8 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private let insertionAccessibilityQueue = DispatchQueue(label: "FreeFlow.insertion-accessibility", qos: .utility)
     private var activeOriginalFieldInsertionEnabled = false
     private var textInsertionTargetID: UUID?
+    /// Invalidates delayed paste/Enter/clipboard work from older dictations.
+    private var insertionGeneration = UUID()
     private var currentSessionIntent: SessionIntent = .dictation
     private var pendingSelectionSnapshot: AppSelectionSnapshot?
     private var pendingManualCommandInvocation = false
@@ -700,6 +714,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let transcriptionModel = UserDefaults.standard.string(forKey: transcriptionModelStorageKey) ?? Self.defaultTranscriptionModel
         let transcriptionAPIURL = Self.loadOptionalStoredAPIValue(account: transcriptionAPIURLStorageKey)
         let transcriptionAPIKey = Self.loadStoredAPIKey(account: transcriptionAPIKeyStorageKey)
+        let cleanupProvider = FreeFlowCleanupProvider(
+            rawValue: UserDefaults.standard.string(forKey: "mochi.cleanupProvider") ?? ""
+        ) ?? .cloud
         let postProcessingModel = UserDefaults.standard.string(forKey: postProcessingModelStorageKey) ?? Self.defaultPostProcessingModel
         let postProcessingFallbackModel = Self.loadStoredPostProcessingFallbackModel(
             key: postProcessingFallbackModelStorageKey
@@ -804,6 +821,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
 
         let selectedMicrophoneID = UserDefaults.standard.string(forKey: selectedMicrophoneStorageKey) ?? "default"
 
+        self.cleanupProvider = cleanupProvider
         self.contextService = Self.makeAppContextService(
             apiKey: apiKey,
             baseURL: apiBaseURL,
@@ -1057,7 +1075,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
         customContextPrompt: String,
         contextModel: String,
         contextScreenshotMaxDimension: Int,
-        desktopScreenshotFallbackEnabled: Bool
+        desktopScreenshotFallbackEnabled: Bool,
+        localTextProcessor: FreeFlowTextProcessor? = nil,
+        usesLocalTextProcessor: Bool = false
     ) -> AppContextService {
         AppContextService(
             apiKey: apiKey,
@@ -1065,7 +1085,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             customContextPrompt: customContextPrompt,
             contextModel: contextModel,
             screenshotMaxDimension: CGFloat(normalizedContextScreenshotMaxDimension(contextScreenshotMaxDimension)),
-            desktopScreenshotFallbackEnabled: desktopScreenshotFallbackEnabled
+            desktopScreenshotFallbackEnabled: desktopScreenshotFallbackEnabled,
+            localTextProcessor: localTextProcessor,
+            usesLocalTextProcessor: usesLocalTextProcessor
         )
     }
 
@@ -1076,7 +1098,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             customContextPrompt: customContextPrompt,
             contextModel: contextModel,
             contextScreenshotMaxDimension: contextScreenshotMaxDimension,
-            desktopScreenshotFallbackEnabled: desktopScreenshotFallbackEnabled
+            desktopScreenshotFallbackEnabled: desktopScreenshotFallbackEnabled,
+            localTextProcessor: localTextProcessor,
+            usesLocalTextProcessor: usesLocalTextProcessor
         )
     }
 
@@ -1323,7 +1347,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             baseURL: apiBaseURL,
             preferredModel: postProcessingModel,
             preferredFallbackModel: postProcessingFallbackModel,
-            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled
+            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled,
+            localTextProcessor: localTextProcessor,
+            usesLocalTextProcessor: usesLocalTextProcessor
         )
         let capturedCustomVocabulary = customVocabulary
         let capturedCustomSystemPrompt = customSystemPrompt
@@ -1974,6 +2000,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func cancelToggleShortcutSession() {
         guard pendingShortcutStartMode == .toggle || activeRecordingTriggerMode == .toggle else { return }
 
+        insertionGeneration = UUID()
         textInsertionTargetID = nil
         cancelPendingShortcutStart()
         shortcutSessionController.reset()
@@ -2007,6 +2034,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func cancelTranscription() {
         guard isTranscribing else { return }
 
+        insertionGeneration = UUID()
         textInsertionTargetID = nil
         transcriptionTask?.cancel()
         transcriptionTask = nil
@@ -2164,6 +2192,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         let t0 = CFAbsoluteTimeGetCurrent()
         os_log(.info, log: recordingLog, "startRecording() entered")
         guard !isRecording && !isTranscribing else { return }
+        insertionGeneration = UUID()
         shortcutCleanupSession.reset()
         let scheduledSelectionSnapshot = pendingSelectionSnapshot
         let selectionSnapshot = scheduledSelectionSnapshot
@@ -2535,7 +2564,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         endCriticalDictationActivity()
         errorMessage = formattedRecordingStartError(error)
         statusText = "Error"
-        overlayManager.dismiss()
+        overlayManager.showError(errorMessage ?? "Failed to start recording")
         refreshAvailableMicrophonesIfNeeded()
     }
 
@@ -2873,7 +2902,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 self.endCriticalDictationActivity()
                 self.errorMessage = "No audio recorded"
                 self.statusText = "Error"
-                self.overlayManager.dismiss()
+                self.overlayManager.showError("No audio recorded")
                 self.refreshAvailableMicrophonesIfNeeded()
                 return
             }
@@ -2896,7 +2925,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
             baseURL: apiBaseURL,
             preferredModel: postProcessingModel,
             preferredFallbackModel: postProcessingFallbackModel,
-            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled
+            instructionExecutionGuardEnabled: instructionExecutionGuardEnabled,
+            localTextProcessor: localTextProcessor,
+            usesLocalTextProcessor: usesLocalTextProcessor
         )
 
             let activeRealtime = self.realtimeService
@@ -3517,12 +3548,17 @@ final class AppState: ObservableObject, @unchecked Sendable {
         _ transcript: String, target: AppTextInsertionTarget?, shouldPressEnter: Bool, useOriginalField: Bool
     ) {
         guard useOriginalField else {
+            let generation = insertionGeneration
             let pendingRestore = writeTranscriptToPasteboard(transcript)
-            pasteAtCursorWhenShortcutReleased {
+            performAfterShortcutReleased { [weak self] in
+                guard let self, self.insertionGeneration == generation else { return }
+                self.pasteAtCursor()
                 if shouldPressEnter {
-                    self.pressEnterAfterPaste { self.restoreClipboardIfNeeded(pendingRestore) }
+                    self.pressEnterAfterPaste(matching: generation) {
+                        self.restoreClipboardIfNeeded(pendingRestore, matching: generation)
+                    }
                 } else {
-                    self.restoreClipboardIfNeeded(pendingRestore)
+                    self.restoreClipboardIfNeeded(pendingRestore, matching: generation)
                 }
             }
             return
@@ -3858,12 +3894,15 @@ final class AppState: ObservableObject, @unchecked Sendable {
         )
     }
 
-    private func restoreClipboardIfNeeded(_ pendingRestore: PendingClipboardRestore?) {
+    private func restoreClipboardIfNeeded(
+        _ pendingRestore: PendingClipboardRestore?, matching generation: UUID? = nil
+    ) {
         guard let pendingRestore else { return }
 
         // Some apps consume Cmd-V asynchronously, so restoring too quickly can paste
         // the pre-dictation clipboard instead of the transcript.
-        DispatchQueue.main.asyncAfter(deadline: .now() + clipboardRestoreDelay) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + clipboardRestoreDelay) { [weak self] in
+            guard let self, generation == nil || self.insertionGeneration == generation else { return }
             let pasteboard = NSPasteboard.general
             // A bare changeCount check is too strict: browsers, iCloud Universal
             // Clipboard sync, and other background apps bump the change count
@@ -3915,14 +3954,18 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     /// Allows paste consumption; a newer interaction cancels targeted Enter during this delay.
-    private func pressEnterAfterPaste(target: AppTextInsertionTarget? = nil, completion: (() -> Void)? = nil) {
+    private func pressEnterAfterPaste(
+        target: AppTextInsertionTarget? = nil, matching generation: UUID? = nil,
+        completion: (() -> Void)? = nil
+    ) {
         let inputBeforeDelay = target.map { _ in Self.userInputEventCounts() }
         let appBeforeDelay = NSWorkspace.shared.frontmostApplication?.processIdentifier
         DispatchQueue.main.asyncAfter(deadline: .now() + pressEnterAfterPasteDelay) { [weak self] in
+            guard let self, generation == nil || self.insertionGeneration == generation else { return }
             if let target {
                 guard Self.userInputEventCounts() == inputBeforeDelay,
                       NSWorkspace.shared.frontmostApplication?.processIdentifier == appBeforeDelay else {
-                    if let self, target.identifier == self.textInsertionTargetID {
+                    if target.identifier == self.textInsertionTargetID {
                         let status = "Original field is not focused — Enter skipped"
                         self.statusText = status
                         self.scheduleReadyStatusReset(after: 3, matching: [status])
@@ -3930,9 +3973,9 @@ final class AppState: ObservableObject, @unchecked Sendable {
                     completion?()
                     return
                 }
-                self?.pressEnterAtTarget(target, completion: completion)
+                self.pressEnterAtTarget(target, completion: completion)
             } else {
-                self?.pressEnter()
+                self.pressEnter()
                 completion?()
             }
         }

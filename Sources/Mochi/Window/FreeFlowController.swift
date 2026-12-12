@@ -17,6 +17,7 @@ final class FreeFlowController {
     private let notch: NotchController
     private var settingsPanel: PillPanel?
     private var settingsSize = CGSize.zero
+    private var activationObserver: NSObjectProtocol?
     private let placement = NotchPlacement()
 
     init(model: FreeFlowModel, notch: NotchController) {
@@ -24,16 +25,48 @@ final class FreeFlowController {
         self.notch = notch
         // Reads FreeFlow's saved settings; starts nothing.
         bridge = FreeFlowBridge()
+        bridge.setLocalTextProcessor { instructions, prompt in
+            try await AppleDictationCleaner.clean(instructions: instructions, prompt: prompt)
+        }
+        model.apply(appleStatus: AppleModel.status())
         bridge.onChange = { [weak self] snapshot in self?.apply(snapshot) }
+        bridge.onSettingsChange = { [weak self] settings in
+            guard let self else { return }
+            self.model.apply(settings: Self.settings(from: settings))
+        }
+        bridge.onTranscript = { [weak self] transcript in
+            guard let self else { return }
+            let destination = (transcript.destinationName ?? transcript.destinationBundleID).map {
+                SourceApp(bundleID: transcript.destinationBundleID, name: $0)
+            }
+            self.notch.model.clipboard.ingestTranscript(
+                transcript.text,
+                from: SourceApp(bundleID: Bundle.main.bundleIdentifier, name: "Mochi"),
+                at: Date(),
+                pastedInto: destination
+            )
+        }
         model.onToggle = { [weak self] in self?.toggle() }
         model.onFinish = { [weak self] in self?.bridge.finish() }
         model.onOpenSettings = { [weak self] in self?.openSettings() }
+        // Returning from System Settings activates Mochi; re-read the
+        // permissions then, instead of polling while the panel is open.
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAccessIfOpen() }
+        }
     }
+
+    // The controller lives for the app's lifetime; the activation observer
+    // only holds a weak reference and needs no teardown.
 
     /// After the notch is up: the shortcuts start if FreeFlow was set up.
     func install() {
+        model.apply(appleStatus: AppleModel.status())
         bridge.start()
         apply(bridge.snapshot)
+        refreshHistory()
     }
 
     // MARK: Entry points
@@ -71,7 +104,7 @@ final class FreeFlowController {
         switch model.phase {
         case .initializing, .listening: "Stop Dictating"
         case .transcribing: "Cancel Dictating"
-        case .idle, .failed: model.isSetUp ? "Dictate…" : "Set Up FreeFlow…"
+        case .idle, .warning, .failed: model.isSetUp ? "Dictate…" : "Set Up FreeFlow…"
         }
     }
 
@@ -84,14 +117,22 @@ final class FreeFlowController {
             return
         }
         closeSettings()
+        model.apply(appleStatus: AppleModel.status())
         bridge.retryShortcuts()
         apply(bridge.snapshot)
+        refreshHistory()
         let panel = PillPanel()
         panel.onCancel = { [weak self] in _ = self?.closeSettings() }
         let notch = self.notch
         let view = FreeFlowSettingsView(freeFlow: model, actions: FreeFlowSettingsActions(
             saveProvider: { [weak self] key, url, model in
                 self?.bridge.saveProvider(apiKey: key, baseURL: url, model: model) ?? nil
+            },
+            setCleanupProvider: { [weak self] provider in
+                self?.bridge.setCleanupProvider(Self.engineCleanupProvider(provider))
+            },
+            setContextCaptureEnabled: { [weak self] enabled in
+                self?.bridge.setContextCaptureEnabled(enabled)
             },
             setLanguage: { [weak self] code in
                 _ = self?.bridge.setLanguage(code)
@@ -103,6 +144,17 @@ final class FreeFlowController {
             setVocabulary: { [weak self] words in
                 _ = self?.bridge.setVocabulary(words)
             },
+            clearHistory: { [weak self] in
+                guard let self else { return nil }
+                let problem = self.bridge.clearHistory()
+                self.refreshHistory()
+                return problem
+            },
+            deleteHistoryEntry: { [weak self] id in
+                guard let self else { return }
+                self.bridge.deleteHistoryEntry(id: id)
+                self.refreshHistory()
+            },
             requestAccessibility: { [weak self] in
                 _ = self?.bridge.requestAccessibility()
             },
@@ -112,10 +164,11 @@ final class FreeFlowController {
                     self.apply(self.bridge.snapshot)
                 }
             },
+            refreshAccess: { [weak self] in self?.refreshAccessIfOpen() },
             done: { [weak self] in
                 _ = self?.closeSettings()
             }
-        ))
+        ), accent: notch.model.accent)
         .padding(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
         let size = NSHostingView(rootView: view).fittingSize
         settingsSize = size
@@ -129,6 +182,23 @@ final class FreeFlowController {
     func closeSettings() {
         settingsPanel?.orderOut(nil)
         settingsPanel = nil
+    }
+
+    /// Reads permissions and shortcut state again while the panel is open.
+    private func refreshAccessIfOpen() {
+        guard settingsPanel?.isVisible == true else { return }
+        bridge.refreshAccess()
+        apply(bridge.snapshot)
+        refreshHistory()
+    }
+
+    private func refreshHistory() {
+        model.apply(history: bridge.history.map {
+            DictationHistoryEntry(
+                id: $0.id, date: $0.date, text: $0.text,
+                app: $0.app, isEdit: $0.isEdit
+            )
+        })
     }
 
     /// Displays came or went: the panel follows the notch's screen.
@@ -146,6 +216,7 @@ final class FreeFlowController {
         case .initializing: .initializing
         case .listening: .listening
         case .transcribing: .transcribing
+        case .warning: .warning
         case .failed: .failed
         }
         model.apply(
@@ -165,6 +236,8 @@ final class FreeFlowController {
     private static func settings(from source: FreeFlowSettings) -> DictationSettings {
         DictationSettings(
             hasAPIKey: source.hasAPIKey,
+            cleanupProvider: cleanupProvider(source.cleanupProvider),
+            contextCaptureEnabled: source.contextCaptureEnabled,
             baseURL: source.baseURL,
             transcriptionModel: source.transcriptionModel,
             language: source.language,
@@ -172,6 +245,20 @@ final class FreeFlowController {
             toggle: shortcut(source.toggle),
             vocabulary: source.vocabulary
         )
+    }
+
+    private static func cleanupProvider(_ source: FreeFlowCleanupProvider) -> DictationCleanupProvider {
+        switch source {
+        case .cloud: .cloud
+        case .appleIntelligence: .appleIntelligence
+        }
+    }
+
+    private static func engineCleanupProvider(_ source: DictationCleanupProvider) -> FreeFlowCleanupProvider {
+        switch source {
+        case .cloud: .cloud
+        case .appleIntelligence: .appleIntelligence
+        }
     }
 
     private static func shortcut(_ source: FreeFlowShortcut) -> DictationShortcut {

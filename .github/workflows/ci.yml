@@ -25,7 +25,7 @@ jobs:
 
       - name: Run core unit tests (headless-safe)
         run: |
-          swift test --no-parallel --filter "PageLayoutTests|EditPlanTests|WidgetGridTests|CustomizeModelTests|LayoutStoreTests|MakeRoomTests|EmptyPagesTests|WidgetFitTests|WidgetSizesTests|HeaderMetricsTests|DesignTests|ThemeAndMochiTests|MochiPersonalityTests|AIPillTests|PillFlowTests|PillGlowTests|PillKeyboardTests|PillPlacementTests|PillRevealTests|PillBallTests|PillDragTests|PillGlassTests|BrainChoice|Gemini|Server-sent|Tap vs hold|Idle collapse|ClipboardStore|Clipboard pins|Clipboard search|TimerServiceTests|WeatherTests|GlanceFormatTests|MeetingTests|AppShortcutTests|BatteryService|SystemServicesTests|OnboardingTests|OptionalFeaturesTests|NotchMigrationTests|SettingsBackupTests|DisplayPreference|FullscreenWatcher|HotKey|MainMenuTests|RecorderTests|RecordingTools: planning"
+          swift test --filter "PageLayoutTests|EditPlanTests|WidgetGridTests|CustomizeModelTests|LayoutStoreTests|MakeRoomTests|EmptyPagesTests|WidgetFitTests|WidgetSizesTests|HeaderMetricsTests|DesignTests|ThemeAndMochiTests|MochiPersonalityTests|AIPillTests|PillFlowTests|PillGlowTests|PillKeyboardTests|PillPlacementTests|PillRevealTests|PillBallTests|PillDragTests|PillGlassTests|BrainChoice|Gemini|Server-sent|Tap vs hold|Idle collapse|ClipboardStore|Clipboard pins|Clipboard search|TimerServiceTests|WeatherTests|GlanceFormatTests|MeetingTests|AppShortcutTests|BatteryService|BluetoothBattery|SystemServicesTests|OnboardingTests|OptionalFeaturesTests|NotchMigrationTests|SettingsBackupTests|DisplayPreference|FullscreenWatcher|HotKey|MainMenuTests|RecorderTests|RecordingTools: planning"
 
       - name: Build Mochi.app debug bundle
         run: ./scripts/bundle.sh debug

@@ -6,12 +6,15 @@ enum BrainKind: String, CaseIterable, Codable, Sendable {
     case apple
     /// Google's Gemini with the user's own free AI Studio key.
     case gemini
+    /// An OpenAI-compatible server the user runs (Ollama, LM Studio, …).
+    case local
 
     /// Short name for the label in the pill.
     var shortName: String {
         switch self {
         case .apple: "Apple"
         case .gemini: "Gemini"
+        case .local: "Local"
         }
     }
 
@@ -20,6 +23,7 @@ enum BrainKind: String, CaseIterable, Codable, Sendable {
         switch self {
         case .apple: "Apple Intelligence"
         case .gemini: "Gemini"
+        case .local: "Local LLM"
         }
     }
 
@@ -27,6 +31,7 @@ enum BrainKind: String, CaseIterable, Codable, Sendable {
         switch self {
         case .apple: "apple.intelligence"
         case .gemini: "sparkle"
+        case .local: "cpu"
         }
     }
 }

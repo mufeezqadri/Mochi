@@ -175,6 +175,8 @@ final class NotchViewModel {
     let weather: WeatherService
     let shelf: ShelfStore
     let clipboard: ClipboardStore
+    /// The Clock widget's choices (an optional second city).
+    let clockSettings = ClockSettings()
     let timers = TimerService()
     let volume = VolumeService()
     let brightness = BrightnessService()
@@ -310,6 +312,9 @@ final class NotchViewModel {
     /// How headphone battery is read; replaced in tests.
     @ObservationIgnored var batteryReader: any BluetoothBatteryReading = LiveBluetoothBatteryReader()
     @ObservationIgnored var batteryRetryInterval: Duration = .seconds(1)
+    /// Called when a device's battery retry loop ends (read, exhausted, or
+    /// cancelled); tests wait on it instead of sleeping.
+    @ObservationIgnored var onBatteryReadingFinished: (@Sendable () -> Void)?
     /// Connected Bluetooth devices' last battery levels, read when each
     /// connected (with Bluetooth peeks on), for the Battery widget.
     private(set) var deviceBatteries: [DeviceBattery] = []
@@ -890,16 +895,24 @@ final class NotchViewModel {
         pulse(.device(name: device.name, symbol: device.symbolName, connected: true))
         let reader = batteryReader
         let interval = batteryRetryInterval
-        batteryTask = Task { [weak self] in
+        let attempts = Self.batteryAttempts
+        let finished = onBatteryReadingFinished
+        // The loop runs off the main actor: its sleeps and reads are waits,
+        // not UI work. On the main actor each retry queued behind whatever
+        // else the main thread was doing, which starved this loop for over
+        // ten seconds in a contended parallel CI run. Showing the reading
+        // is the only step that returns to the main actor.
+        batteryTask = Task.detached(priority: .utility) { [weak self] in
+            defer { finished?() }
             // Levels often arrive a second or two after the connection.
-            for attempt in 0..<Self.batteryAttempts {
+            for attempt in 0..<attempts {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled else { return }
                 let battery = await reader.read(name: device.name, address: device.address,
-                                                allowSlow: attempt == Self.batteryAttempts - 1)
+                                                allowSlow: attempt == attempts - 1)
                 guard !Task.isCancelled else { return }
                 if let battery, !battery.isEmpty {
-                    self?.showBattery(battery, for: device)
+                    await self?.showBattery(battery, for: device)
                     return
                 }
             }

@@ -92,7 +92,7 @@ struct WidgetView: View {
         switch item.kind {
         case .nowPlaying: NowPlayingWidget(nowPlaying: model.nowPlaying, size: item.size, accent: model.accent, lyrics: model.lyrics, lyricsEnabled: model.lyricsEnabled)
         case .glance: GlanceWidget(calendar: model.calendar, weather: model.weather, size: item.size, accent: model.accent)
-        case .clock: ClockWidget(size: item.size, accent: model.accent)
+        case .clock: ClockWidget(size: item.size, accent: model.accent, secondary: model.clockSettings.secondaryTimeZone)
         case .nextEvent: NextEventWidget(calendar: model.calendar, size: item.size, accent: model.accent)
         case .timer:
             if item.size == .full {

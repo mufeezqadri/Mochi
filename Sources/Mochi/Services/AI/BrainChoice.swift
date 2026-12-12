@@ -6,12 +6,15 @@ enum BrainPreference: String, CaseIterable, Codable, Sendable {
     case automatic
     case apple
     case gemini
+    /// The user's own OpenAI-compatible server (Ollama, LM Studio, …).
+    case local
 
     var title: String {
         switch self {
         case .automatic: "Automatic"
         case .apple: BrainKind.apple.title
         case .gemini: BrainKind.gemini.title
+        case .local: BrainKind.local.title
         }
     }
 }
@@ -24,12 +27,15 @@ enum SetupHelp: Equatable, Sendable {
     case geminiKey
     /// Apple's model was picked but can't answer yet.
     case apple(AppleModelStatus, geminiReady: Bool)
+    /// The local server was picked but no model is configured yet.
+    case localModel
 
     var title: String {
         switch self {
         case .nothingSetUp: "Set up a free AI"
         case .geminiKey: "Add your free Gemini key"
         case .apple(let status, _): status == .notReady ? "Apple's model is getting ready" : "Apple's model is off"
+        case .localModel: "Point Mochi at your local model"
         }
     }
 
@@ -44,6 +50,8 @@ enum SetupHelp: Equatable, Sendable {
             nil
         case .geminiKey:
             nil
+        case .localModel:
+            "Run a model on this Mac (Ollama or LM Studio), then tell Mochi where it is:"
         case .apple(let status, let geminiReady):
             status.explanation + (geminiReady ? " Or switch to Gemini from the label above." : " Or use a free Gemini key:")
         }
@@ -53,9 +61,15 @@ enum SetupHelp: Equatable, Sendable {
     var steps: [String] {
         switch self {
         case .apple(_, geminiReady: true): []
+        case .localModel: Self.localSteps
         default: Self.geminiSteps
         }
     }
+
+    static let localSteps = [
+        "Start Ollama (ollama.com) or LM Studio and pull a model.",
+        "Open AI Settings here and enter the server address and model name.",
+    ]
 
     static let geminiSteps = [
         "Open Google AI Studio (aistudio.google.com/apikey) and sign in. It's free.",
@@ -77,14 +91,15 @@ enum BrainResolution: Equatable, Sendable {
 }
 
 /// Pure brain selection. Automatic prefers Apple's model (on-device, no
-/// account) and falls back to Gemini when a key is saved. An explicit choice
-/// is respected: an explicit Apple that isn't ready says so rather than
-/// quietly sending the question to Google.
+/// account), then a configured local server (also on this Mac), then Gemini
+/// when a key is saved. An explicit choice is respected: an explicit Apple
+/// that isn't ready says so rather than quietly sending the question away.
 enum BrainChoice {
-    static func resolve(preference: BrainPreference, apple: AppleModelStatus, hasGeminiKey: Bool) -> BrainResolution {
+    static func resolve(preference: BrainPreference, apple: AppleModelStatus, hasGeminiKey: Bool, hasLocalModel: Bool = false) -> BrainResolution {
         switch preference {
         case .automatic:
             if apple == .ready { return .use(.apple, note: nil) }
+            if hasLocalModel { return .use(.local, note: nil) }
             if hasGeminiKey {
                 let note: String? = apple == .notReady ? "Apple's model is still getting ready" : nil
                 return .use(.gemini, note: note)
@@ -95,16 +110,18 @@ enum BrainChoice {
             if apple == .unsupported {
                 // The choice isn't offered here (e.g. a preference synced from
                 // another Mac): behave like Automatic.
-                return resolve(preference: .automatic, apple: apple, hasGeminiKey: hasGeminiKey)
+                return resolve(preference: .automatic, apple: apple, hasGeminiKey: hasGeminiKey, hasLocalModel: hasLocalModel)
             }
             return .setup(.apple(apple, geminiReady: hasGeminiKey))
         case .gemini:
             return hasGeminiKey ? .use(.gemini, note: nil) : .setup(.geminiKey)
+        case .local:
+            return hasLocalModel ? .use(.local, note: nil) : .setup(.localModel)
         }
     }
 
     /// The brains the label menu offers.
     static func offered(apple: AppleModelStatus) -> [BrainKind] {
-        apple.isOffered ? [.apple, .gemini] : [.gemini]
+        apple.isOffered ? [.apple, .gemini, .local] : [.gemini, .local]
     }
 }

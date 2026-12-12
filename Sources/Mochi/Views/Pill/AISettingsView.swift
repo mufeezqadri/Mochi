@@ -16,7 +16,7 @@ struct AISettingsActions {
 /// AI Settings: which brain answers, the Gemini key, and the shortcut. A
 /// small dark panel in the notch's design language.
 struct AISettingsView: View {
-    let settings: PillSettings
+    @Bindable var settings: PillSettings
     let appleStatus: AppleModelStatus
     /// Set when the shortcut couldn't be registered at launch.
     var shortcutProblem: String?
@@ -24,7 +24,10 @@ struct AISettingsView: View {
 
     @State private var keyDraft = ""
     @State private var keyMessage: String?
+    @State private var localKeyDraft = ""
+    @State private var localKeyMessage: String?
     @FocusState private var keyFocused: Bool
+    @FocusState private var localKeyFocused: Bool
 
     private var accent: Accent { Theme.daylight(at: .now) }
 
@@ -44,6 +47,7 @@ struct AISettingsView: View {
             }
             brainCard
             geminiCard
+            localCard
             shortcutCard
         }
         .padding(14)
@@ -96,17 +100,18 @@ struct AISettingsView: View {
     }
 
     private var choices: [BrainPreference] {
-        appleStatus.isOffered ? BrainPreference.allCases : [.automatic, .gemini]
+        appleStatus.isOffered ? BrainPreference.allCases : [.automatic, .gemini, .local]
     }
 
     private var choiceExplanation: String {
         switch settings.preference {
         case .automatic:
             appleStatus.isOffered
-                ? "Apple's on-device model when it's ready, otherwise Gemini if you add a key."
-                : "Gemini, once you add a free key below."
+                ? "Apple's on-device model when it's ready, otherwise your local server if you set one up, otherwise Gemini if you add a key."
+                : "Your local server if you set one up below, otherwise Gemini once you add a free key."
         case .apple: "Only Apple's on-device model. Nothing leaves this Mac."
         case .gemini: "Only Gemini, with your own free key."
+        case .local: "Only your local server (Ollama, LM Studio, …), with the model you name below."
         }
     }
 
@@ -180,6 +185,92 @@ struct AISettingsView: View {
             actions.keyChanged()
         } else {
             keyMessage = "Couldn't save the key to the Keychain."
+        }
+    }
+
+    // MARK: Local LLM
+
+    private var localCard: some View {
+        section("Local LLM") {
+            field("Server address", text: $settings.localBaseURL,
+                  placeholder: LocalBrain.defaultBaseURL)
+            field("Model", text: $settings.localModel,
+                  placeholder: "llama3.2")
+            if let masked = settings.maskedLocalKey {
+                HStack(spacing: 8) {
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(accent.accentText)
+                    Text("Key saved in your Keychain  \(masked)")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button("Remove") {
+                        settings.setLocalKey(nil)
+                        localKeyMessage = nil
+                        actions.keyChanged()
+                    }
+                    .buttonText()
+                    .buttonStyle(SurfaceButtonStyle(accent: accent))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    SecureField("API key (only if your server needs one)", text: $localKeyDraft)
+                        .textFieldStyle(.plain)
+                        .font(Theme.body)
+                        .focused($localKeyFocused)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.raised))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous)
+                                .strokeBorder(localKeyFocused ? accent.accent.opacity(0.7) : Theme.hairline, lineWidth: 1)
+                        )
+                        .onSubmit(saveLocalKey)
+                    Button("Save", action: saveLocalKey)
+                        .buttonText()
+                        .buttonStyle(SurfaceButtonStyle(accent: accent))
+                        .disabled(localKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            if let localKeyMessage {
+                Text(localKeyMessage)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.warning)
+            }
+            Text("Any OpenAI-compatible server: Ollama at http://localhost:11434/v1, LM Studio at http://localhost:1234/v1. Questions go only to the address above — a server on this Mac keeps everything here. Most need no key.")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func saveLocalKey() {
+        let key = localKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        if settings.setLocalKey(key) {
+            localKeyDraft = ""
+            localKeyMessage = nil
+            actions.keyChanged()
+        } else {
+            localKeyMessage = "Couldn't save the key to the Keychain."
+        }
+    }
+
+    /// One labelled text field in the settings style.
+    private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .frame(width: 92, alignment: .leading)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(Theme.mono)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: Theme.chipRadius, style: .continuous).fill(Theme.raised))
+                .accessibilityLabel(title)
         }
     }
 

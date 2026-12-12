@@ -22,11 +22,31 @@ struct TrackInfo: Equatable, Sendable {
 @MainActor
 @Observable
 final class NowPlayingService {
-    enum Backend: Sendable {
+    enum Backend: Sendable, Equatable {
         /// MediaRemote adapter: any app.
         case universal
         /// AppleScript fallback: Music and Spotify only.
         case appleScript
+    }
+
+    /// Why the universal path isn't in use. Reports use it, and the
+    /// Diagnostics menu shows it.
+    enum FallbackReason: Sendable, Equatable {
+        /// No bundled adapter (or no Perl): this build can't use it.
+        case adapterMissing
+        /// The helper failed to start or exited with an error.
+        case adapterFailed
+        /// The helper started but stopped reporting while a player played;
+        /// a macOS update has probably broken it.
+        case adapterWentBlind
+
+        var detail: String {
+            switch self {
+            case .adapterMissing: "The MediaRemote adapter isn't available in this build."
+            case .adapterFailed: "The MediaRemote adapter failed to start or stopped."
+            case .adapterWentBlind: "The MediaRemote adapter stopped reporting, so this macOS version may have broken it."
+            }
+        }
     }
 
     private(set) var source: MediaSource?
@@ -44,9 +64,24 @@ final class NowPlayingService {
     /// Which path is feeding the service right now. Settable inside the
     /// module only so tests can drive the universal path without a helper.
     var backend: Backend = .appleScript
+    /// Set when Mochi had to fall back (or started) on the AppleScript path.
+    private(set) var fallbackReason: FallbackReason?
 
     /// True when media from any app is shown (not just Music and Spotify).
     var isUniversal: Bool { backend == .universal }
+
+    /// One line for diagnostics: the active backend and, on the fallback,
+    /// why it is in use.
+    var backendDiagnostic: String {
+        switch backend {
+        case .universal:
+            return "MediaRemote adapter (any app)."
+        case .appleScript:
+            let coverage = "AppleScript fallback (Music and Spotify only)."
+            guard let fallbackReason else { return coverage }
+            return coverage + " " + fallbackReason.detail
+        }
+    }
 
     /// Called with the new `track.id` when a different track starts (not for
     /// what was already playing at launch, and not when playback just stops).
@@ -122,11 +157,13 @@ final class NowPlayingService {
         if let location = locateAdapter() {
             let adapter = MediaRemoteAdapter(location: location)
             adapter.onUpdate = { [weak self] in self?.apply($0) }
-            adapter.onFailure = { [weak self] in self?.fallBackToAppleScript() }
+            adapter.onFailure = { [weak self] in self?.fallBackToAppleScript(.adapterFailed) }
             self.adapter = adapter
             backend = .universal
+            fallbackReason = nil
             adapter.start()
         } else {
+            fallbackReason = .adapterMissing
             refreshAll()
         }
     }
@@ -305,15 +342,16 @@ final class NowPlayingService {
             guard let self else { return }
             self.blindCheckTask = nil
             guard !Task.isCancelled, self.backend == .universal, !self.remote.hasMedia, player.isRunning else { return }
-            self.fallBackToAppleScript()
+            self.fallBackToAppleScript(.adapterWentBlind)
         }
     }
 
-    private func fallBackToAppleScript() {
+    func fallBackToAppleScript(_ reason: FallbackReason) {
         guard backend == .universal else { return }
         adapter?.stop()
         adapter = nil
         backend = .appleScript
+        fallbackReason = reason
         remote = RemoteState()
         if track != nil || source != nil { clear() }
         refreshAll()

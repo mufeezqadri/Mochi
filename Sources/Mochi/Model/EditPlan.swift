@@ -14,7 +14,6 @@ struct DropTarget: Equatable, Sendable {
 enum EditPlan {
     /// How far outside the grid a carried miniature still counts as over it.
     static let gridSlop: CGFloat = 14
-
     /// A placed widget dragged by `translation` (grid units are points of
     /// the page area `container`): its frame's top-leading corner snaps to
     /// the nearest origin, and the spot is free, a swap, or blocked.
@@ -56,5 +55,57 @@ enum EditPlan {
         let origin = WidgetGrid.origin(near: corner, for: size, in: container, gap: gap)
         let free = WidgetGrid.fits(size, at: origin, among: items)
         return DropTarget(size: size, origin: origin, placement: free && canAdd ? .move : .blocked)
+    }
+}
+
+/// One grid step, for the accessibility actions that move a placed widget
+/// without dragging.
+enum WidgetNudge: String, CaseIterable, Sendable {
+    case left, right, up, down
+
+    /// The VoiceOver action's name.
+    var title: String {
+        switch self {
+        case .left: "Move Left"
+        case .right: "Move Right"
+        case .up: "Move Up"
+        case .down: "Move Down"
+        }
+    }
+
+    /// "moved left", for the announcement after the action.
+    var pastTense: String {
+        switch self {
+        case .left: "moved left"
+        case .right: "moved right"
+        case .up: "moved up"
+        case .down: "moved down"
+        }
+    }
+
+    /// Where a widget of `size` lands after one step, or nil when it is
+    /// already against that edge.
+    func moved(_ position: GridPosition, size: WidgetSize) -> GridPosition? {
+        let (dc, dr): (Int, Int)
+        switch self {
+        case .left: (dc, dr) = (-1, 0)
+        case .right: (dc, dr) = (1, 0)
+        case .up: (dc, dr) = (0, -1)
+        case .down: (dc, dr) = (0, 1)
+        }
+        let target = GridPosition(
+            column: min(max(position.column + dc, 0), WidgetGrid.columns - size.columns),
+            row: min(max(position.row + dr, 0), WidgetGrid.rows - size.rows)
+        )
+        return target == position ? nil : target
+    }
+
+    var edgeMessage: String {
+        switch self {
+        case .left: "It's already at the left edge."
+        case .right: "It's already at the right edge."
+        case .up: "It's already at the top."
+        case .down: "It's already at the bottom."
+        }
     }
 }
