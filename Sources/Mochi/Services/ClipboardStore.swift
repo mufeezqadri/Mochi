@@ -6,6 +6,25 @@ import Observation
 final class ClipboardStore {
     enum Kind: String, Codable, Sendable { case text, link, image, file }
 
+    /// The clipboard's quick filters. `app` keeps one source's clips.
+    enum Filter: Hashable, Sendable {
+        case all, pinned, text, links, images, files, transcripts, app(String)
+
+        /// Whether a clip belongs in the filtered list (search is separate).
+        nonisolated func includes(_ item: Item) -> Bool {
+            switch self {
+            case .all: true
+            case .pinned: item.pinned
+            case .text: item.kind == .text && !item.isTranscript
+            case .links: item.kind == .link && !item.isTranscript
+            case .images: item.kind == .image
+            case .files: item.kind == .file
+            case .transcripts: item.isTranscript
+            case .app(let key): item.source?.key == key
+            }
+        }
+    }
+
     struct Item: Identifiable, Equatable {
         let id: UUID
         var kind: Kind
@@ -54,7 +73,20 @@ final class ClipboardStore {
     private(set) var items: [Item] = []
 
     static let maxItems = 50
+    /// Limits offered in the menu, smallest first.
+    static let historyCapChoices = [25, 50, 100, 200]
+    static let historyCapKey = "clipboard.historyLimit"
     private static let defaultsKey = "clipboard.history.v1"
+    /// Bundle IDs whose copies are never recorded (`selection` stays put).
+    static let excludedDefaultsKey = "clipboard.excluded.bundleIDs"
+
+    /// How many clips are kept in total. Pinned clips are never evicted, so
+    /// they displace the oldest unpinned ones instead.
+    private(set) var historyCap: Int
+
+    /// Apps the user asked Mochi to ignore (lowercased bundle IDs). Built-in
+    /// pasteboard markers and 1Password are always skipped as well.
+    private(set) var excludedBundleIDs: [String]
 
     /// Poll rates: fast while a dictation app is running (they restore the
     /// previous clipboard as soon as ~250ms after pasting), relaxed otherwise.
@@ -114,6 +146,10 @@ final class ClipboardStore {
         self.runningSpeechApps = runningSpeechApps
         self.frontmostApp = frontmostApp
         self.now = now
+        self.historyCap = Self.clampedHistoryCap(
+            defaults.object(forKey: Self.historyCapKey) as? Int ?? Self.maxItems
+        )
+        self.excludedBundleIDs = Self.normalizedIDs(defaults.stringArray(forKey: Self.excludedDefaultsKey) ?? [])
         self.lastChange = pasteboard.changeCount
         // Remember what was on the pasteboard before launch (without capturing
         // it), so a dictation app restoring it after the first transcript is
@@ -135,6 +171,49 @@ final class ClipboardStore {
     var sources: [SourceApp] {
         var seen = Set<String>()
         return items.compactMap(\.source).filter { seen.insert($0.key).inserted }
+    }
+
+    // MARK: Exclusions
+
+    /// Whether copies from `bundleID` are skipped.
+    func isExcluded(_ bundleID: String?) -> Bool {
+        guard let id = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !id.isEmpty else { return false }
+        return excludedBundleIDs.contains(id)
+    }
+
+    /// Replaces the ignored apps. Duplicates, blanks and the built-in
+    /// markers are dropped; the list is persisted and applies to the next
+    /// copy (already-recorded clips stay).
+    func setExcludedBundleIDs(_ ids: [String]) {
+        let normalized = Self.normalizedIDs(ids)
+        guard normalized != excludedBundleIDs else { return }
+        excludedBundleIDs = normalized
+        defaults.set(normalized, forKey: Self.excludedDefaultsKey)
+    }
+
+    nonisolated static func normalizedIDs(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && !secretMarkers.contains($0) && seen.insert($0).inserted }
+            .sorted()
+    }
+
+    // MARK: History limit
+
+    /// Changes how many unpinned clips are kept, trimming right away.
+    func setHistoryCap(_ count: Int) {
+        let clamped = Self.clampedHistoryCap(count)
+        guard clamped != historyCap else { return }
+        historyCap = clamped
+        defaults.set(clamped, forKey: Self.historyCapKey)
+        trim()
+        save()
+    }
+
+    nonisolated static func clampedHistoryCap(_ count: Int) -> Int {
+        min(max(count, 10), 500)
     }
 
     // MARK: Polling
@@ -265,6 +344,8 @@ final class ClipboardStore {
             frontmost: frontmostApp(), changeJump: jump,
             nameForBundleID: SpeechAppMonitor.displayName(forBundleID:)
         )
+        // A user-ignored app: nothing it copies reaches the history.
+        guard !isExcluded(who.source?.bundleID) else { return }
         var new: Item?
         let now = now()
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
@@ -333,7 +414,7 @@ final class ClipboardStore {
     /// marked as a transcript, never duplicated or moved. Returns true when new.
     @discardableResult
     func ingestTranscript(_ raw: String, from source: SourceApp, at date: Date, announce: Bool = true,
-                          replacing previous: String? = nil) -> Bool {
+                          replacing previous: String? = nil, pastedInto destination: SourceApp? = nil) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         let key = "t:" + text
@@ -347,16 +428,22 @@ final class ClipboardStore {
             return false
         }
         if let idx = items.firstIndex(where: { $0.key == key }) {
+            var changed = false
             if !items[idx].isTranscript {
                 items[idx].isTranscript = true
                 items[idx].source = source
-                save()
+                changed = true
             }
+            if let destination, items[idx].pastedInto != destination {
+                items[idx].pastedInto = destination
+                changed = true
+            }
+            if changed { save() }
             return false
         }
         let item = Item(id: UUID(), kind: Self.isLink(text) ? .link : .text, text: String(text.prefix(10_000)),
                         thumbnail: nil, imageData: nil, pinned: false, date: date, key: key,
-                        source: source, isTranscript: true, pastedInto: nil)
+                        source: source, isTranscript: true, pastedInto: destination)
         let index = items.indices.first { !items[$0].pinned && items[$0].date < date } ?? items.count
         items.insert(item, at: index)
         trim()
@@ -367,7 +454,7 @@ final class ClipboardStore {
     }
 
     private func trim() {
-        while items.count > Self.maxItems, let i = items.lastIndex(where: { !$0.pinned }) {
+        while items.count > historyCap, let i = items.lastIndex(where: { !$0.pinned }) {
             items.remove(at: i)
         }
     }

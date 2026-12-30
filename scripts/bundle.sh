@@ -65,6 +65,15 @@ else
     echo "warning: Resources/AppIcon.icns missing; the app will use the generic icon" >&2
 fi
 
+# Localized strings. SwiftPM compiles Sources/Mochi/Resources/Localizable.xcstrings
+# into Mochi_Mochi.bundle (en.lproj/Localizable.strings); the app reads it via
+# Bundle.module. Without it the English catalog keys still show.
+if [[ -d "$BIN_DIR/Mochi_Mochi.bundle" ]]; then
+    cp -R "$BIN_DIR/Mochi_Mochi.bundle" "$APP/Contents/Resources/"
+else
+    echo "warning: Mochi_Mochi.bundle missing; localized strings will fall back to English keys" >&2
+fi
+
 # MediaRemote adapter. A failure here must not break the app build: without
 # the adapter Mochi still works through AppleScript (Music and Spotify).
 ADAPTER_SRC="Vendor/mediaremote-adapter"

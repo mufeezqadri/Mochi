@@ -10,13 +10,13 @@ struct ClipboardView: View {
     /// Asks the panel to take keyboard focus (for the search field).
     var requestKeyboard: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var filter: ClipFilter = .all
+    @State private var filter: ClipboardStore.Filter = .all
     @State private var searching: Bool
     @State private var query = ""
     @FocusState private var searchFocused: Bool
 
     init(store: ClipboardStore, accent: Accent, showsHero: Bool = true, compact: Bool = false,
-         requestKeyboard: (() -> Void)? = nil, startsSearching: Bool = false, startsFilter: ClipFilter = .all) {
+         requestKeyboard: (() -> Void)? = nil, startsSearching: Bool = false, startsFilter: ClipboardStore.Filter = .all) {
         self.store = store
         self.accent = accent
         self.showsHero = showsHero
@@ -61,14 +61,25 @@ struct ClipboardView: View {
         .onChange(of: store.items.contains(where: \.pinned)) { _, any in
             if !any, filter == .pinned { filter = .all }
         }
+        .onChange(of: store.items.map(\.kind)) { _, kinds in
+            // A kind filter whose last clip went away falls back to All.
+            let empty: Bool = switch filter {
+            case .text: !kinds.contains(.text)
+            case .links: !kinds.contains(.link)
+            case .images: !kinds.contains(.image)
+            case .files: !kinds.contains(.file)
+            default: false
+            }
+            if empty { filter = .all }
+        }
     }
 
     // MARK: Pieces
 
-    /// The newest transcript of the last day, unless an app filter hides its app.
+    /// The newest transcript of the last day, unless a filter hides it.
     private var heroItem: ClipboardStore.Item? {
         guard showsHero, !isSearching, let latest = store.latestTranscript() else { return nil }
-        if case .app(let key) = filter, latest.source?.key != key { return nil }
+        guard filter == .all || filter == .transcripts || filter.includes(latest) else { return nil }
         return latest
     }
 
@@ -77,12 +88,7 @@ struct ClipboardView: View {
     private func visible(excluding heroID: UUID?) -> [ClipboardStore.Item] {
         store.items.filter { item in
             guard item.id != heroID else { return false }
-            switch filter {
-            case .all: break
-            case .pinned: if !item.pinned { return false }
-            case .transcripts: if !item.isTranscript { return false }
-            case .app(let key): if item.source?.key != key { return false }
-            }
+            guard filter.includes(item) else { return false }
             return ClipboardStore.matches(item, query: query)
         }
     }
@@ -127,6 +133,10 @@ struct ClipboardView: View {
                         FilterChip(title: "Pinned", symbol: "pin.fill", selected: filter == .pinned,
                                    accent: accent) { filter = .pinned }
                     }
+                    kindChip(.text, title: "Text", symbol: "doc.text")
+                    kindChip(.links, title: "Links", symbol: "link")
+                    kindChip(.images, title: "Images", symbol: "photo")
+                    kindChip(.files, title: "Files", symbol: "folder")
                     if store.items.contains(where: \.isTranscript) {
                         FilterChip(title: "Transcripts", symbol: "waveform", selected: filter == .transcripts,
                                    accent: accent) { filter = .transcripts }
@@ -154,6 +164,14 @@ struct ClipboardView: View {
                 .help("Clear unpinned")
                 .accessibilityLabel("Clear unpinned clipboard items")
             }
+        }
+    }
+
+    /// One content-type chip, shown only while that kind is in the history.
+    @ViewBuilder private func kindChip(_ kind: ClipboardStore.Filter, title: String, symbol: String) -> some View {
+        if store.items.contains(where: { kind.includes($0) }) {
+            FilterChip(title: title, symbol: symbol, selected: filter == kind,
+                       accent: accent) { filter = kind }
         }
     }
 
@@ -206,10 +224,6 @@ struct ClipboardView: View {
         searchFocused = false
         Theme.Motion.animate(Theme.Motion.ripple) { searching = false }
     }
-}
-
-enum ClipFilter: Hashable {
-    case all, pinned, transcripts, app(String)
 }
 
 // MARK: - Filter chip

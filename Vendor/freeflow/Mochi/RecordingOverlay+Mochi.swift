@@ -31,6 +31,8 @@ enum OverlayPhase {
     case initializing
     case recording
     case transcribing
+    /// Cleanup failed safely; the raw transcript was still inserted.
+    case warning
     /// A bare failure mark, or an error toast in `errorMessage`.
     case feedback
     case updateAvailable
@@ -108,7 +110,8 @@ final class RecordingOverlayManager {
 
     func showFailureIndicator() {
         DispatchQueue.main.async {
-            self.showFeedbackPanel()
+            self.overlayState.errorMessage = "Cleanup unavailable — used raw transcript"
+            self.overlayState.phase = .warning
         }
     }
 
@@ -157,10 +160,6 @@ final class RecordingOverlayManager {
 
     private func setTranscribingPhase() {
         overlayState.phase = .transcribing
-    }
-
-    private func showFeedbackPanel() {
-        overlayState.phase = .feedback
     }
 
     private func dismissAll() {

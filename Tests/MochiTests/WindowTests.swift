@@ -116,6 +116,26 @@ struct DisplayPreferenceTests {
         #expect(resolve(.display("GONE"), [FakeScreen(uuid: nil, notch: false)], main: nil) == FakeScreen(uuid: nil, notch: false))
     }
 
+    @Test("Clamshell: a chosen built-in display falling away lands on the external, and resumes on return")
+    func clamshell() {
+        let chosen = DisplayPreference.display("BUILT-IN")
+        // Lid closed, on the external desk display.
+        #expect(resolve(chosen, [external], main: external) == external)
+        // Lid open again: the choice is still remembered and wins.
+        #expect(resolve(chosen, [external, builtIn], main: external) == builtIn)
+        // Every display momentarily gone mid-transition resolves to nil, so
+        // the caller retries instead of placing on a stale screen.
+        #expect(resolve(chosen, [], main: external) == nil)
+        #expect(resolve(.automatic, [], main: external) == nil)
+    }
+
+    @Test("Duplicate UUIDs (identical docks) resolve to the first match")
+    func duplicateUUIDs() {
+        let first = FakeScreen(uuid: "DOCK", notch: false)
+        let second = FakeScreen(uuid: "DOCK", notch: true)
+        #expect(resolve(.display("DOCK"), [first, second], main: second) == first)
+    }
+
     @Test("AppKit frames flip into CoreGraphics coordinates")
     func cgFrame() {
         // Primary 1512x982 at the origin: CG y is measured from its top.

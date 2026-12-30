@@ -137,8 +137,19 @@ extension PillModel {
     var brainMenu: [BrainMenuItem] {
         let current = settings.preference
         let brains = BrainChoice.offered(apple: apple).map { kind in
-            let preference: BrainPreference = kind == .apple ? .apple : .gemini
-            let title = kind == .gemini ? "Gemini (sent to Google)" : "Apple Intelligence (on this Mac)"
+            let preference: BrainPreference
+            let title: String
+            switch kind {
+            case .apple:
+                preference = .apple
+                title = "Apple Intelligence (on this Mac)"
+            case .gemini:
+                preference = .gemini
+                title = "Gemini (sent to Google)"
+            case .local:
+                preference = .local
+                title = "Local LLM (your server)"
+            }
             return BrainMenuItem(title: title, preference: preference, checked: current == preference)
         }
         return [BrainMenuItem(title: "Automatic", preference: .automatic, checked: current == .automatic)] + brains

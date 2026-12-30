@@ -559,4 +559,68 @@ final class CustomizeModelTests {
         #expect(model.message == LayoutError.tooManyPages.message)
         #expect(store.layout.pages.count == 5)
     }
+
+    @Test func nudgingMovesAndSwapsWidgets() throws {
+        model.addWidgetPage()
+        model.add(kind: .clock, size: .small)
+        model.add(kind: .weather, size: .small)
+        let clock = try #require(model.page?.widgets.first { $0.kind == .clock })
+        let weather = try #require(model.page?.widgets.first { $0.kind == .weather })
+        #expect(clock.position == GridPosition(column: 0, row: 0))
+        #expect(weather.position == GridPosition(column: 1, row: 0))
+
+        model.nudge(widget: clock.id, .right)
+        #expect(model.message == nil)
+        #expect(store.layout.widget(clock.id)?.position == GridPosition(column: 1, row: 0))
+        #expect(store.layout.widget(weather.id)?.position == GridPosition(column: 0, row: 0))
+
+        model.nudge(widget: clock.id, .up)
+        #expect(model.message == WidgetNudge.up.edgeMessage)
+        #expect(store.layout.widget(clock.id)?.position == GridPosition(column: 1, row: 0))
+    }
+
+    @Test func accessibilityResizeCyclesThroughSupportedSizes() throws {
+        model.addWidgetPage()
+        model.add(kind: .clock, size: .small)
+        let clock = try #require(model.page?.widgets.first)
+
+        model.cycleSize(widget: clock.id)
+        #expect(store.layout.widget(clock.id)?.size == .wide)
+        model.cycleSize(widget: clock.id)
+        #expect(store.layout.widget(clock.id)?.size == .tall)
+        model.cycleSize(widget: clock.id)
+        #expect(store.layout.widget(clock.id)?.size == .large)
+        model.cycleSize(widget: clock.id)
+        #expect(store.layout.widget(clock.id)?.size == .small)
+    }
+
+    @Test func accessibilityActionsMoveWidgetsBetweenPages() throws {
+        let pageScratch = ScratchDefaults()
+        defer { pageScratch.tearDown() }
+        let clockID = UUID()
+        let timerID = UUID()
+        let layout = PageLayout(pages: [
+            Page(name: "One", symbol: "star", widgets: [
+                WidgetItem(id: clockID, kind: .clock, size: .small, position: .origin),
+            ]),
+            Page(name: "Two", symbol: "star", widgets: [
+                WidgetItem(id: timerID, kind: .timer, size: .small, position: .origin),
+            ]),
+        ])
+        pageScratch.defaults.set(try JSONEncoder().encode(layout), forKey: LayoutStore.key)
+        let pageStore = LayoutStore(defaults: pageScratch.defaults)
+        let editor = CustomizeModel(store: pageStore, page: pageStore.layout.pages[0].id, widget: clockID)
+
+        editor.moveToAdjacentPage(widget: clockID, by: 1)
+        #expect(pageStore.layout.page(of: clockID)?.name == "Two")
+        #expect(editor.selectedPage == pageStore.layout.pages[1].id)
+
+        editor.moveToAdjacentPage(widget: clockID, by: -1)
+        #expect(pageStore.layout.page(of: clockID)?.name == "One")
+        #expect(editor.selectedPage == pageStore.layout.pages[0].id)
+
+        editor.say(nil)
+        editor.moveToAdjacentPage(widget: clockID, by: -1)
+        #expect(editor.message == "It's already on the first page.")
+    }
 }

@@ -11,26 +11,28 @@ enum OnboardingPermission: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// Shown in the Welcome Tour. Localized through `Localizable.xcstrings`
+    /// (see docs/localization.md); the English text is the catalog key.
     var title: String {
         switch self {
-        case .screen: "Screen Recording"
-        case .microphone: "Microphone"
-        case .camera: "Camera"
-        case .calendar: "Calendar"
-        case .speech: "Speech Recognition"
-        case .location: "Location"
+        case .screen: String(localized: "Screen Recording", bundle: .module)
+        case .microphone: String(localized: "Microphone", bundle: .module)
+        case .camera: String(localized: "Camera", bundle: .module)
+        case .calendar: String(localized: "Calendar", bundle: .module)
+        case .speech: String(localized: "Speech Recognition", bundle: .module)
+        case .location: String(localized: "Location", bundle: .module)
         }
     }
 
     /// One line on why, in the same spirit as the Info.plist usage strings.
     var reason: String {
         switch self {
-        case .screen: "To record your screen."
-        case .microphone: "To ask by voice and add your voice to recordings."
-        case .camera: "For the round camera bubble in recordings."
-        case .calendar: "To show your next event in the notch."
-        case .speech: "To turn your voice into text, on this Mac."
-        case .location: "To show local weather. Approximate only."
+        case .screen: String(localized: "To record your screen.", bundle: .module)
+        case .microphone: String(localized: "To ask by voice and add your voice to recordings.", bundle: .module)
+        case .camera: String(localized: "For the round camera bubble in recordings.", bundle: .module)
+        case .calendar: String(localized: "To show your next event in the notch.", bundle: .module)
+        case .speech: String(localized: "To turn your voice into text, on this Mac.", bundle: .module)
+        case .location: String(localized: "To show local weather. Approximate only.", bundle: .module)
         }
     }
 

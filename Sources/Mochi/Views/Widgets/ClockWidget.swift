@@ -8,6 +8,8 @@ import SwiftUI
 struct ClockWidget: View {
     let size: WidgetSize
     let accent: Accent
+    /// An optional second city, shown in Wide and Large only.
+    var secondary: TimeZone? = nil
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -21,10 +23,11 @@ struct ClockWidget: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 case .wide:
                     HStack(alignment: .center, spacing: 12) {
-                        time(context.date, size: 28)
-                        VStack(alignment: .leading, spacing: 2) {
+                        time(context.date, size: secondary == nil ? 28 : 26)
+                        VStack(alignment: .leading, spacing: secondary == nil ? 2 : 1) {
                             weekday(context.date)
                             dayAndMonth(context.date)
+                            if let secondary { secondaryLine(context.date, in: secondary) }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -81,7 +84,8 @@ struct ClockWidget: View {
                 weekday(date)
                 time(date, size: 26)
                 dayAndMonth(date)
-                Spacer(minLength: 6)
+                if let secondary { secondaryLine(date, in: secondary) }
+                Spacer(minLength: secondary == nil ? 6 : 2)
                 DayBar(progress: Self.dayProgress(date), accent: accent)
                     .frame(height: 4)
                 Text(Self.dayLeft(date))
@@ -120,6 +124,26 @@ struct ClockWidget: View {
             .font(Theme.body)
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
+    }
+
+    /// The second city's time, e.g. "New York · 7:00 PM".
+    @ViewBuilder private func secondaryLine(_ date: Date, in zone: TimeZone) -> some View {
+        Text("\(ClockSettings.cityLabel(for: zone)) · \(Self.secondaryTime(date, in: zone))")
+            .font(Theme.caption)
+            .foregroundStyle(Theme.textTertiary)
+            .lineLimit(1)
+            .contentTransition(.numericText())
+            .liquidAnimation(Theme.Motion.gentle, value: Int(date.timeIntervalSinceReferenceDate / 60))
+    }
+
+    /// `date` as the time of day in `zone`.
+    nonisolated static func secondaryTime(_ date: Date, in zone: TimeZone, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = zone
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
     }
 
     /// The hour alone ("3", or "15" on a 24-hour clock).

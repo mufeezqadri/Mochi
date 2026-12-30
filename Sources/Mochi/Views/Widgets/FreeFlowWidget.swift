@@ -9,6 +9,7 @@ struct DictationBars: View {
     var level: Double
     var tint: Color = Theme.text
     var height: CGFloat = 14
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shown = min(max(level, 0), 1)
@@ -20,7 +21,9 @@ struct DictationBars: View {
             }
         }
         .frame(height: height)
-        .liquidAnimation(Theme.Motion.ripple, value: shown)
+        // Reduce Motion: the bars still follow the level, but jump between
+        // readings instead of continuously springing.
+        .animation(reduceMotion ? nil : Theme.Motion.ripple, value: shown)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Listening")
     }
@@ -49,7 +52,9 @@ struct DictationTimeText: View {
                 .font(font)
                 .foregroundStyle(color)
                 .contentTransition(.numericText(value: seconds))
-                .accessibilityLabel("Dictating, \(RecordingTime.format(seconds))")
+                // No elapsed time in the label: VoiceOver must not re-announce
+                // this wing every second.
+                .accessibilityLabel("Dictating")
         }
     }
 }
@@ -61,6 +66,7 @@ struct MicButtonFace: View {
     /// Dimmed until FreeFlow is set up.
     var available = true
     var accent: Accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -88,7 +94,7 @@ struct MicButtonFace: View {
                 .foregroundStyle(.white)
         }
         .frame(width: diameter, height: diameter)
-        .scaleEffect(lit ? 1.05 : 1)
+        .scaleEffect(reduceMotion ? 1 : (lit ? 1.05 : 1))
         .opacity(available ? 1 : 0.55)
         .accessibilityHidden(true)
     }
@@ -105,6 +111,10 @@ enum FreeFlowFaceState: Equatable {
     /// Listening. `canStop`: tap to toggle (there's a Stop to press).
     case listening(elapsed: TimeInterval, canStop: Bool)
     case typing
+    /// Cleanup was unavailable, but the raw transcript was inserted.
+    case warning(String)
+    /// Dictation failed and nothing was inserted.
+    case failed(String)
 }
 
 /// The FreeFlow widget: dictate into whatever you're writing. A press starts
@@ -131,6 +141,9 @@ struct FreeFlowWidget: View {
     private var face: some View {
         FreeFlowWidgetFace(
             state: state, level: freeFlow.level, size: size, accent: accent, hint: hint,
+            compactHint: freeFlow.compactReadinessProblem
+                ?? (freeFlow.isSetUp ? freeFlow.compactShortcutHint : nil),
+            commandMode: freeFlow.isCommandMode,
             editing: editing, actions: actions
         )
     }
@@ -141,8 +154,12 @@ struct FreeFlowWidget: View {
             .listening(elapsed: freeFlow.elapsed, canStop: freeFlow.isToggle)
         case .transcribing:
             .typing
-        case .idle, .failed:
-            freeFlow.isSetUp ? .ready(blocked: freeFlow.shortcutProblem) : .needsSetup
+        case .warning:
+            .warning(freeFlow.failureText)
+        case .failed:
+            .failed(freeFlow.failureText)
+        case .idle:
+            freeFlow.isSetUp ? .ready(blocked: freeFlow.readinessProblem) : .needsSetup
         }
     }
 
@@ -183,6 +200,10 @@ struct FreeFlowWidgetFace: View {
     let size: WidgetSize
     let accent: Accent
     let hint: String
+    /// A shorter hint for one-column sizes, where the full one is cut off.
+    var compactHint: String?
+    /// Edit Mode: the words are an instruction for the selected text.
+    var commandMode = false
     var editing = false
     var actions = Actions()
 
@@ -195,14 +216,17 @@ struct FreeFlowWidgetFace: View {
                 if size == .tall {
                     tallReady(title: "FreeFlow", detail: hint, available: false, action: actions.settings)
                 } else {
-                    ready(title: "FreeFlow", detail: hint, available: false, action: actions.settings)
+                    ready(title: size == .small ? "Set up" : "FreeFlow",
+                          detail: hint, compactDetail: "Tap to begin",
+                          available: false, action: actions.settings)
                 }
             case .ready(let blocked):
                 let detail = blocked ?? hint
                 if size == .tall {
                     tallReady(title: "Dictate", detail: detail, available: true, action: actions.start)
                 } else {
-                    ready(title: "Dictate", detail: detail, available: true, action: actions.start)
+                    ready(title: "Dictate", detail: detail, compactDetail: compactHint ?? blocked,
+                          available: true, action: actions.start)
                 }
             case .listening(let elapsed, let canStop):
                 if size == .tall {
@@ -212,6 +236,25 @@ struct FreeFlowWidgetFace: View {
                 }
             case .typing:
                 typing
+            case .warning(let message):
+                if size == .tall {
+                    tallReady(title: "Raw text used", detail: "Cleanup unavailable",
+                              spoken: message, available: true, action: actions.start)
+                } else {
+                    ready(title: size == .small ? "Raw text" : "Raw transcript used",
+                          detail: "Cleanup unavailable", compactDetail: "No cleanup",
+                          spoken: message, available: true, action: actions.start)
+                }
+            case .failed(let message):
+                if size == .tall {
+                    tallReady(title: "Try again", detail: message, detailLines: 2,
+                              available: true, action: actions.start)
+                } else {
+                    ready(title: size == .small ? "Failed" : "Try again",
+                          detail: message, compactDetail: "Tap to retry",
+                          detailLines: size == .wide ? 2 : 1,
+                          available: true, action: actions.start)
+                }
             }
         }
         .padding(.horizontal, Theme.cardPadding)
@@ -224,21 +267,28 @@ struct FreeFlowWidgetFace: View {
 
     private var isClickable: Bool {
         switch state {
-        case .needsSetup, .ready: true
+        case .needsSetup, .ready, .warning, .failed: true
         case .listening(_, let canStop): canStop
         case .typing: false
         }
     }
 
     private var isBlocked: Bool {
-        if case .ready(let blocked) = state { return blocked != nil }
-        return false
+        switch state {
+        case .ready(let blocked): blocked != nil
+        case .warning, .failed: true
+        default: false
+        }
     }
 
     // MARK: Ready
 
-    private func ready(title: String, detail: String, available: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func ready(
+        title: String, detail: String, compactDetail: String? = nil, detailLines: Int = 1,
+        spoken: String? = nil, available: Bool, action: @escaping () -> Void
+    ) -> some View {
+        let shown = size == .small ? (compactDetail ?? detail) : detail
+        return Button(action: action) {
             HStack(spacing: size == .wide ? 12 : 9) {
                 MicButtonFace(diameter: size == .wide ? 40 : 36, lit: hovering && !editing,
                               available: available, accent: accent)
@@ -247,10 +297,10 @@ struct FreeFlowWidgetFace: View {
                         .font(Theme.title)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
-                    Text(detail)
+                    Text(shown)
                         .font(Theme.mono)
                         .foregroundStyle(isBlocked ? Theme.warning : Theme.textTertiary)
-                        .lineLimit(1)
+                        .lineLimit(detailLines)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -260,11 +310,14 @@ struct FreeFlowWidgetFace: View {
         .disabled(editing)
         .help(available ? "Dictate with FreeFlow" : "Set up FreeFlow")
         .accessibilityLabel(title)
-        .accessibilityHint(hint)
+        .accessibilityHint(spoken ?? detail)
     }
 
     /// Tall: the button over the title and the hint.
-    private func tallReady(title: String, detail: String, available: Bool, action: @escaping () -> Void) -> some View {
+    private func tallReady(
+        title: String, detail: String, detailLines: Int = 1, spoken: String? = nil,
+        available: Bool, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 MicButtonFace(diameter: 48, lit: hovering && !editing, available: available, accent: accent)
@@ -276,7 +329,7 @@ struct FreeFlowWidgetFace: View {
                 Text(detail)
                     .font(Theme.mono)
                     .foregroundStyle(isBlocked ? Theme.warning : Theme.textTertiary)
-                    .lineLimit(1)
+                    .lineLimit(detailLines)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
@@ -285,7 +338,7 @@ struct FreeFlowWidgetFace: View {
         .disabled(editing)
         .help(available ? "Dictate with FreeFlow" : "Set up FreeFlow")
         .accessibilityLabel(title)
-        .accessibilityHint(hint)
+        .accessibilityHint(spoken ?? detail)
     }
 
     // MARK: Live
@@ -295,7 +348,7 @@ struct FreeFlowWidgetFace: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     DictationBars(level: level, tint: Theme.record, height: 10)
-                    Text(canStop ? "Listening" : "Hold")
+                    Text(commandMode ? "Edit" : (canStop ? (size == .small ? "Live" : "Listening") : "Hold"))
                         .font(Theme.label)
                         .foregroundStyle(Theme.record)
                         .lineLimit(1)
@@ -314,7 +367,9 @@ struct FreeFlowWidgetFace: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Dictating, \(RecordingTime.format(elapsed))")
+        .accessibilityLabel(commandMode
+            ? "Editing the selection, \(RecordingTime.format(elapsed))"
+            : "Dictating, \(RecordingTime.format(elapsed))")
     }
 
     /// Tall while listening: the state over a big time, Stop below.
@@ -322,7 +377,7 @@ struct FreeFlowWidgetFace: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 DictationBars(level: level, tint: Theme.record, height: 10)
-                Text(canStop ? "Listening" : "Hold")
+                Text(commandMode ? "Editing" : (canStop ? "Listening" : "Hold"))
                     .font(Theme.label)
                     .foregroundStyle(Theme.record)
                     .lineLimit(1)
@@ -350,17 +405,20 @@ struct FreeFlowWidgetFace: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Dictating, \(RecordingTime.format(elapsed))")
+        .accessibilityLabel(commandMode
+            ? "Editing the selection, \(RecordingTime.format(elapsed))"
+            : "Dictating, \(RecordingTime.format(elapsed))")
     }
 
     private var typing: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Typing…")
+            Text(size == .wide ? (commandMode ? "Applying edit…" : "Transcribing…") : "Typing")
                 .font(Theme.title)
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(commandMode ? "Applying the edit" : "Transcribing")
     }
 }

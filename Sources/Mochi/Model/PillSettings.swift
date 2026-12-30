@@ -67,6 +67,8 @@ final class PillSettings {
         static let preference = "notch.ai.brain"
         static let shortcut = "notch.ai.shortcut"
         static let clipboardShortcut = "notch.ai.clipboardShortcut"
+        static let localBaseURL = "notch.ai.localBaseURL"
+        static let localModel = "notch.ai.localModel"
     }
 
     var preference: BrainPreference {
@@ -89,17 +91,33 @@ final class PillSettings {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let secrets: SecretStore
+    @ObservationIgnored private let localSecrets: SecretStore
     /// nil until the store is first read; then the key, or "" for none.
     private var cachedKey: String?
+    private var cachedLocalKey: String?
 
-    init(defaults: UserDefaults = .standard, secrets: SecretStore = KeychainSecretStore()) {
+    /// The local server's address (Ollama by default).
+    var localBaseURL: String {
+        didSet { defaults.set(localBaseURL, forKey: Keys.localBaseURL) }
+    }
+
+    /// The model the local server should run; empty until the user sets one.
+    var localModel: String {
+        didSet { defaults.set(localModel, forKey: Keys.localModel) }
+    }
+
+    init(defaults: UserDefaults = .standard, secrets: SecretStore = KeychainSecretStore(),
+         localSecrets: SecretStore = KeychainSecretStore(account: "local-api-key")) {
         self.defaults = defaults
         self.secrets = secrets
+        self.localSecrets = localSecrets
         preference = defaults.string(forKey: Keys.preference).flatMap(BrainPreference.init(rawValue:)) ?? .automatic
         shortcut = defaults.data(forKey: Keys.shortcut)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .askAI
         clipboardShortcut = defaults.data(forKey: Keys.clipboardShortcut)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) } ?? .askAboutClipboard
+        localBaseURL = defaults.string(forKey: Keys.localBaseURL) ?? LocalBrain.defaultBaseURL
+        localModel = defaults.string(forKey: Keys.localModel) ?? ""
     }
 
     /// Sets the clipboard shortcut. Refused (false, nothing changed) when it
@@ -141,6 +159,39 @@ final class PillSettings {
     /// The key with only its last four characters visible, for settings.
     var maskedKey: String? {
         guard let key = geminiKey else { return nil }
+        return "••••" + key.suffix(4)
+    }
+
+    // MARK: Local server key (optional)
+
+    /// The local server's key, read from its own Keychain item on first use.
+    /// Most local servers need none.
+    var localKey: String? {
+        if cachedLocalKey == nil {
+            do { cachedLocalKey = try localSecrets.read() ?? "" } catch { /* ask again next time */ }
+        }
+        return cachedLocalKey?.isEmpty == false ? cachedLocalKey : nil
+    }
+
+    var hasLocalKey: Bool { localKey != nil }
+
+    /// Whether a local model is configured (an address has a default, so the
+    /// model name is what makes the local brain usable).
+    var hasLocalModel: Bool {
+        !localModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @discardableResult
+    func setLocalKey(_ key: String?) -> Bool {
+        let trimmed = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard localSecrets.write(trimmed.isEmpty ? nil : trimmed) else { return false }
+        cachedLocalKey = trimmed
+        return true
+    }
+
+    /// The local key with only its last four characters visible, for settings.
+    var maskedLocalKey: String? {
+        guard let key = localKey else { return nil }
         return "••••" + key.suffix(4)
     }
 }

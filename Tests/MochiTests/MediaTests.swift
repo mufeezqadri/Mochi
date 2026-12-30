@@ -566,3 +566,39 @@ struct NowPlayingBackendTests {
         #expect(service.backend == .universal)
     }
 }
+
+@Suite("NowPlayingService · backend diagnostics")
+@MainActor
+struct NowPlayingDiagnosticsTests {
+    @Test("A missing adapter records why the fallback is active")
+    func missingAdapter() {
+        let service = makeHermeticNowPlaying()
+        service.start()
+        defer { service.stop() }
+        #expect(service.backend == .appleScript)
+        #expect(service.fallbackReason == .adapterMissing)
+        #expect(service.backendDiagnostic.contains("Music and Spotify only"))
+        #expect(service.backendDiagnostic.contains("isn't available"))
+    }
+
+    @Test("A failure and a blind adapter keep distinct reasons")
+    func reasons() {
+        let service = makeHermeticNowPlaying()
+        service.backend = .universal
+        service.fallBackToAppleScript(.adapterWentBlind)
+        #expect(service.fallbackReason == .adapterWentBlind)
+        #expect(service.backendDiagnostic.contains("stopped reporting"))
+
+        service.backend = .universal
+        service.fallBackToAppleScript(.adapterFailed)
+        #expect(service.fallbackReason == .adapterFailed)
+        #expect(service.backendDiagnostic.contains("failed to start"))
+    }
+
+    @Test("The universal path reads as healthy")
+    func universal() {
+        let service = makeHermeticNowPlaying()
+        service.backend = .universal
+        #expect(service.backendDiagnostic == "MediaRemote adapter (any app).")
+    }
+}

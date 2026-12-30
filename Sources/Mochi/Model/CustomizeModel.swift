@@ -252,6 +252,43 @@ final class CustomizeModel {
         edit { try $0.moveWidget(id, to: position) }
     }
 
+    /// One grid step, for VoiceOver's move actions. A blocked step leaves the
+    /// layout alone and puts the reason in `message`.
+    func nudge(widget id: WidgetItem.ID, _ direction: WidgetNudge) {
+        guard let item = store.layout.widget(id) else { return }
+        guard let target = direction.moved(item.position, size: item.size) else {
+            message = direction.edgeMessage
+            return
+        }
+        move(widget: id, to: target)
+    }
+
+    /// The next size the widget comes in (wrapping), for VoiceOver's resize
+    /// action. A kind with one size says so.
+    func cycleSize(widget id: WidgetItem.ID) {
+        guard let item = store.layout.widget(id) else { return }
+        let sizes = item.kind.sizes.sorted { $0.area < $1.area }
+        guard sizes.count > 1 else {
+            message = "This widget doesn't come in another size."
+            return
+        }
+        let index = sizes.firstIndex(of: item.size) ?? 0
+        resize(widget: id, to: sizes[(index + 1) % sizes.count])
+    }
+
+    /// Moves the widget to the next (+1) or previous (-1) page, for
+    /// VoiceOver's page actions. Keeps the widget selected there.
+    func moveToAdjacentPage(widget id: WidgetItem.ID, by offset: Int) {
+        guard let owner = store.layout.page(of: id),
+              let index = pages.firstIndex(where: { $0.id == owner.id }) else { return }
+        let target = index + offset
+        guard pages.indices.contains(target) else {
+            message = offset > 0 ? "It's already on the last page." : "It's already on the first page."
+            return
+        }
+        move(widget: id, toPage: pages[target].id)
+    }
+
     /// Moves the widget to another page (shrinking it if that's what fits)
     /// and follows it there.
     func move(widget id: WidgetItem.ID, toPage target: Page.ID) {

@@ -253,17 +253,17 @@ struct PillBrainMenuTests {
     @Test func listsTheBrainsOnOfferWithTheChoiceTicked() {
         let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
         let model = PillModel(settings: settings, appleStatus: { .ready }, makeBrain: { _, _ in nil })
-        #expect(model.brainMenu.map(\.title) == ["Automatic", "Apple Intelligence (on this Mac)", "Gemini (sent to Google)"])
-        #expect(model.brainMenu.map(\.checked) == [true, false, false])
+        #expect(model.brainMenu.map(\.title) == ["Automatic", "Apple Intelligence (on this Mac)", "Gemini (sent to Google)", "Local LLM (your server)"])
+        #expect(model.brainMenu.map(\.checked) == [true, false, false, false])
         model.choose(.gemini)
-        #expect(model.brainMenu.map(\.checked) == [false, false, true])
+        #expect(model.brainMenu.map(\.checked) == [false, false, true, false])
         scratch.tearDown()
     }
 
     @Test func hidesApplesModelWhereItsUnsupported() {
         let settings = PillSettings(defaults: scratch.defaults, secrets: MemorySecretStore("k"))
         let model = PillModel(settings: settings, appleStatus: { .unsupported }, makeBrain: { _, _ in nil })
-        #expect(model.brainMenu.map(\.preference) == [.automatic, .gemini])
+        #expect(model.brainMenu.map(\.preference) == [.automatic, .gemini, .local])
         scratch.tearDown()
     }
 }

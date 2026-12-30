@@ -55,8 +55,13 @@ enum DisplayPreference: Equatable {
     }
 
     /// Automatic: the first screen with a notch, else the main screen, else any.
+    /// An empty display set resolves to nil even when a stale `main` is handed
+    /// in: during wake or clamshell transitions the screens can be momentarily
+    /// gone, and placing the island on a disconnected display would strand it
+    /// there until the next notification.
     static func automatic<S>(screens: [S], main: S?, hasNotch: (S) -> Bool) -> S? {
-        screens.first(where: hasNotch) ?? main ?? screens.first
+        guard !screens.isEmpty else { return nil }
+        return screens.first(where: hasNotch) ?? main ?? screens.first
     }
 }
 

@@ -10,6 +10,7 @@ enum PostProcessingError: LocalizedError {
     case emptyOutput
     case requestTimedOut(TimeInterval)
     case suspectedInstructionExecution
+    case localModelUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +28,8 @@ enum PostProcessingError: LocalizedError {
             "Post-processing timed out after \(Int(seconds))s"
         case .suspectedInstructionExecution:
             "Post-processing output looked like it answered the transcript instead of cleaning it"
+        case .localModelUnavailable:
+            "Apple Intelligence isn't ready. Turn it on or choose Cloud cleanup in FreeFlow Settings."
         }
     }
 }
@@ -141,6 +144,8 @@ Behavior:
     private let preferredFallbackModel: String
     private let instructionExecutionGuardEnabled: Bool
     private let transport: Transport
+    private let localTextProcessor: FreeFlowTextProcessor?
+    private let usesLocalTextProcessor: Bool
     private let defaultModel = "openai/gpt-oss-20b"
     private let defaultFallbackModel = "qwen/qwen3.8-27b"
     private let defaultModelReasoningEffort = "low"
@@ -156,7 +161,9 @@ Behavior:
         preferredModel: String = "",
         preferredFallbackModel: String = "",
         instructionExecutionGuardEnabled: Bool = true,
-        transport: @escaping Transport = { try await LLMAPITransport.data(for: $0) }
+        transport: @escaping Transport = { try await LLMAPITransport.data(for: $0) },
+        localTextProcessor: FreeFlowTextProcessor? = nil,
+        usesLocalTextProcessor: Bool = false
     ) {
         self.apiKey = apiKey
         self.baseURL = baseURL
@@ -164,6 +171,8 @@ Behavior:
         self.preferredFallbackModel = preferredFallbackModel.trimmingCharacters(in: .whitespacesAndNewlines)
         self.instructionExecutionGuardEnabled = instructionExecutionGuardEnabled
         self.transport = transport
+        self.localTextProcessor = localTextProcessor
+        self.usesLocalTextProcessor = usesLocalTextProcessor
     }
 
     func postProcess(
@@ -326,7 +335,21 @@ Behavior:
         outputLanguage: String = "",
         dictationLanguage: String = ""
     ) async throws -> PostProcessingResult {
-        var primaryModel = resolvedPrimaryModel()
+        let selectedModel = resolvedPrimaryModel()
+        if usesLocalTextProcessor {
+            // Privacy boundary: Apple mode never retries against a cloud model.
+            return try await process(
+                transcript: transcript,
+                contextSummary: contextSummary,
+                contextSummaryProvider: contextSummaryProvider,
+                model: FreeFlowLocalProcessing.appleModelName,
+                customVocabulary: customVocabulary,
+                customSystemPrompt: customSystemPrompt,
+                outputLanguage: outputLanguage,
+                dictationLanguage: dictationLanguage
+            )
+        }
+        var primaryModel = selectedModel
         let retryModel = resolvedRetryModel(for: primaryModel)
 
         // Circuit breaker: pick a model that isn't cooling down. If BOTH are cooling, skip cleanup
@@ -414,7 +437,20 @@ Behavior:
         customVocabulary: [String],
         outputLanguage: String = ""
     ) async throws -> PostProcessingResult {
-        var primaryModel = resolvedPrimaryModel()
+        let selectedModel = resolvedPrimaryModel()
+        if usesLocalTextProcessor {
+            // Edit Mode has the same no-cloud fallback guarantee as dictation.
+            return try await processCommandTransform(
+                selectedText: selectedText,
+                voiceCommand: voiceCommand,
+                contextSummary: contextSummary,
+                contextSummaryProvider: contextSummaryProvider,
+                model: FreeFlowLocalProcessing.appleModelName,
+                customVocabulary: customVocabulary,
+                outputLanguage: outputLanguage
+            )
+        }
+        var primaryModel = selectedModel
         let retryModel = resolvedRetryModel(for: primaryModel)
 
         // Circuit breaker: pick a model that isn't cooling down. If BOTH are cooling, skip the
@@ -503,12 +539,6 @@ Behavior:
         } else {
             requestContextSummary = contextSummary
         }
-        var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = postProcessingTimeoutSeconds
-
         let normalizedVocabulary = normalizedVocabularyText(customVocabulary)
         let vocabularyPrompt = if !normalizedVocabulary.isEmpty {
             """
@@ -549,6 +579,29 @@ Model: \(model)
 [User]
 \(userMessage)
 """
+
+        if usesLocalTextProcessor {
+            guard let localTextProcessor else { throw PostProcessingError.localModelUnavailable }
+            let content = try await localTextProcessor(systemPrompt, userMessage)
+            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PostProcessingError.emptyOutput
+            }
+            let sanitizedTranscript = TranscriptOutputSanitizer.postProcessedTranscript(content)
+            if instructionExecutionGuardEnabled && TranscriptOutputSanitizer.appearsToHaveExecutedInstruction(
+                rawTranscript: transcript,
+                cleanedTranscript: sanitizedTranscript,
+                outputLanguage: outputLanguage
+            ) {
+                throw PostProcessingError.suspectedInstructionExecution
+            }
+            return PostProcessingResult(transcript: sanitizedTranscript, prompt: promptForDisplay)
+        }
+
+        var request = URLRequest(url: try FreeFlowProviderURL.chatCompletions(from: baseURL))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = postProcessingTimeoutSeconds
 
         var payload: [String: Any] = [
             "model": model,
@@ -640,12 +693,6 @@ Model: \(model)
         } else {
             requestContextSummary = contextSummary
         }
-        var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = postProcessingTimeoutSeconds
-
         let normalizedVocabulary = normalizedVocabularyText(customVocabulary)
         let vocabularyPrompt = if !normalizedVocabulary.isEmpty {
             """
@@ -688,6 +735,24 @@ Model: \(model)
 [User]
 \(userMessage)
 """
+
+        if usesLocalTextProcessor {
+            guard let localTextProcessor else { throw PostProcessingError.localModelUnavailable }
+            let content = try await localTextProcessor(systemPrompt, userMessage)
+            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PostProcessingError.emptyOutput
+            }
+            return PostProcessingResult(
+                transcript: TranscriptOutputSanitizer.commandModeTranscript(content),
+                prompt: promptForDisplay
+            )
+        }
+
+        var request = URLRequest(url: try FreeFlowProviderURL.chatCompletions(from: baseURL))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = postProcessingTimeoutSeconds
 
         var payload: [String: Any] = [
             "model": model,
@@ -817,6 +882,13 @@ Model: \(model)
         targetLanguage: String
     ) async throws -> PostProcessingResult {
         let primaryModel = resolvedPrimaryModel()
+        if usesLocalTextProcessor {
+            return try await translateVerbatim(
+                transcript: transcript,
+                targetLanguage: targetLanguage,
+                model: FreeFlowLocalProcessing.appleModelName
+            )
+        }
         let retryModel = resolvedRetryModel(for: primaryModel)
         do {
             return try await translateVerbatim(
@@ -848,12 +920,6 @@ Model: \(model)
         targetLanguage: String,
         model: String
     ) async throws -> PostProcessingResult {
-        var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = postProcessingTimeoutSeconds
-
         let systemPrompt = Self.verbatimTranslationSystemPrompt(targetLanguage: targetLanguage)
         let userMessage = """
         Translate the transcript below into \(targetLanguage), keeping the wording literal.
@@ -873,6 +939,24 @@ Model: \(model)
         [User]
         \(userMessage)
         """
+
+        if usesLocalTextProcessor {
+            guard let localTextProcessor else { throw PostProcessingError.localModelUnavailable }
+            let content = try await localTextProcessor(systemPrompt, userMessage)
+            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PostProcessingError.emptyOutput
+            }
+            return PostProcessingResult(
+                transcript: TranscriptOutputSanitizer.verbatimTranslation(content),
+                prompt: promptForDisplay
+            )
+        }
+
+        var request = URLRequest(url: try FreeFlowProviderURL.chatCompletions(from: baseURL))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = postProcessingTimeoutSeconds
 
         var payload: [String: Any] = [
             "model": model,

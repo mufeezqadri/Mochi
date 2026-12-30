@@ -1,12 +1,22 @@
 import AppKit
 import CoreGraphics
 import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let controller = NotchController()
-    private let hotKey = HotKey.toggleNotch()
+    private let notchSettings = NotchSettings()
+    private lazy var hotKey = HotKey(
+        keyCode: notchSettings.shortcut.keyCode,
+        modifiers: notchSettings.shortcut.modifiers,
+        keyName: notchSettings.shortcut.keyName
+    )
+    private var notchShortcutPanel: PillPanel?
+    private var wakeSettleTask: Task<Void, Never>?
     private var statusItem: NSStatusItem?
+    private let openItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let displayMenu = NSMenu(title: "Display")
     private let peeksMenu = NSMenu(title: "Peeks")
@@ -15,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let batteryMenu = NSMenu(title: "Battery in Header")
     private let weatherMenu = NSMenu(title: "Weather")
     private let themeMenu = NSMenu(title: "Theme")
+    private let clipboardHistoryMenu = NSMenu(title: "Clipboard History")
+    private let diagnosticsMenu = NSMenu(title: "Diagnostics")
 
     // The AI pill.
     private let pillSettings = PillSettings()
@@ -95,6 +107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil
         )
+        // Waking (especially from clamshell) can settle the display set in
+        // stages, or not fire a screen-parameters change at all.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(woke),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
     }
 
     @objc private func screensChanged() {
@@ -104,6 +124,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         freeFlow.screensChanged()
     }
 
+    @objc private func woke() {
+        screensChanged()
+        // One settle re-run: the display set right after wake can still be
+        // the pre-sleep one, with the real change a beat behind it.
+        wakeSettleTask?.cancel()
+        wakeSettleTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.screensChanged()
+        }
+    }
+
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Mochi")
@@ -111,7 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        let toggleItem = NSMenuItem(title: "Open Mochi", action: #selector(togglePanel), keyEquivalent: hotKey.keyEquivalent)
+        let toggleItem = openItem
+        toggleItem.keyEquivalent = hotKey.keyEquivalent
         toggleItem.keyEquivalentModifierMask = hotKey.keyEquivalentModifierMask
         toggleItem.target = self
         menu.addItem(toggleItem)
@@ -120,9 +153,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customizeItem.keyEquivalentModifierMask = .command
         customizeItem.target = self
         menu.addItem(customizeItem)
+        let shortcutItem = NSMenuItem(title: "Notch Shortcut…", action: #selector(changeNotchShortcut), keyEquivalent: "")
+        shortcutItem.target = self
+        menu.addItem(shortcutItem)
+        let privacyItem = NSMenuItem(title: "Clipboard Privacy…", action: #selector(editClipboardPrivacy), keyEquivalent: "")
+        privacyItem.target = self
+        menu.addItem(privacyItem)
         let tourItem = NSMenuItem(title: "Welcome Tour…", action: #selector(showWelcomeTour), keyEquivalent: "")
         tourItem.target = self
         menu.addItem(tourItem)
+        let exportItem = NSMenuItem(title: "Export Settings…", action: #selector(exportSettings), keyEquivalent: "")
+        exportItem.target = self
+        menu.addItem(exportItem)
+        let importItem = NSMenuItem(title: "Import Settings…", action: #selector(importSettings), keyEquivalent: "")
+        importItem.target = self
+        menu.addItem(importItem)
         menu.addItem(.separator())
 
         recordItem.target = self
@@ -179,6 +224,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         weatherItem.submenu = weatherMenu
         menu.addItem(weatherItem)
 
+        let diagnosticsItem = NSMenuItem(title: "Diagnostics", action: nil, keyEquivalent: "")
+        diagnosticsMenu.delegate = self
+        diagnosticsItem.submenu = diagnosticsMenu
+        menu.addItem(diagnosticsItem)
+
+        let historyItem = NSMenuItem(title: "Clipboard History", action: nil, keyEquivalent: "")
+        clipboardHistoryMenu.delegate = self
+        historyItem.submenu = clipboardHistoryMenu
+        menu.addItem(historyItem)
+
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -210,6 +265,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             rebuildWeatherMenu()
         } else if menu === themeMenu {
             rebuildThemeMenu()
+        } else if menu === diagnosticsMenu {
+            rebuildDiagnosticsMenu()
+        } else if menu === clipboardHistoryMenu {
+            rebuildClipboardHistoryMenu()
         } else {
             loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
             updateRecordItem()
@@ -540,6 +599,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Theme.Motion.animate(Theme.Motion.drift) { controller.model.themeFollowsArtwork.toggle() }
     }
 
+    // MARK: Clipboard history limit
+
+    private func rebuildClipboardHistoryMenu() {
+        clipboardHistoryMenu.removeAllItems()
+        let cap = controller.model.clipboard.historyCap
+        for choice in ClipboardStore.historyCapChoices {
+            let item = NSMenuItem(title: "\(choice) items", action: #selector(chooseClipboardHistoryCap(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice
+            item.state = choice == cap ? .on : .off
+            clipboardHistoryMenu.addItem(item)
+        }
+    }
+
+    @objc private func chooseClipboardHistoryCap(_ sender: NSMenuItem) {
+        guard let count = sender.representedObject as? Int else { return }
+        controller.model.clipboard.setHistoryCap(count)
+    }
+
+    // MARK: Diagnostics
+
+    private func rebuildDiagnosticsMenu() {
+        diagnosticsMenu.removeAllItems()
+        let nowPlaying = controller.model.nowPlaying
+        let backend = NSMenuItem(
+            title: nowPlaying.isUniversal ? "Now Playing: MediaRemote adapter" : "Now Playing: AppleScript fallback",
+            action: nil, keyEquivalent: ""
+        )
+        backend.isEnabled = false
+        diagnosticsMenu.addItem(backend)
+
+        let detail = NSMenuItem(title: nowPlaying.backendDiagnostic, action: nil, keyEquivalent: "")
+        detail.isEnabled = false
+        detail.toolTip = "Reports and troubleshooting use this line."
+        diagnosticsMenu.addItem(detail)
+    }
+
     // MARK: Header battery
 
     private func rebuildBatteryMenu() {
@@ -697,6 +793,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         onboarding.show()
     }
 
+    // MARK: Clipboard privacy
+
+    @objc private func editClipboardPrivacy() {
+        let store = controller.model.clipboard
+        let current = store.excludedBundleIDs.isEmpty ? "None yet." : store.excludedBundleIDs.joined(separator: ", ")
+        let alert = NSAlert()
+        alert.messageText = "Clipboard Privacy"
+        alert.informativeText = """
+        Mochi already skips concealed and transient copies and 1Password. Add other apps by bundle identifier, separated by commas; their copies are never recorded.
+
+        Ignored now: \(current)
+        """
+        let field = NSTextField(string: store.excludedBundleIDs.joined(separator: ", "))
+        field.placeholderString = "com.example.passwordmanager"
+        field.frame = NSRect(x: 0, y: 0, width: 340, height: 24)
+        field.setAccessibilityLabel("Ignored bundle identifiers")
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            let ids = field.stringValue
+                .split(whereSeparator: { $0 == "," || $0 == "\n" })
+                .map(String.init)
+            store.setExcludedBundleIDs(ids)
+        }
+    }
+
+    // MARK: Settings transfer
+
+    @objc private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.title = "Export Mochi Settings"
+        panel.prompt = "Export"
+        panel.nameFieldStringValue = "Mochi Settings.plist"
+        panel.allowedContentTypes = [.propertyList]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try SettingsTransfer.export(from: .standard, to: url)
+            showFeatureAlert(
+                title: "Settings exported",
+                message: "\(count) settings were written to \(url.lastPathComponent). API keys stay in the Keychain and are not included."
+            )
+        } catch {
+            showFeatureAlert(title: "Couldn't export settings", message: error.localizedDescription)
+        }
+    }
+
+    @objc private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Mochi Settings"
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [.propertyList]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try SettingsTransfer.importSettings(from: url, into: .standard)
+            settingsBackup.flush()
+            let alert = NSAlert()
+            alert.messageText = "Settings imported"
+            alert.informativeText = "\(count) settings were applied. Quit and reopen Mochi to use them. API keys stay in the Keychain, so enter them again if this Mac doesn't have them yet."
+            alert.addButton(withTitle: "Quit Mochi")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSApp.terminate(nil)
+            }
+        } catch {
+            showFeatureAlert(title: "Couldn't import settings", message: error.localizedDescription)
+        }
+    }
+
     /// The standard About box (name, version and icon from Info.plist). The app
     /// is an accessory, so it is brought forward first.
     @objc private func showAbout() {
@@ -706,6 +875,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePanel() {
         controller.toggle()
+    }
+
+    // MARK: Notch shortcut
+
+    @objc private func changeNotchShortcut() {
+        if let panel = notchShortcutPanel {
+            panel.makeKey()
+            return
+        }
+        let panel = PillPanel()
+        panel.onCancel = { [weak self] in self?.closeNotchShortcutPanel() }
+        let view = NotchShortcutView(
+            shortcut: notchSettings.shortcut,
+            accent: controller.model.accent,
+            apply: { [weak self] candidate in
+                self?.applyNotchShortcut(candidate) ?? "Mochi isn't available."
+            },
+            onRecording: { [weak self] recording in
+                guard let self else { return }
+                if recording { self.hotKey.unregister() } else { self.hotKey.register() }
+            },
+            done: { [weak self] in self?.closeNotchShortcutPanel() }
+        )
+        let size = NSHostingView(rootView: view).fittingSize
+        panel.contentView = NotchHostingView(rootView: view)
+        if let screen = controller.currentScreen {
+            let geometry = NotchGeometry(screen: screen)
+            let top = screen.frame.maxY - geometry.topInset - geometry.notchSize.height - 10
+            let frame = CGRect(x: screen.frame.midX - size.width / 2, y: top - size.height,
+                               width: size.width, height: size.height)
+            panel.setFrame(frame.integral, display: true)
+        }
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        notchShortcutPanel = panel
+    }
+
+    private func closeNotchShortcutPanel() {
+        notchShortcutPanel?.orderOut(nil)
+        notchShortcutPanel = nil
+    }
+
+    private func applyNotchShortcut(_ candidate: Shortcut) -> String? {
+        let others = [pillSettings.shortcut, pillSettings.clipboardShortcut]
+        if let problem = notchSettings.problem(for: candidate, otherShortcuts: others) {
+            return problem
+        }
+        guard hotKey.change(keyCode: candidate.keyCode, modifiers: candidate.modifiers,
+                            keyName: candidate.keyName) else {
+            return "That shortcut is already taken by another app."
+        }
+        notchSettings.shortcut = candidate
+        updateOpenItem()
+        return nil
+    }
+
+    private func updateOpenItem() {
+        openItem.keyEquivalent = notchSettings.shortcut.keyName.lowercased()
+        openItem.keyEquivalentModifierMask = HotKey.modifierFlags(notchSettings.shortcut.modifiers)
     }
 
     @objc private func toggleLaunchAtLogin() {

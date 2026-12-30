@@ -66,6 +66,8 @@ Return only two sentences, no labels, no markdown, no extra commentary.
     private let screenshotCompressionPrimary = 0.5
     private let screenshotMaxDimension: CGFloat
     private let desktopScreenshotFallbackEnabled: Bool
+    private let localTextProcessor: FreeFlowTextProcessor?
+    private let usesLocalTextProcessor: Bool
     private var contextRequestTimeoutSeconds: TimeInterval {
         let override = UserDefaults.standard.double(forKey: "context_request_timeout_seconds")
         return override > 0 ? override : 20
@@ -77,10 +79,14 @@ Return only two sentences, no labels, no markdown, no extra commentary.
         customContextPrompt: String = "",
         contextModel: String = AppContextService.defaultContextModel,
         screenshotMaxDimension: CGFloat = AppContextService.defaultScreenshotMaxDimension,
-        desktopScreenshotFallbackEnabled: Bool = true
+        desktopScreenshotFallbackEnabled: Bool = true,
+        localTextProcessor: FreeFlowTextProcessor? = nil,
+        usesLocalTextProcessor: Bool = false
     ) {
         self.apiKey = apiKey
         self.desktopScreenshotFallbackEnabled = desktopScreenshotFallbackEnabled
+        self.localTextProcessor = localTextProcessor
+        self.usesLocalTextProcessor = usesLocalTextProcessor
         self.baseURL = baseURL
         self.customContextPrompt = customContextPrompt
         let trimmedModel = contextModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,16 +152,23 @@ Return only two sentences, no labels, no markdown, no extra commentary.
 
         let windowTitle = focusedWindowTitle(from: appElement) ?? appName
         let selectedText = selectedText(from: appElement)
-        let screenshot = captureScreenshotIfNotCancelled {
-            captureActiveWindowScreenshot(
-                processIdentifier: frontmostApp.processIdentifier,
-                appElement: appElement,
-                focusedWindowTitle: windowTitle
-            )
+        // Apple Intelligence receives text context only. Do not capture (or
+        // ask for Screen Recording access for) an image it cannot use.
+        let screenshot: (dataURL: String?, mimeType: String?, error: String?)
+        if usesLocalTextProcessor {
+            screenshot = (nil, nil, "Apple Intelligence uses text context only")
+        } else {
+            screenshot = captureScreenshotIfNotCancelled {
+                captureActiveWindowScreenshot(
+                    processIdentifier: frontmostApp.processIdentifier,
+                    appElement: appElement,
+                    focusedWindowTitle: windowTitle
+                )
+            }
         }
         let currentActivity: String
         let contextPrompt: String?
-        if !Task.isCancelled, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !Task.isCancelled, usesLocalTextProcessor || !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             switch await inferActivityWithLLM(
                 appName: appName,
                 bundleIdentifier: bundleIdentifier,
@@ -254,12 +267,6 @@ Return only two sentences, no labels, no markdown, no extra commentary.
         model: String
     ) async -> Result<(activity: String, prompt: String), ContextInferenceFailure> {
         do {
-            var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-            request.httpMethod = "POST"
-            request.timeoutInterval = contextRequestTimeoutSeconds
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
             let metadata = """
 App: \(appName ?? "Unknown")
 Bundle ID: \(bundleIdentifier ?? "Unknown")
@@ -291,7 +298,29 @@ Selected text: \(selectedText ?? "None")
                 userMessageDescription = textOnlyPrompt
             }
 
-            let fullPrompt = "Model: \(model)\n\n[System]\n\(contextSystemPrompt)\n[User]\n\(userMessageDescription)"
+            let requestModel = usesLocalTextProcessor ? FreeFlowLocalProcessing.appleModelName : model
+            let fullPrompt = "Model: \(requestModel)\n\n[System]\n\(contextSystemPrompt)\n[User]\n\(userMessageDescription)"
+
+            if usesLocalTextProcessor {
+                guard let localTextProcessor else { return .failure(.localModelUnavailable) }
+                do {
+                    let content = try await localTextProcessor(contextSystemPrompt, textOnlyPrompt)
+                    guard let activity = Self.activitySummary(from: content, model: model) else {
+                        return .failure(.emptySummary)
+                    }
+                    return .success((activity: activity, prompt: fullPrompt))
+                } catch is CancellationError {
+                    return .failure(.network)
+                } catch {
+                    return .failure(.localModelUnavailable)
+                }
+            }
+
+            var request = URLRequest(url: try FreeFlowProviderURL.chatCompletions(from: baseURL))
+            request.httpMethod = "POST"
+            request.timeoutInterval = contextRequestTimeoutSeconds
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
             var payload: [String: Any] = [
                 "model": model,

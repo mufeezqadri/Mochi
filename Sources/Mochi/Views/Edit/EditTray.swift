@@ -454,6 +454,7 @@ struct WidgetInspector: View {
                 AppPicker(model: model, editor: editor, widget: widget)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
+                    if widget.kind == .clock { clockCityMenu }
                     Text(widget.kind.blurb)
                         .font(Theme.body)
                         .foregroundStyle(Theme.textSecondary)
@@ -472,6 +473,32 @@ struct WidgetInspector: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(SurfaceShape(radius: Theme.chipRadius + 3).fill(accent.raised))
         .overlay(SurfaceShape(radius: Theme.chipRadius + 3).strokeBorder(accent.hairline, lineWidth: 1))
+    }
+
+    /// The Clock's optional second city.
+    private var clockCityMenu: some View {
+        let settings = model.clockSettings
+        return Menu {
+            Button { settings.setSecondary(nil) } label: {
+                Label("None", systemImage: settings.secondaryID == nil ? "checkmark" : "")
+            }
+            ForEach(ClockSettings.presets, id: \.self) { id in
+                Button { settings.setSecondary(id) } label: {
+                    Label(ClockSettings.cityLabel(for: TimeZone(identifier: id)!),
+                          systemImage: settings.secondaryID == id ? "checkmark" : "")
+                }
+            }
+        } label: {
+            Label(settings.secondaryTimeZone.map { "Second city: \(ClockSettings.cityLabel(for: $0))" } ?? "Second city…",
+                  systemImage: "globe")
+                .buttonText()
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Show a second city's time beside the local one")
+        .accessibilityLabel("Second city")
+        .accessibilityValue(settings.secondaryTimeZone.map { ClockSettings.cityLabel(for: $0) } ?? "None")
     }
 
     private var moveMenu: some View {

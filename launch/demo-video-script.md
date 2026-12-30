@@ -41,3 +41,19 @@ A crisp, silent-friendly (or lightly narrated) 35–45 second walkthrough design
 1. Export a master **1080p / 60fps `.mp4`** (H.264) for LinkedIn, X, Reddit, and Product Hunt.
 2. Convert a trimmed 30–35s cut (or two short clips) to a crisp **`.gif`** (e.g. via Mochi's own **Export GIF** tool or `ffmpeg` with `palettegen`/`paletteuse` at 1200px wide, 20–24 fps) under 10 MB for `README.md`.
 3. Save into `docs/assets/mochi-demo.gif` and uncomment the demo line in `README.md`.
+
+## Composed GIF (no screen recording)
+
+`docs/assets/mochi-demo.gif` (and the `home-notch.png` still) are composed from
+Mochi's offscreen preview renders by `launch/demo-gif.swift` — same scenes and
+captions as the storyboard, except the dictation scene shows FreeFlow's
+listening widget instead of live speech-to-text. Regenerate with:
+
+```sh
+MOCHI_WIDGET_RENDERS=/tmp/mochi-renders/widgets swift test --filter WidgetRenderTests
+MOCHI_PILL_RENDERS=/tmp/mochi-renders/pill swift test --filter PillRenderTests
+NOTCH_RENDER_RECORDER=/tmp/mochi-renders/recorder build/Mochi.app/Contents/MacOS/Mochi
+swift launch/demo-gif.swift /tmp/mochi-renders docs/assets/mochi-demo.gif docs/assets/home-notch.png
+```
+
+A live capture following the storyboard above can replace it at any time.

@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Mochi",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     dependencies: [
         // Automatic updates (signed appcast, EdDSA-verified downloads).
@@ -16,6 +17,9 @@ let package = Package(
                 "FreeFlow",
             ],
             path: "Sources/Mochi",
+            resources: [
+                .process("Resources/Localizable.xcstrings"),
+            ],
             linkerSettings: [
                 // Sparkle.framework ships inside the app, in Contents/Frameworks.
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
@@ -39,6 +43,12 @@ let package = Package(
             name: "MochiTests",
             dependencies: ["Mochi"],
             path: "Tests/MochiTests"
+        ),
+        .testTarget(
+            name: "FreeFlowTests",
+            dependencies: ["FreeFlow"],
+            path: "Tests/FreeFlowTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
 )

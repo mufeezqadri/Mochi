@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Drag state shared by the edit canvas, the tray and the floating preview.
@@ -215,8 +216,51 @@ private struct EditableWidget: View {
             .liquidAnimation(Theme.Motion.press, value: lifted)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(item.kind.title), \(item.size.title)")
+            .accessibilityValue("Column \(item.position.column + 1), row \(item.position.row + 1)")
+            .accessibilityHint("Use the actions to move, resize, change page or remove this widget.")
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction(named: Text(WidgetNudge.left.title)) { nudge(.left) }
+            .accessibilityAction(named: Text(WidgetNudge.right.title)) { nudge(.right) }
+            .accessibilityAction(named: Text(WidgetNudge.up.title)) { nudge(.up) }
+            .accessibilityAction(named: Text(WidgetNudge.down.title)) { nudge(.down) }
+            .accessibilityAction(named: "Next Size") { cycleSize() }
+            .accessibilityAction(named: "Move to Next Page") { changePage(by: 1) }
+            .accessibilityAction(named: "Move to Previous Page") { changePage(by: -1) }
             .accessibilityAction(named: "Remove") { editor.remove(widget: item.id) }
+    }
+
+    // MARK: Accessibility actions
+
+    private func nudge(_ direction: WidgetNudge) {
+        editor.nudge(widget: item.id, direction)
+        announce(editor.message ?? "\(item.kind.title) \(direction.pastTense).")
+    }
+
+    private func cycleSize() {
+        editor.cycleSize(widget: item.id)
+        if let message = editor.message {
+            announce(message)
+        } else if let updated = editor.store.layout.widget(item.id) {
+            announce("\(updated.kind.title) is now \(updated.size.title).")
+        }
+    }
+
+    private func changePage(by offset: Int) {
+        editor.moveToAdjacentPage(widget: item.id, by: offset)
+        if let message = editor.message {
+            announce(message)
+        } else {
+            announce("\(item.kind.title) moved to \(editor.page?.name ?? "the next page").")
+        }
+    }
+
+    /// VoiceOver speaks the result of an action; the grid itself has no
+    /// focusable status line.
+    private func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: text,
+            .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
     }
 
     private var swapDestination: GridPosition? {

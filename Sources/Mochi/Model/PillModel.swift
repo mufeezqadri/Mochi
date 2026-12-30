@@ -93,6 +93,13 @@ final class PillModel {
         switch kind {
         case .apple: AppleModel.brain()
         case .gemini: settings.geminiKey.map { GeminiBrain(key: $0) }
+        case .local:
+            if settings.hasLocalModel {
+                LocalBrain(baseURL: settings.localBaseURL, model: settings.localModel,
+                           apiKey: settings.localKey)
+            } else {
+                nil
+            }
         }
     }
 
@@ -100,7 +107,8 @@ final class PillModel {
 
     /// Which brain the next question goes to, or the help to show.
     var resolution: BrainResolution {
-        BrainChoice.resolve(preference: settings.preference, apple: apple, hasGeminiKey: settings.hasGeminiKey)
+        BrainChoice.resolve(preference: settings.preference, apple: apple,
+                            hasGeminiKey: settings.hasGeminiKey, hasLocalModel: settings.hasLocalModel)
     }
 
     /// Re-reads Apple's model status (it changes as the model downloads).
